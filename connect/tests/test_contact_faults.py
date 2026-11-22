@@ -1,0 +1,117 @@
+# -*- coding: utf-8 -*-
+from unittest.mock import patch
+
+import psycopg2
+
+from odoo.tests import tagged
+
+from ..tools.contact_contract import ContactRefused, Hit
+from .common_contact import ContactCommon
+
+
+@tagged('post_install', '-at_install')
+class TestContactFaults(ContactCommon):
+
+    def _gate_class(self):
+        return type(self.gate)
+
+    def test_observed_stage_fault_logs_and_allows(self):
+        with patch.object(self._gate_class(), '_stage_coverage', side_effect=RuntimeError('boom')), \
+                self.assertLogs('odoo.addons.connect.models.contact_gate', level='ERROR') as logs:
+            decision = self.gate.decide(self.request())
+        self.assertEqual(decision['verdict'], 'allow')
+        self.assertEqual(decision['would_verdict'], 'deny')
+        self.assertEqual(decision['code'], 'gate_error')
+        self.assertEqual(decision['deny_class'], 'coverage')
+        self.assertFalse(decision['enforced'])
+        self.assertIn('coverage', logs.output[0])
+
+    def test_sql_fault_in_observed_stage_keeps_caller_transaction_usable(self):
+        cr = self.env.cr
+
+        def broken(*args, **kwargs):
+            cr.execute('SELECT * FROM connect_contact_no_such_table')
+
+        partner = self.env['res.partner'].create({'name': 'Before the gate'})
+        with patch.object(self._gate_class(), '_stage_category', side_effect=broken), \
+                self.assertLogs('odoo.addons.connect.models.contact_gate', level='ERROR'):
+            decision = self.gate.decide(self.request())
+        self.assertEqual(decision['verdict'], 'allow')
+        self.assertIn(('gate_error', 'category'), self.hits(decision))
+        partner.write({'name': 'After the gate'})
+        self.env.flush_all()
+        cr.execute('SELECT name FROM res_partner WHERE id = %s', [partner.id])
+        self.assertEqual(cr.fetchone()[0], 'After the gate')
+        self.assertTrue(self.decisions(id=decision['decision_id']))
+
+    def test_lock_timeout_restored_after_gate(self):
+        cr = self.env.cr
+        cr.execute("SELECT set_config('lock_timeout', '7s', true)")
+        self.gate.decide(self.request())
+        cr.execute("SELECT current_setting('lock_timeout')")
+        self.assertEqual(cr.fetchone()[0], '7s')
+
+        def lock_fault(*args, **kwargs):
+            raise psycopg2.errors.LockNotAvailable('lock timeout')
+
+        with patch.object(self._gate_class(), '_stage_content', side_effect=lock_fault), \
+                self.assertLogs('odoo.addons.connect.models.contact_gate', level='ERROR'):
+            self.gate.decide(self.request())
+        cr.execute("SELECT current_setting('lock_timeout')")
+        self.assertEqual(cr.fetchone()[0], '7s')
+
+    def test_fcc_revocation_fault_denies_only_on_honoured_paths(self):
+        def reader(env, request, subject):
+            raise RuntimeError('honour source unreadable')
+
+        with self.honour('test_fault', ('honoured_origin',), ('sms',), reader), \
+                self.assertLogs('odoo.addons.connect.models.contact_gate', level='ERROR'):
+            with self.assertRaises(ContactRefused) as caught:
+                self.gate.decide(self.request(origin='honoured_origin'), raising=True)
+            other = self.gate.decide(self.request(origin='iap'))
+            call = self.gate.decide(self.request(origin='honoured_origin', channel='call'))
+        refused = caught.exception.decision
+        self.assertEqual((refused['code'], refused['deny_class']), ('gate_error', 'fcc_revocation'))
+        self.assertTrue(refused['enforced'])
+        self.assertEqual(other['verdict'], 'allow')
+        self.assertNotEqual(other['code'], 'gate_error')
+        self.assertEqual(call['verdict'], 'allow')
+
+    def test_unregistered_code_takes_its_stage_class(self):
+        with patch.object(self._gate_class(), '_stage_category', return_value=[Hit('no_such_code')]):
+            with self.assertRaises(AssertionError):
+                self.gate.decide(self.request())
+            with self.no_unregistered_raise():
+                decision = self.gate.decide(self.request())
+        self.assertEqual(decision['verdict'], 'allow')
+        self.assertIn(('gate_error', 'category'), self.hits(decision))
+        row = self.decisions(id=decision['decision_id'])
+        unregistered = [h for h in row.detail['hits'] if h['detail'].get('unregistered_code')]
+        self.assertEqual(unregistered[0]['detail']['unregistered_code'], 'no_such_code')
+
+    def test_decision_write_failure_on_allow_allows_and_logs_error(self):
+        Decision = type(self.env['connect.contact.decision'])
+        with patch.object(Decision, '_append', side_effect=psycopg2.errors.SerializationFailure('busy')), \
+                self.assertLogs('odoo.addons.connect.models.contact_gate', level='ERROR'):
+            decision = self.gate.decide(self.request())
+        self.assertEqual(decision['verdict'], 'allow')
+        self.assertEqual(decision['decision_id'], 0)
+
+    def test_enforced_refusal_on_committed_cursor_with_timeouts(self):
+        opened = []
+        real_cursor = self.env.registry.cursor
+
+        def cursor(*args, **kwargs):
+            cr = real_cursor(*args, **kwargs)
+            opened.append(cr)
+            return cr
+
+        with self.kill_switch(), patch.object(self.env.registry, 'cursor', cursor):
+            with self.assertRaises(ContactRefused) as caught:
+                self.gate.decide(self.request(), raising=True)
+        self.assertEqual(len(opened), 1)
+        decision = caught.exception.decision
+        self.assertEqual((decision['code'], decision['verdict']), ('kill_switch', 'deny'))
+        self.assertTrue(decision['decision_id'])
+        self.env.cr.execute("SELECT current_setting('statement_timeout'), current_setting('lock_timeout')")
+        self.assertEqual(self.env.cr.fetchone(), ('2s', '200ms'))

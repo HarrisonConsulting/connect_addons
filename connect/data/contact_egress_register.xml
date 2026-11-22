@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="contact_egress_connect_message_send" model="connect.contact.egress">
+        <field name="module">connect</field>
+        <field name="site">connect.models.message:ConnectMessage.send</field>
+        <field name="kind">wrapper</field>
+        <field name="owner_slice">S1-A</field>
+    </record>
+    <record id="contact_egress_connect_originate_call" model="connect.contact.egress">
+        <field name="module">connect</field>
+        <field name="site">connect.models.settings:ConnectSettings.originate_call</field>
+        <field name="kind">wrapper</field>
+        <field name="owner_slice">S1-A</field>
+    </record>
+    <record id="contact_egress_sms_send_with_api" model="connect.contact.egress">
+        <field name="module">sms</field>
+        <field name="site">sms.models.sms_sms:SmsSms._send_with_api</field>
+        <field name="kind">wrapper</field>
+        <field name="origin_key">iap</field>
+        <field name="owner_slice">S1-A</field>
+    </record>
+    <record id="contact_egress_sms_api_batch" model="connect.contact.egress">
+        <field name="module">sms</field>
+        <field name="site">sms.tools.sms_api:SmsApiBase._send_sms_batch</field>
+        <field name="kind">gated_client</field>
+        <field name="origin_key">iap</field>
+        <field name="owner_slice">S1-A</field>
+    </record>
+    <record id="contact_egress_sms_twilio_send_with_api" model="connect.contact.egress">
+        <field name="module">sms_twilio</field>
+        <field name="site">sms_twilio.models.sms_sms:SmsSms._split_by_api</field>
+        <field name="kind">wrapper</field>
+        <field name="origin_key">sms_twilio</field>
+        <field name="owner_slice">S1-A</field>
+    </record>
+    <record id="contact_egress_mailing_sms_test_batch" model="connect.contact.egress">
+        <field name="module">mass_mailing_sms</field>
+        <field name="site">mass_mailing_sms.wizard.mailing_sms_test:MailingSmsTest.action_send_sms</field>
+        <field name="kind">gated_client</field>
+        <field name="origin_key">iap</field>
+        <field name="owner_slice">S1-A</field>
+    </record>
+    <record id="contact_egress_twilio_http_client" model="connect.contact.egress">
+        <field name="module">connect_twilio</field>
+        <field name="site">connect_twilio.tools.contact_http_client:ContactHttpClient.request</field>
+        <field name="kind">gated_client</field>
+        <field name="origin_key">twilio</field>
+        <field name="owner_slice">S1-A</field>
+    </record>
+    <record id="contact_egress_twilio_inbound_intake" model="connect.contact.egress">
+        <field name="module">connect_twilio</field>
+        <field name="site">connect_twilio.models.message:ConnectMessage.receive</field>
+        <field name="kind">intake</field>
+        <field name="origin_key">twilio</field>
+        <field name="owner_slice">S1-A</field>
+    </record>
+    <record id="contact_egress_twilio_conference_add" model="connect.contact.egress">
+        <field name="module">connect_twilio</field>
+        <field name="site">connect_twilio.models.channel:ConnectChannel._twilio_add_to_conference</field>
+        <field name="kind">dial_guard</field>
+        <field name="origin_key">twilio</field>
+        <field name="owner_slice">S1-C</field>
+    </record>
+    <record id="contact_egress_twilio_forward" model="connect.contact.egress">
+        <field name="module">connect_twilio</field>
+        <field name="site">connect_twilio.models.channel:ConnectChannel.forward</field>
+        <field name="kind">redirect</field>
+        <field name="origin_key">twilio</field>
+        <field name="owner_slice">S1-C</field>
+    </record>
+    <record id="contact_egress_twilio_content_templates" model="connect.contact.egress">
+        <field name="module">connect_twilio</field>
+        <field name="site">connect_twilio.models.message_content_template:ConnectTwilioMessageContentTemplate</field>
+        <field name="kind">non_contact</field>
+        <field name="origin_key">twilio</field>
+        <field name="owner_slice">S1-B</field>
+    </record>
+    <record id="contact_egress_twilio_whatsapp_sender_admin" model="connect.contact.egress">
+        <field name="module">connect_twilio</field>
+        <field name="site">connect_twilio.models.whatsapp_sender:ConnectWhatsappSender.sync</field>
+        <field name="kind">non_contact</field>
+        <field name="origin_key">twilio</field>
+        <field name="owner_slice">S1-B</field>
+    </record>
+    <record id="contact_egress_voice_connect_transfer" model="connect.contact.egress">
+        <field name="module">voice_connect</field>
+        <field name="site">voice_connect.controllers.call_control:CallControl._do_transfer</field>
+        <field name="kind">unowned</field>
+        <field name="origin_key">twilio</field>
+        <field name="owner_slice">S6</field>
+    </record>
+    <record id="contact_egress_voice_conference_app" model="connect.contact.egress">
+        <field name="module">voice_connect_conference</field>
+        <field name="site">voice_connect_conference.models.voice_conference:VoiceConference._add_participant</field>
+        <field name="kind">internal</field>
+        <field name="origin_key">twilio</field>
+        <field name="owner_slice">S5</field>
+    </record>
+    <record id="contact_egress_enqueue_supervisor" model="connect.contact.egress">
+        <field name="module">connect_enqueue</field>
+        <field name="site">connect_enqueue.controllers.supervisor:Supervisor.barge</field>
+        <field name="kind">internal</field>
+        <field name="origin_key">twilio</field>
+        <field name="owner_slice">S7</field>
+    </record>
+    <record id="contact_egress_enqueue_conversations" model="connect.contact.egress">
+        <field name="module">connect_enqueue</field>
+        <field name="site">connect_enqueue.models.channel_chat:ConnectChannelChat</field>
+        <field name="kind">unowned</field>
+        <field name="origin_key">twilio</field>
+        <field name="owner_slice">S7</field>
+    </record>
+    <record id="contact_egress_textable_send" model="connect.contact.egress">
+        <field name="module">connect_textable</field>
+        <field name="site">connect_textable.models.message:ConnectMessage.textable_send</field>
+        <field name="kind">unowned</field>
+        <field name="origin_key">textable</field>
+        <field name="owner_slice">S2</field>
+    </record>
+    <record id="contact_egress_voicetel_send" model="connect.contact.egress">
+        <field name="module">connect_voicetel</field>
+        <field name="site">connect_voicetel.models.message:ConnectMessage.voicetel_send</field>
+        <field name="kind">unowned</field>
+        <field name="origin_key">voicetel</field>
+        <field name="owner_slice">S3</field>
+    </record>
+    <record id="contact_egress_whatsapp_meta_send" model="connect.contact.egress">
+        <field name="module">whatsapp</field>
+        <field name="site">whatsapp.models.whatsapp_message:WhatsappMessage._send_message</field>
+        <field name="kind">unowned</field>
+        <field name="origin_key">whatsapp_meta</field>
+        <field name="owner_slice">S7-W</field>
+    </record>
+    <record id="contact_egress_voip_browser" model="connect.contact.egress">
+        <field name="module">voip</field>
+        <field name="site">voip.static.src:browser SIP user agent</field>
+        <field name="kind">excluded</field>
+        <field name="exclusion_reason">Dials leave the user's browser for the provider's registrar, so no server request exists to gate. Its texts ride voip_sms and sms.sms, which are gated.</field>
+    </record>
+    <record id="contact_egress_gate_connect_message_send" model="connect.contact.egress_gate">
+        <field name="egress_id" ref="contact_egress_connect_message_send"/>
+        <field name="module">connect</field>
+        <field name="kind">wrapper</field>
+        <field name="test_ref">connect.tests.test_contact_invariant:TestContactInvariant.test_message_send_without_kill_switch_reaches_the_provider</field>
+    </record>
+    <record id="contact_egress_gate_connect_originate_call" model="connect.contact.egress_gate">
+        <field name="egress_id" ref="contact_egress_connect_originate_call"/>
+        <field name="module">connect</field>
+        <field name="kind">wrapper</field>
+        <field name="test_ref">connect.tests.test_contact_invariant:TestContactInvariant.test_originate_on_an_ungated_provider_is_observed</field>
+    </record>
+    <record id="contact_egress_gate_sms_send_with_api" model="connect.contact.egress_gate">
+        <field name="egress_id" ref="contact_egress_sms_send_with_api"/>
+        <field name="module">connect</field>
+        <field name="kind">wrapper</field>
+        <field name="test_ref">connect.tests.test_contact_sms:TestContactSms.test_comment_mode_sms_on_iap_is_observed</field>
+    </record>
+    <record id="contact_egress_gate_sms_api_batch" model="connect.contact.egress_gate">
+        <field name="egress_id" ref="contact_egress_sms_api_batch"/>
+        <field name="module">connect</field>
+        <field name="kind">gated_client</field>
+        <field name="test_ref">connect.tests.test_contact_sms:TestContactSms.test_direct_batch_takes_fallback_admission</field>
+    </record>
+    <record id="contact_egress_gate_sms_twilio_send_with_api" model="connect.contact.egress_gate">
+        <field name="egress_id" ref="contact_egress_sms_twilio_send_with_api"/>
+        <field name="module">connect</field>
+        <field name="kind">wrapper</field>
+        <field name="test_ref">connect.tests.test_contact_sms:TestContactSms.test_wrap_sees_sms_twilio_api_in_either_load_order</field>
+    </record>
+    <record id="contact_egress_gate_mailing_sms_test_batch" model="connect.contact.egress_gate">
+        <field name="egress_id" ref="contact_egress_mailing_sms_test_batch"/>
+        <field name="module">connect</field>
+        <field name="kind">gated_client</field>
+        <field name="test_ref">connect.tests.test_contact_sms:TestContactSms.test_direct_batch_takes_fallback_admission</field>
+    </record>
+</odoo>

@@ -260,7 +260,7 @@ class Settings(models.Model):
 
     def _register_hook(self):
         """Wrap the final originate_call() so every provider records where
-        the click-to-call came from.
+        the click-to-call came from, and the contact gate admits it.
 
         Provider modules override originate_call() and the one that handles
         the call never reaches this base class, so the origin cannot be
@@ -279,11 +279,17 @@ class Settings(models.Model):
                            *args, **kwargs):
             user = kwargs.get('user') or (args[0] if args else None)
             self._check_originate_line(user)
-            caller_id = kwargs.pop('caller_id', None)
-            if caller_id:
-                self = self.with_context(connect_caller_id=caller_id)
-            self._remember_originate_origin(number, res_model, res_id, user)
-            return original(self, number, res_model, res_id, *args, **kwargs)
+            try:
+                provider = self._get_originate_provider(user)
+            except UserError:
+                provider = ''
+            gate = self.env['connect.contact.gate']
+            with gate._wrapper_admission(provider, 'call', number, res_model, res_id):
+                caller_id = kwargs.pop('caller_id', None)
+                if caller_id:
+                    self = self.with_context(connect_caller_id=caller_id)
+                self._remember_originate_origin(number, res_model, res_id, user)
+                return original(self, number, res_model, res_id, *args, **kwargs)
 
         originate_call._connect_remembers_origin = True
         cls.originate_call = originate_call

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <record id="cron_contact_seal_ledger" model="ir.cron">
+            <field name="name">Connect: seal the contact ledger</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">minutes</field>
+            <field name="model_id" ref="model_connect_contact_gate"/>
+            <field name="code">model._cron_seal_ledger()</field>
+            <field name="state">code</field>
+        </record>
+    </data>
+</odoo>

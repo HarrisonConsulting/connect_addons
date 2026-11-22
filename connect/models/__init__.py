@@ -23,3 +23,12 @@ from . import settings_hc
 from . import user
 from . import tool
 from . import user_tool
+from . import contact_decision
+from . import contact_egress
+from . import contact_origin
+from . import contact_enforcement
+from . import contact_revocation
+from . import contact_category_map
+from . import contact_gate
+from . import sms_sms
+from . import mail_notification

@@ -9,6 +9,7 @@ _logger = logging.getLogger(__name__)
 
 
 def post_init_hook(env):
+    env['connect.contact.gate'].sudo()._ensure_install_state()
     try:
         module = env['ir.module.module'].search([('name', '=', 'connect')], limit=1)
         if module:

@@ -51,3 +51,10 @@ from . import test_partner_caller_candidates
 from . import test_media_surfaces
 from . import test_media_routes
 from . import test_partner_buttons
+from . import test_contact_install
+from . import test_contact_faults
+from . import test_contact_invariant
+from . import test_contact_sms
+from . import test_contact_revocation
+from . import test_contact_ledger
+from . import test_contact_register

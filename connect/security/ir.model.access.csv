@@ -1,0 +1,11 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_contact_decision_admin,connect.contact.decision admin,model_connect_contact_decision,group_admin,1,0,0,0
+access_contact_execution_admin,connect.contact.execution admin,model_connect_contact_execution,group_admin,1,0,0,0
+access_contact_revocation_admin,connect.contact.revocation admin,model_connect_contact_revocation,group_admin,1,0,0,0
+access_contact_enforcement_admin,connect.contact.enforcement admin,model_connect_contact_enforcement,group_admin,1,1,0,0
+access_contact_origin_user,connect.contact.origin user,model_connect_contact_origin,group_user,1,0,0,0
+access_contact_origin_admin,connect.contact.origin admin,model_connect_contact_origin,group_admin,1,1,1,1
+access_contact_egress_admin,connect.contact.egress admin,model_connect_contact_egress,group_admin,1,0,0,0
+access_contact_egress_gate_admin,connect.contact.egress_gate admin,model_connect_contact_egress_gate,group_admin,1,0,0,0
+access_contact_category_map_user,connect.contact.category_map user,model_connect_contact_category_map,group_user,1,0,0,0
+access_contact_category_map_admin,connect.contact.category_map admin,model_connect_contact_category_map,group_admin,1,1,1,1

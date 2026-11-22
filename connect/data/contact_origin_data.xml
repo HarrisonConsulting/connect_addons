@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="contact_origin_twilio" model="connect.contact.origin">
+        <field name="key">twilio</field>
+        <field name="name">Twilio</field>
+        <field name="module">connect_twilio</field>
+        <field name="channels">sms,mms,whatsapp,call</field>
+        <field name="inbound_intake" eval="True"/>
+    </record>
+    <record id="contact_origin_sms_twilio" model="connect.contact.origin">
+        <field name="key">sms_twilio</field>
+        <field name="name">Odoo SMS through Twilio</field>
+        <field name="module">sms_twilio</field>
+        <field name="channels">sms</field>
+    </record>
+    <record id="contact_origin_iap" model="connect.contact.origin">
+        <field name="key">iap</field>
+        <field name="name">Odoo SMS</field>
+        <field name="module">sms</field>
+        <field name="channels">sms</field>
+    </record>
+    <record id="contact_origin_textable" model="connect.contact.origin">
+        <field name="key">textable</field>
+        <field name="name">Textable</field>
+        <field name="module">connect_textable</field>
+        <field name="channels">sms,mms</field>
+    </record>
+    <record id="contact_origin_voicetel" model="connect.contact.origin">
+        <field name="key">voicetel</field>
+        <field name="name">VoiceTel</field>
+        <field name="module">connect_voicetel</field>
+        <field name="channels">sms,call</field>
+    </record>
+    <record id="contact_origin_apidaze" model="connect.contact.origin">
+        <field name="key">apidaze</field>
+        <field name="name">APIdaze</field>
+        <field name="module">connect_apidaze</field>
+        <field name="channels">call</field>
+    </record>
+    <record id="contact_origin_freeswitch" model="connect.contact.origin">
+        <field name="key">freeswitch</field>
+        <field name="name">FreeSWITCH</field>
+        <field name="module">connect_freeswitch</field>
+        <field name="channels">call</field>
+    </record>
+    <record id="contact_origin_elevenlabs" model="connect.contact.origin">
+        <field name="key">elevenlabs</field>
+        <field name="name">ElevenLabs</field>
+        <field name="module">connect_elevenlabs</field>
+        <field name="channels">ai_voice</field>
+    </record>
+    <record id="contact_origin_whatsapp_meta" model="connect.contact.origin">
+        <field name="key">whatsapp_meta</field>
+        <field name="name">Odoo WhatsApp (Meta)</field>
+        <field name="module">whatsapp</field>
+        <field name="channels">whatsapp</field>
+    </record>
+</odoo>

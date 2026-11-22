@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="contact_category_calendar_event" model="connect.contact.category_map">
+        <field name="res_model">calendar.event</field>
+        <field name="category">transactional</field>
+        <field name="basis">appointment</field>
+    </record>
+    <record id="contact_category_stock_picking" model="connect.contact.category_map">
+        <field name="res_model">stock.picking</field>
+        <field name="category">transactional</field>
+        <field name="basis">delivery</field>
+    </record>
+    <record id="contact_category_pos_order" model="connect.contact.category_map">
+        <field name="res_model">pos.order</field>
+        <field name="category">transactional</field>
+        <field name="basis">receipt</field>
+    </record>
+    <record id="contact_category_sale_order" model="connect.contact.category_map">
+        <field name="res_model">sale.order</field>
+        <field name="category">transactional</field>
+        <field name="basis">order</field>
+    </record>
+    <record id="contact_category_helpdesk_ticket" model="connect.contact.category_map">
+        <field name="res_model">helpdesk.ticket</field>
+        <field name="category">transactional</field>
+        <field name="basis">support ticket</field>
+    </record>
+    <record id="contact_category_sign_request" model="connect.contact.category_map">
+        <field name="res_model">sign.request</field>
+        <field name="category">transactional</field>
+        <field name="basis">otp</field>
+    </record>
+    <record id="contact_category_account_move" model="connect.contact.category_map">
+        <field name="res_model">account.move</field>
+        <field name="category">collections</field>
+        <field name="basis">invoice</field>
+    </record>
+</odoo>

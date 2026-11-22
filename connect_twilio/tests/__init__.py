@@ -46,3 +46,5 @@ from . import test_message_media_delete
 from . import test_migration_message_media
 from . import test_message_media_fetch
 from . import test_message_partner
+from . import test_contact_http_client
+from . import test_twilio_contact_gate

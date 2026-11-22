@@ -8,7 +8,50 @@ from twilio.twiml.messaging_response import MessagingResponse
 from odoo import _, models, fields, api, SUPERUSER_ID, release
 from odoo.exceptions import ValidationError
 
+from odoo.addons.connect.tools.contact_contract import (
+    TEXT_CHANNELS, ContactRefused, normalize_destination, register_honoured_revocation,
+)
+
 logger = logging.getLogger(__name__)
+
+# Twilio's default opt-out and opt-in keywords, matched as the whole message.
+TWILIO_OPTOUT_WORDS = frozenset({'stop', 'stopall', 'unsubscribe', 'cancel', 'end', 'quit'})
+TWILIO_OPTIN_WORDS = frozenset({'start', 'yes', 'unstop'})
+# Whether the Twilio account's own opt-out handling is on: on, off or unknown.
+CARRIER_OPTOUT_PARAM = 'connect_twilio.carrier_optout_handling'
+
+
+def _same_line_stop(env, request, subject):
+    """The standing Twilio keyword STOP from this recipient to this sending
+    number, by text. A later START, YES or UNSTOP to the same number ends it,
+    as Twilio's own handling does."""
+    if env['ir.config_parameter'].sudo().get_param(CARRIER_OPTOUT_PARAM) != 'on':
+        return None
+    if not subject or not request.sender:
+        return None
+    lines = env['connect.twilio.number'].sudo().search([]).mapped('phone_number')
+    if request.sender not in {normalize_destination(line) for line in lines if line}:
+        return None
+    rows = env['connect.contact.revocation'].sudo().search([
+        ('source', '=', 'twilio'),
+        ('kind', '=', 'keyword'),
+        ('subject_commitment', '=', subject),
+        ('line_e164', '=', request.sender),
+        ('channel', 'in', TEXT_CHANNELS),
+    ], order='received_at desc, id desc')
+    for row in rows:
+        if row.keyword in TWILIO_OPTOUT_WORDS:
+            return {'revocation_id': row.id, 'keyword': row.keyword}
+        if row.keyword in TWILIO_OPTIN_WORDS:
+            return None
+    return None
+
+
+register_honoured_revocation(
+    'twilio_same_line_keyword', ('twilio', 'sms_twilio'), TEXT_CHANNELS,
+    'contact_revocation', 'same sending number, sms and mms',
+    "Twilio's keyword opt-out for the sending number, when the account has it on",
+    _same_line_stop)
 
 
 class ConnectMessage(models.Model):
@@ -58,6 +101,7 @@ class ConnectMessage(models.Model):
                             'to_number': to_number,
                         }
                     )
+                self._record_contact_intake(params, from_number, to_number)
                 # Determine parent and target
                 original_sid = (
                     params.get('OriginalRepliedMessageSid')
@@ -367,6 +411,19 @@ class ConnectMessage(models.Model):
                     res_model
                 )
 
+    @api.model
+    def _record_contact_intake(self, params, from_number, to_number):
+        if 'whatsapp:' in (params.get('From') or ''):
+            channel = 'whatsapp'
+        elif int(params.get('NumMedia', '0') or 0) > 0:
+            channel = 'mms'
+        else:
+            channel = 'sms'
+        self.env['connect.contact.revocation']._record_intake(
+            self.env.company, 'twilio', params.get('MessageSid') or params.get('SmsSid'),
+            normalize_destination(from_number), normalize_destination(to_number),
+            channel, params.get('Body') or '')
+
     def client_send(
         self, recipient, sender, body, whatsapp=False
     ):
@@ -392,6 +449,8 @@ class ConnectMessage(models.Model):
                     message.error_message or message.error_code))
             logger.info('Message to %s is sent.', recipient)
             return message
+        except ContactRefused:
+            raise
         except ValidationError:
             raise
         except Exception as error:
@@ -414,6 +473,13 @@ class ConnectMessage(models.Model):
                     res_model=rec.res_model or None,
                     outgoing_callerid=rec.from_number or None,
                 )
+            except ContactRefused as refusal:
+                logger.info('Retry of message %s refused: %s', rec.id, refusal.decision.get('code'))
+                rec.write({
+                    'has_error': True,
+                    'error_code': refusal.decision.get('code') or False,
+                    'error_message': refusal.decision.get('user_message') or str(refusal),
+                })
             except ValidationError:
                 raise
             except Exception as e:

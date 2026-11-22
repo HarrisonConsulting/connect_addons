@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="contact_egress_gate_twilio_http_client" model="connect.contact.egress_gate">
+        <field name="egress_id" ref="connect.contact_egress_twilio_http_client"/>
+        <field name="module">connect_twilio</field>
+        <field name="kind">gated_client</field>
+        <field name="test_ref">connect_twilio.tests.test_contact_http_client:TestContactHttpClient.test_four_contact_resources_classified</field>
+    </record>
+    <record id="contact_egress_gate_twilio_inbound_intake" model="connect.contact.egress_gate">
+        <field name="egress_id" ref="connect.contact_egress_twilio_inbound_intake"/>
+        <field name="module">connect_twilio</field>
+        <field name="kind">intake</field>
+        <field name="test_ref">connect_twilio.tests.test_twilio_contact_gate:TestTwilioContactGate.test_stop_inbound_writes_intake</field>
+    </record>
+</odoo>

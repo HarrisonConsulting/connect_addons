@@ -13,6 +13,7 @@ from odoo.addons.connect.models.license import ODUIST_MODULES
 from odoo.addons.connect.models.settings import debug
 
 from . import s3_utils
+from ..tools.contact_http_client import ContactHttpClient
 
 ODUIST_MODULES.append('connect_twilio')
 
@@ -256,6 +257,7 @@ class Settings(models.Model):
                 "connect_twilio.edge", "twilio_edge")
             if twilio_edge:
                 client.edge = twilio_edge
+            client.http_client = ContactHttpClient(self.env, client.http_client)
             client.http_client.logger.setLevel(TWILIO_LOG_LEVEL)
             return client
         except Exception as e:

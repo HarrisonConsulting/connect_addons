@@ -49,6 +49,6 @@ class TestSmsComposerFrom(TransactionCase):
                 'numbers': '+12704733663',
                 'outgoing_callerid': '+15745646338',
             })
-        with patch.object(type(self.env['connect.message']), 'send', send):
-            composer._action_send_sms()
+            with patch.object(type(self.env['connect.message']), 'send', send):
+                composer._action_send_sms()
         self.assertEqual(seen['outgoing'], '+15745646338')

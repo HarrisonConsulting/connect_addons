@@ -22,7 +22,11 @@ class TwilioContactCommon(ContactCommon):
 
     def setUp(self):
         super().setUp()
-        self.env['ir.config_parameter'].sudo().set_param('connect_twilio.account_sid', SID)
+        icp = self.env['ir.config_parameter'].sudo()
+        # The SDK client reads the Twilio key and the inbound webhook reads
+        # the Connect settings key; both carry the account.
+        icp.set_param('connect_twilio.account_sid', SID)
+        icp.set_param('connect.account_sid', SID)
         settings = type(self.env['connect.settings'])
         twilio_param = settings._twilio_param
 

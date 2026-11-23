@@ -198,8 +198,10 @@ class TestTwilioContactGate(TwilioContactCommon):
         settings = type(self.env['connect.settings'])
         with self.license_ok(), self.kill_switch(), self.carrier() as sent, \
                 patch.object(settings, '_get_message_provider', return_value='twilio'):
-            self.assertTrue(message.action_retry())
+            refused = self.refusal(message.action_retry)
         self.assertFalse(sent)
-        self.assertTrue(message.has_error)
-        self.assertEqual(message.error_code, 'kill_switch')
-        self.assertTrue(message.error_message)
+        self.assertEqual((refused['code'], refused['verdict'], refused['enforced']),
+                         ('kill_switch', 'deny', True))
+        row = self.decisions(id=refused['decision_id'])
+        self.assertEqual((row.origin_key, row.code, row.verdict, row.enforced),
+                         ('twilio', 'kill_switch', 'deny', True))

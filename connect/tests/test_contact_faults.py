@@ -89,6 +89,7 @@ class TestContactFaults(ContactCommon):
         self.assertFalse(decision['enforced'])
         self.assertIn('coverage', logs.output[0])
 
+    @mute_logger('odoo.sql_db')
     def test_sql_fault_in_observed_stage_keeps_caller_transaction_usable(self):
         cr = self.env.cr
 

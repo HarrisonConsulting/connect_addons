@@ -106,11 +106,16 @@ class TestContactFaults(ContactCommon):
             opened.append(cr)
             return cr
 
+        # A plain try: assertRaises rolls back a savepoint, and with it the
+        # cursor's transaction-local timeouts this test reads.
         with self.kill_switch(), patch.object(self.env.registry, 'cursor', cursor):
-            with self.assertRaises(ContactRefused) as caught:
+            try:
                 self.gate.decide(self.request(), raising=True)
+            except ContactRefused as refusal:
+                decision = refusal.decision
+            else:
+                self.fail('the kill switch did not refuse')
         self.assertEqual(len(opened), 1)
-        decision = caught.exception.decision
         self.assertEqual((decision['code'], decision['verdict']), ('kill_switch', 'deny'))
         self.assertTrue(decision['decision_id'])
         self.env.cr.execute("SELECT current_setting('statement_timeout'), current_setting('lock_timeout')")

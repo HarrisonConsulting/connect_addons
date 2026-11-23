@@ -13,15 +13,25 @@ from odoo.addons.connect.tests.common_contact import ContactCommon
 from ..models.message import CARRIER_OPTOUT_PARAM
 
 SID = 'AC' + '1' * 32
+AUTH_TOKEN_PARAM = 'connect_twilio.auth_token'
 
 
 class TwilioContactCommon(ContactCommon):
+    """The auth token is answered by ``_twilio_param`` itself, so the tests
+    run wherever secret parameters live outside the database."""
 
     def setUp(self):
         super().setUp()
-        icp = self.env['ir.config_parameter'].sudo()
-        icp.set_param('connect_twilio.account_sid', SID)
-        icp.set_param('connect_twilio.auth_token', 'token')
+        self.env['ir.config_parameter'].sudo().set_param('connect_twilio.account_sid', SID)
+        settings = type(self.env['connect.settings'])
+        twilio_param = settings._twilio_param
+
+        def auth_token(settings_self, key, legacy):
+            if key == AUTH_TOKEN_PARAM:
+                return 'token'
+            return twilio_param(settings_self, key, legacy)
+
+        self.startPatcher(patch.object(settings, '_twilio_param', auth_token))
         self.sent = []
 
     def carrier_optout(self, state='on'):

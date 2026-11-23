@@ -124,6 +124,15 @@ class ContactGate(models.AbstractModel):
         }
 
     @api.model
+    def _record_fault(self, origin_key, channel, to, path, where, error, detail=()):
+        """Record an observed ``gate_error`` for a contact the gate could not
+        decide, and return the decision id. The contact goes ahead."""
+        request = self._request(origin_key, channel, to, path, detail=detail,
+                                faults=((where, type(error).__name__),))
+        found = [self._fault_hit(name, kind) for name, kind in request.faults]
+        return self._conclude(request, '', found, raising=False)['decision_id']
+
+    @api.model
     def _gated_client_origins(self):
         return self.env['connect.contact.egress']._gated_client_origins()
 

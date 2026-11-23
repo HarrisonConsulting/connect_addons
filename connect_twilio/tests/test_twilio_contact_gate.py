@@ -5,6 +5,9 @@ from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
 from odoo.addons.connect.tools.contact_contract import ContactRefused
+from odoo.tools import mute_logger
+
+from ..tools.contact_http_client import ContactHttpClient
 from .common_contact import SID, TwilioContactCommon
 
 PERSON = '+12025550601'
@@ -121,6 +124,29 @@ class TestTwilioContactGate(TwilioContactCommon):
         self.line(elsewhere)
         with self.assertRaises(ContactRefused):
             self.gate.decide(request, raising=True)
+
+    @mute_logger('odoo.sql_db')
+    def test_admission_fault_still_reaches_the_carrier(self):
+        partner = self.env['res.partner'].create({'name': 'Before the carrier'})
+
+        def broken(*args, **kwargs):
+            self.env.cr.execute('SELECT * FROM connect_contact_no_such_table')
+
+        with self.carrier() as sent, patch.object(ContactHttpClient, '_contact', side_effect=broken), \
+                self.assertLogs('odoo.addons.connect_twilio.tools.contact_http_client', level='ERROR'):
+            self.assertTrue(self.text(PERSON, LINE_A).sid)
+            self.assertTrue(self.text(PERSON, LINE_A, whatsapp=True))
+        self.assertEqual(len(sent), 2)
+        self.assertTrue(sent[1][2]['To'].startswith('whatsapp:'))
+        row = self.last()
+        self.assertEqual((row.verdict, row.would_verdict, row.code, row.enforced),
+                         ('allow', 'deny', 'gate_error', False))
+        execution = self.env['connect.contact.execution'].sudo().search([('decision_id', '=', row.id)])
+        self.assertEqual(execution.resource, 'messages')
+        partner.write({'name': 'After the carrier'})
+        self.env.flush_all()
+        self.env.cr.execute('SELECT name FROM res_partner WHERE id = %s', [partner.id])
+        self.assertEqual(self.env.cr.fetchone()[0], 'After the carrier')
 
     def test_stop_inbound_writes_intake(self):
         params = {

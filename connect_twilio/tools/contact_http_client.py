@@ -11,7 +11,9 @@ from urllib.parse import urlsplit
 from twilio.http import HttpClient
 
 from odoo.addons.connect.tools import contact_twiml
-from odoo.addons.connect.tools.contact_contract import Hit, admission, commitment, normalize_destination
+from odoo.addons.connect.tools.contact_contract import (
+    ContactRefused, Hit, admission, commitment, normalize_destination,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -69,7 +71,7 @@ class ContactHttpClient(HttpClient):
                 timeout=None, allow_redirects=False):
         resource = classify(method, uri)
         if resource:
-            self._admit(resource, dict(data or {}))
+            self._admit_observed(resource, dict(data or {}))
         return self.inner.request(
             method, uri, params=params, data=data, headers=headers, auth=auth,
             timeout=timeout, allow_redirects=allow_redirects)
@@ -110,6 +112,30 @@ class ContactHttpClient(HttpClient):
                     channel = 'whatsapp'
         return channel, to, destinations, hits
 
+    def _admit_observed(self, resource, data):
+        """Decide one contact request in a savepoint.
+
+        Only an enforced refusal stops the request. Any other fault is logged
+        and recorded as an observed ``gate_error``, and the request goes ahead
+        as it would without the gate.
+        """
+        try:
+            with self.env.cr.savepoint():
+                self._admit(resource, data)
+        except ContactRefused:
+            raise
+        except Exception as error:
+            _logger.error('Twilio %s admission failed (%s); the request goes ahead.',
+                          resource, type(error).__name__, exc_info=True)
+            to = data.get('To') or ''
+            channel = 'whatsapp' if to.lower().startswith('whatsapp:') else (
+                'sms' if resource == 'messages' else 'call')
+            path = 'wrapper' if admission() is not None else 'fallback'
+            gate = self.env['connect.contact.gate']
+            decision_id = gate._record_fault(
+                'twilio', channel, to, path, 'twilio_admission', error, detail=(('resource', resource),))
+            gate._record_execution(decision_id, 'twilio', resource, path)
+
     def _admit(self, resource, data):
         env = self.env
         gate = env['connect.contact.gate']
@@ -120,7 +146,7 @@ class ContactHttpClient(HttpClient):
         sender = (data.get('From') or '').replace('whatsapp:', '')
         admitted = admission()
         if admitted is not None:
-            key = env['ir.config_parameter'].sudo().get_param('connect.contact_commitment_key') or ''
+            key = gate._commitment_key()
             coverage = list(hits)
             for value in destinations:
                 if normalize_destination(value) != admitted.e164:

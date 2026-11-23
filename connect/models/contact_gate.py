@@ -7,10 +7,11 @@ import os
 import secrets
 
 from odoo import api, fields, models
+from odoo.exceptions import UserError
 from odoo.tools import config
 
 from ..tools.contact_contract import (
-    ADMISSION_KEY_PARAM, CATEGORIES, COMMITMENT_KEY_PARAM, KILL_SWITCH_PARAM,
+    ADMISSION_KEY_PARAM, CATEGORIES, COMMITMENT_KEY_PARAM, DEFAULT_CATEGORY, KILL_SWITCH_PARAM,
     NEUTRALIZED_PARAM, STAGES, ContactRefused, ContactRequest, Hit,
     bound_cursor, bounded_stage, canonical_json, category_scope, commitment,
     get_code, honour_rows, normalize_destination, open_admission,
@@ -62,11 +63,17 @@ class ContactGate(models.AbstractModel):
 
     @api.model
     def _request(self, origin_key, channel, to, path, res_model=None, res_id=None,
-                 category=None, sender='', company=None, detail=()):
-        company = company or self.env.company
-        category, source = self.env['connect.contact.category_map'].sudo()._resolve(res_model, category)
+                 category=None, sender='', company=None, detail=(), faults=()):
+        """The request for one contact. A read that fails is noted in its
+        ``faults`` and the default stands in for what it would have read."""
+        faults = list(faults)
+        company_id = company.id if company else self._guard(
+            'company', faults, lambda: self.env.company.id, default=0)
+        category, source = self._guard(
+            'category', faults, self.env['connect.contact.category_map'].sudo()._resolve,
+            res_model, category, default=(DEFAULT_CATEGORY, 'default'))
         return ContactRequest(
-            company_id=company.id,
+            company_id=company_id,
             origin_key=origin_key or '',
             channel=channel,
             to=to or '',
@@ -79,22 +86,61 @@ class ContactGate(models.AbstractModel):
             res_model=res_model or '',
             res_id=res_id or 0,
             detail=tuple(detail),
+            faults=tuple(faults),
         )
+
+    # ------------------------------------------------------------------
+    # Faults
+    # ------------------------------------------------------------------
+
+    @api.model
+    def _guard(self, where, faults, read, *args, default=None):
+        """``read(*args)`` in a savepoint.
+
+        A fault rolls back to the savepoint, so the caller's transaction stays
+        usable; it is logged, noted in ``faults`` and gives ``default``.
+        """
+        try:
+            with self.env.cr.savepoint():
+                return read(*args)
+        except AssertionError:
+            raise
+        except Exception as error:
+            self._note_fault(where, error, faults)
+            return default
+
+    @api.model
+    def _note_fault(self, where, error, faults):
+        _logger.error('Contact gate read %s failed (%s): %s', where, type(error).__name__, error)
+        faults.append((where, type(error).__name__))
+
+    @api.model
+    def _fault_hit(self, where, error):
+        """An observed ``gate_error`` for a fault outside every stage. Only a
+        stage's own class can enforce, so this one never refuses."""
+        return {
+            'code': 'gate_error', 'deny_class': False, 'verdict': get_code('gate_error').verdict,
+            'enforced': False, 'detail': {'stage': where, 'error': error},
+        }
 
     @api.model
     def _gated_client_origins(self):
         return self.env['connect.contact.egress']._gated_client_origins()
 
     @contextlib.contextmanager
-    def _wrapper_admission(self, origin_key, channel, to, res_model=None, res_id=None, sender=''):
+    def _wrapper_admission(self, origin_key, channel, to, res_model=None, res_id=None, sender='',
+                           faults=()):
         """Admit one contact at its send point.
 
         A provider whose carrier client is gated decides there, with the exact
         channel and sender, so the wrapper only opens the admission for it.
         Every other provider is decided here.
         """
-        request = self._request(origin_key, channel, to, 'wrapper', res_model, res_id, sender=sender)
-        if origin_key and origin_key in self._gated_client_origins():
+        faults = list(faults)
+        gated = self._guard('gated_origins', faults, self._gated_client_origins, default=())
+        request = self._request(origin_key, channel, to, 'wrapper', res_model, res_id,
+                                sender=sender, faults=faults)
+        if origin_key and origin_key in gated:
             with open_admission(request):
                 yield None
             return
@@ -109,19 +155,26 @@ class ContactGate(models.AbstractModel):
     def decide(self, request, raising=False, coverage_hits=()):
         """Decide ``request`` and record the decision.
 
+        Every read runs in a savepoint, so a fault leaves the caller's
+        transaction usable and becomes a ``gate_error`` hit. A stage whose
+        enforcement state cannot be read is observed. Only a hit on a class
+        read as enforced refuses.
+
         With ``raising``, an enforced refusal is written on its own committed
         cursor and raised as ``ContactRefused``. Otherwise the decision is
         written on the caller's cursor and returned.
         """
         cr = self.env.cr
-        key = self.env['ir.config_parameter'].sudo().get_param(COMMITMENT_KEY_PARAM) or ''
+        faults = list(request.faults)
+        key = self._guard('commitment_key', faults, self._commitment_key, default='')
+        saved = self._guard('lock_timeout', faults, saved_lock_timeout, cr)
         subject = commitment(key, request.e164) if key and request.e164 else ''
-        found = []
-        saved = saved_lock_timeout(cr)
+        found = [self._fault_hit(where, error) for where, error in faults]
         for stage in ACTIVE_STAGES:
-            state = self._state(request.company_id, stage)
+            state = None
             try:
                 with bounded_stage(cr, saved):
+                    state = self._state(request.company_id, stage)
                     hits = self._run_stage(stage, request, subject, key, coverage_hits)
             except AssertionError:
                 raise
@@ -134,6 +187,10 @@ class ContactGate(models.AbstractModel):
             for hit in hits:
                 found.append(self._classify_hit(stage, hit, request, state))
         return self._conclude(request, subject, found, raising)
+
+    @api.model
+    def _commitment_key(self):
+        return self.env['ir.config_parameter'].sudo().get_param(COMMITMENT_KEY_PARAM) or ''
 
     @api.model
     def _state(self, company_id, deny_class):
@@ -153,7 +210,10 @@ class ContactGate(models.AbstractModel):
         elif code.deny_class:
             deny_class = code.deny_class
         if deny_class != stage:
-            state = self._state(request.company_id, deny_class)
+            faults = []
+            state = self._guard('state', faults, self._state, request.company_id, deny_class)
+            if faults:
+                detail.update(state_error=faults[0][1])
         verdict = get_code(name).verdict
         return {
             'code': name, 'deny_class': deny_class, 'verdict': verdict,
@@ -415,11 +475,16 @@ class ContactGate(models.AbstractModel):
         @functools.wraps(original)
         def send(self, recipient, body, res_id=None, res_model=None, outgoing_callerid=None, **kwargs):
             gate = self.env['connect.contact.gate']
+            faults = []
+            provider = ''
             try:
-                provider = self.env['connect.settings']._get_message_provider()
-            except Exception:
-                provider = ''
-            with gate._wrapper_admission(provider, 'sms', recipient, res_model, res_id):
+                with self.env.cr.savepoint():
+                    provider = self.env['connect.settings']._get_message_provider()
+            except UserError:
+                pass
+            except Exception as error:
+                gate._note_fault('provider', error, faults)
+            with gate._wrapper_admission(provider, 'sms', recipient, res_model, res_id, faults=faults):
                 return original(self, recipient, body, res_id=res_id, res_model=res_model,
                                 outgoing_callerid=outgoing_callerid, **kwargs)
 
@@ -487,6 +552,12 @@ class ContactGate(models.AbstractModel):
         return get_twilio_from_number(company, number).number or ''
 
     @api.model
+    def _sms_source(self, sms_api, sms):
+        """``(res_model, res_id, sender)`` of a queued text."""
+        message = sms.mail_message_id
+        return message.model, message.res_id, self._sms_sender(sms_api, sms.number)
+
+    @api.model
     def _trace_lacks_refused(self):
         if 'mailing.trace' not in self.env:
             return False
@@ -513,10 +584,12 @@ class ContactGate(models.AbstractModel):
             admitted = sms_api._connect_admitted = set()
         refused = records.browse()
         for sms in records:
-            message = sms.mail_message_id
+            faults = []
+            res_model, res_id, sender = self._guard(
+                'sms_source', faults, self._sms_source, sms_api, sms, default=(None, None, ''))
             request = self._request(
-                origin, 'sms', sms.number, 'wrapper', message.model, message.res_id,
-                sender=self._sms_sender(sms_api, sms.number), company=company)
+                origin, 'sms', sms.number, 'wrapper', res_model, res_id,
+                sender=sender, company=company, faults=faults)
             decision = self.decide(request)
             if decision['verdict'] == 'allow':
                 admitted.add(sms.uuid)
@@ -539,9 +612,12 @@ class ContactGate(models.AbstractModel):
                 if number.get('uuid') in admitted:
                     numbers.append(number)
                     continue
+                faults = []
+                sender = self._guard(
+                    'sms_source', faults, self._sms_sender, sms_api, number.get('number'), default='')
                 request = self._request(
                     origin, 'sms', number.get('number'), 'fallback',
-                    sender=self._sms_sender(sms_api, number.get('number')), company=company)
+                    sender=sender, company=company, faults=faults)
                 decision = self.decide(request)
                 self._record_execution(decision['decision_id'], origin, 'sms_batch', 'fallback')
                 if decision['verdict'] == 'allow':

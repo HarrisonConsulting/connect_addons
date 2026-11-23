@@ -4,9 +4,14 @@ from unittest.mock import patch
 import psycopg2
 
 from odoo.tests import tagged
+from odoo.tools import mute_logger
 
+from ..models import contact_gate
 from ..tools.contact_contract import ContactRefused, Hit
 from .common_contact import ContactCommon
+from .test_contact_invariant import FakeIapApi
+
+NUMBER = '+12025550301'
 
 
 @tagged('post_install', '-at_install')
@@ -14,6 +19,64 @@ class TestContactFaults(ContactCommon):
 
     def _gate_class(self):
         return type(self.gate)
+
+    def _broken_sql(self, *args, **kwargs):
+        self.env.cr.execute('SELECT * FROM connect_contact_no_such_table')
+
+    def _queued_sms(self):
+        FakeIapApi.sent = []
+        return self.env['sms.sms'].sudo().create({'number': NUMBER, 'body': 'Hello'})
+
+    def _assert_caller_transaction_usable(self, partner):
+        partner.write({'name': 'After the gate'})
+        self.env.flush_all()
+        self.env.cr.execute('SELECT name FROM res_partner WHERE id = %s', [partner.id])
+        self.assertEqual(self.env.cr.fetchone()[0], 'After the gate')
+
+    def _gate_error_stages(self, row):
+        return {h['detail'].get('stage') for h in row.detail['hits'] if h['code'] == 'gate_error'}
+
+    @mute_logger('odoo.sql_db')
+    def test_pre_stage_faults_are_observed_and_the_sms_sends(self):
+        partner = self.env['res.partner'].create({'name': 'Before the gate'})
+        sms = self._queued_sms()
+        Map = type(self.env['connect.contact.category_map'])
+        with patch.object(self._gate_class(), '_state', side_effect=self._broken_sql), \
+                patch.object(Map, '_resolve', side_effect=self._broken_sql), \
+                patch.object(self._gate_class(), '_sms_sender', side_effect=self._broken_sql), \
+                self.assertLogs('odoo.addons.connect.models.contact_gate', level='ERROR'):
+            sms._send_with_api(FakeIapApi(self.env), unlink_sent=False)
+        self.assertEqual(FakeIapApi.sent, [sms.uuid])
+        row = self.decisions(origin_key='iap')[-1]
+        self.assertEqual((row.verdict, row.would_verdict, row.code, row.enforced),
+                         ('allow', 'deny', 'gate_error', False))
+        self.assertLessEqual({'category', 'sms_source', *contact_gate.ACTIVE_STAGES}, self._gate_error_stages(row))
+        self._assert_caller_transaction_usable(partner)
+
+    def test_lock_timeout_read_fault_is_observed_and_the_sms_sends(self):
+        sms = self._queued_sms()
+        fault = psycopg2.errors.LockNotAvailable('lock timeout')
+        with patch.object(contact_gate, 'saved_lock_timeout', side_effect=fault), \
+                self.assertLogs('odoo.addons.connect.models.contact_gate', level='ERROR'):
+            sms._send_with_api(FakeIapApi(self.env), unlink_sent=False)
+        self.assertEqual(FakeIapApi.sent, [sms.uuid])
+        row = self.decisions(origin_key='iap')[-1]
+        self.assertEqual((row.verdict, row.enforced), ('allow', False))
+        self.assertIn('lock_timeout', self._gate_error_stages(row))
+
+    @mute_logger('odoo.sql_db')
+    def test_enforced_refusal_stands_under_pre_stage_faults(self):
+        sms = self._queued_sms()
+        Map = type(self.env['connect.contact.category_map'])
+        with self.kill_switch(), \
+                patch.object(Map, '_resolve', side_effect=self._broken_sql), \
+                patch.object(self._gate_class(), '_sms_sender', side_effect=self._broken_sql), \
+                self.assertLogs('odoo.addons.connect.models.contact_gate', level='ERROR'):
+            sms._send_with_api(FakeIapApi(self.env), unlink_sent=False)
+        self.assertEqual(FakeIapApi.sent, [])
+        self.assertEqual((sms.state, sms.failure_type), ('error', 'sms_contact_refused'))
+        row = self.decisions(origin_key='iap')[-1]
+        self.assertEqual((row.verdict, row.code, row.enforced), ('deny', 'kill_switch', True))
 
     def test_observed_stage_fault_logs_and_allows(self):
         with patch.object(self._gate_class(), '_stage_coverage', side_effect=RuntimeError('boom')), \

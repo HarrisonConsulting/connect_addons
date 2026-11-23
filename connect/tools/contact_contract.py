@@ -148,6 +148,8 @@ class ContactRequest:
     res_model: str = ''
     res_id: int = 0
     detail: tuple = ()
+    # ``(where, error)`` for each read that failed while the request was built.
+    faults: tuple = ()
 
     def detail_dict(self):
         return dict(self.detail)
@@ -338,12 +340,15 @@ def bounded_stage(cr, saved, timeout=LOCK_TIMEOUT):
     The bound and its restore are inside the savepoint, so a SQL fault rolls
     back to it and leaves the caller's transaction usable with its own
     lock_timeout. ``set_config(..., true)`` changes are undone by that
-    rollback.
+    rollback. With ``saved`` None the caller's setting is unknown, so the
+    stage runs unbounded rather than leave the bound behind.
     """
     with cr.savepoint():
-        cr.execute("SELECT set_config('lock_timeout', %s, true)", [timeout])
+        if saved is not None:
+            cr.execute("SELECT set_config('lock_timeout', %s, true)", [timeout])
         yield
-        cr.execute("SELECT set_config('lock_timeout', %s, true)", [saved])
+        if saved is not None:
+            cr.execute("SELECT set_config('lock_timeout', %s, true)", [saved])
 
 
 @contextlib.contextmanager

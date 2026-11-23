@@ -153,7 +153,7 @@ class ContactGate(models.AbstractModel):
             with open_admission(request):
                 yield None
             return
-        decision = self.decide(request, raising=True)
+        decision = self._decide(request, raising=True)
         yield decision
 
     # ------------------------------------------------------------------
@@ -161,7 +161,7 @@ class ContactGate(models.AbstractModel):
     # ------------------------------------------------------------------
 
     @api.model
-    def decide(self, request, raising=False, coverage_hits=()):
+    def _decide(self, request, raising=False, coverage_hits=()):
         """Decide ``request`` and record the decision.
 
         Every read runs in a savepoint, so a fault leaves the caller's
@@ -599,7 +599,7 @@ class ContactGate(models.AbstractModel):
             request = self._request(
                 origin, 'sms', sms.number, 'wrapper', res_model, res_id,
                 sender=sender, company=company, faults=faults)
-            decision = self.decide(request)
+            decision = self._decide(request)
             if decision['verdict'] == 'allow':
                 admitted.add(sms.uuid)
             else:
@@ -627,7 +627,7 @@ class ContactGate(models.AbstractModel):
                 request = self._request(
                     origin, 'sms', number.get('number'), 'fallback',
                     sender=sender, company=company, faults=faults)
-                decision = self.decide(request)
+                decision = self._decide(request)
                 self._record_execution(decision['decision_id'], origin, 'sms_batch', 'fallback')
                 if decision['verdict'] == 'allow':
                     numbers.append(number)

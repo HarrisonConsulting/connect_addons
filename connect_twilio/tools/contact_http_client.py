@@ -158,18 +158,18 @@ class ContactHttpClient(HttpClient):
                 'twilio', channel, admitted.to, 'wrapper', admitted.res_model, admitted.res_id,
                 sender=sender, company=env['res.company'].browse(admitted.company_id),
                 detail=(('resource', resource),))
-            decision = gate.decide(request, raising=True, coverage_hits=coverage)
+            decision = gate._decide(request, raising=True, coverage_hits=coverage)
             gate._record_execution(decision['decision_id'], 'twilio', resource, 'wrapper')
             return
         if not destinations:
             if hits:
                 request = gate._request('twilio', channel, '', 'fallback', sender=sender,
                                         detail=(('resource', resource),))
-                decision = gate.decide(request, raising=True, coverage_hits=hits)
+                decision = gate._decide(request, raising=True, coverage_hits=hits)
                 gate._record_execution(decision['decision_id'], 'twilio', resource, 'fallback')
             return
         for value in destinations:
             request = gate._request('twilio', channel, value, 'fallback', sender=sender,
                                     detail=(('resource', resource),))
-            decision = gate.decide(request, raising=True, coverage_hits=hits)
+            decision = gate._decide(request, raising=True, coverage_hits=hits)
             gate._record_execution(decision['decision_id'], 'twilio', resource, 'fallback')

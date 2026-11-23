@@ -3,7 +3,8 @@ import hashlib
 
 import psycopg2
 
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
+from odoo.service.model import get_public_method
 from odoo.tests import tagged
 from odoo.tools import mute_logger
 
@@ -16,7 +17,15 @@ class TestContactLedger(ContactCommon):
 
     def _decision(self):
         return self.env['connect.contact.decision'].sudo().browse(
-            self.gate.decide(self.request())['decision_id'])
+            self.gate._decide(self.request())['decision_id'])
+
+    def test_decide_is_refused_over_rpc(self):
+        for name in ('decide', '_decide'):
+            try:
+                get_public_method(self.gate, name)
+            except (AccessError, AttributeError):
+                continue
+            self.fail('%s can be called over RPC' % name)
 
     def test_orm_writes_refused(self):
         row = self._decision()

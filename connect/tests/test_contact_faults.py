@@ -81,7 +81,7 @@ class TestContactFaults(ContactCommon):
     def test_observed_stage_fault_logs_and_allows(self):
         with patch.object(self._gate_class(), '_stage_coverage', side_effect=RuntimeError('boom')), \
                 self.assertLogs('odoo.addons.connect.models.contact_gate', level='ERROR') as logs:
-            decision = self.gate.decide(self.request())
+            decision = self.gate._decide(self.request())
         self.assertEqual(decision['verdict'], 'allow')
         self.assertEqual(decision['would_verdict'], 'deny')
         self.assertEqual(decision['code'], 'gate_error')
@@ -98,7 +98,7 @@ class TestContactFaults(ContactCommon):
         partner = self.env['res.partner'].create({'name': 'Before the gate'})
         with patch.object(self._gate_class(), '_stage_category', side_effect=broken), \
                 self.assertLogs('odoo.addons.connect.models.contact_gate', level='ERROR'):
-            decision = self.gate.decide(self.request())
+            decision = self.gate._decide(self.request())
         self.assertEqual(decision['verdict'], 'allow')
         self.assertIn(('gate_error', 'category'), self.hits(decision))
         partner.write({'name': 'After the gate'})
@@ -110,7 +110,7 @@ class TestContactFaults(ContactCommon):
     def test_lock_timeout_restored_after_gate(self):
         cr = self.env.cr
         cr.execute("SELECT set_config('lock_timeout', '7s', true)")
-        self.gate.decide(self.request())
+        self.gate._decide(self.request())
         cr.execute("SELECT current_setting('lock_timeout')")
         self.assertEqual(cr.fetchone()[0], '7s')
 
@@ -119,7 +119,7 @@ class TestContactFaults(ContactCommon):
 
         with patch.object(self._gate_class(), '_stage_content', side_effect=lock_fault), \
                 self.assertLogs('odoo.addons.connect.models.contact_gate', level='ERROR'):
-            self.gate.decide(self.request())
+            self.gate._decide(self.request())
         cr.execute("SELECT current_setting('lock_timeout')")
         self.assertEqual(cr.fetchone()[0], '7s')
 
@@ -130,9 +130,9 @@ class TestContactFaults(ContactCommon):
         with self.honour('test_fault', ('honoured_origin',), ('sms',), reader), \
                 self.assertLogs('odoo.addons.connect.models.contact_gate', level='ERROR'):
             with self.assertRaises(ContactRefused) as caught:
-                self.gate.decide(self.request(origin='honoured_origin'), raising=True)
-            other = self.gate.decide(self.request(origin='iap'))
-            call = self.gate.decide(self.request(origin='honoured_origin', channel='call'))
+                self.gate._decide(self.request(origin='honoured_origin'), raising=True)
+            other = self.gate._decide(self.request(origin='iap'))
+            call = self.gate._decide(self.request(origin='honoured_origin', channel='call'))
         refused = caught.exception.decision
         self.assertEqual((refused['code'], refused['deny_class']), ('gate_error', 'fcc_revocation'))
         self.assertTrue(refused['enforced'])
@@ -143,9 +143,9 @@ class TestContactFaults(ContactCommon):
     def test_unregistered_code_takes_its_stage_class(self):
         with patch.object(self._gate_class(), '_stage_category', return_value=[Hit('no_such_code')]):
             with self.assertRaises(AssertionError):
-                self.gate.decide(self.request())
+                self.gate._decide(self.request())
             with self.no_unregistered_raise():
-                decision = self.gate.decide(self.request())
+                decision = self.gate._decide(self.request())
         self.assertEqual(decision['verdict'], 'allow')
         self.assertIn(('gate_error', 'category'), self.hits(decision))
         row = self.decisions(id=decision['decision_id'])
@@ -156,7 +156,7 @@ class TestContactFaults(ContactCommon):
         Decision = type(self.env['connect.contact.decision'])
         with patch.object(Decision, '_append', side_effect=psycopg2.errors.SerializationFailure('busy')), \
                 self.assertLogs('odoo.addons.connect.models.contact_gate', level='ERROR'):
-            decision = self.gate.decide(self.request())
+            decision = self.gate._decide(self.request())
         self.assertEqual(decision['verdict'], 'allow')
         self.assertEqual(decision['decision_id'], 0)
 
@@ -173,7 +173,7 @@ class TestContactFaults(ContactCommon):
         # cursor's transaction-local timeouts this test reads.
         with self.kill_switch(), patch.object(self.env.registry, 'cursor', cursor):
             try:
-                self.gate.decide(self.request(), raising=True)
+                self.gate._decide(self.request(), raising=True)
             except ContactRefused as refusal:
                 decision = refusal.decision
             else:

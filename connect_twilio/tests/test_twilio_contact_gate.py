@@ -118,12 +118,12 @@ class TestTwilioContactGate(TwilioContactCommon):
         elsewhere = '+12025550699'
         self.revoke(PERSON, elsewhere, 'STOP')
         request = self.gate._request('sms_twilio', 'sms', PERSON, 'wrapper', sender=elsewhere)
-        decision = self.gate.decide(request, raising=True)
+        decision = self.gate._decide(request, raising=True)
         self.assertEqual(decision['verdict'], 'allow')
         self.assertIn(('revocation_reach', 'revocation_reach'), self.hits(decision))
         self.line(elsewhere)
         with self.assertRaises(ContactRefused):
-            self.gate.decide(request, raising=True)
+            self.gate._decide(request, raising=True)
 
     @mute_logger('odoo.sql_db')
     def test_admission_fault_still_reaches_the_carrier(self):

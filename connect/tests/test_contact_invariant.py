@@ -52,10 +52,10 @@ class TestContactInvariant(ContactCommon):
 
     def test_blacklist_lift_is_seen_live(self):
         entry = self.blacklist(NUMBER)
-        listed = self.gate.decide(self.request(to=NUMBER))
+        listed = self.gate._decide(self.request(to=NUMBER))
         self.assertIn(('revocation_reach', 'revocation_reach'), self.hits(listed))
         entry.action_archive()
-        lifted = self.gate.decide(self.request(to=NUMBER))
+        lifted = self.gate._decide(self.request(to=NUMBER))
         self.assertNotIn(('revocation_reach', 'revocation_reach'), self.hits(lifted))
 
     def test_originate_on_an_ungated_provider_is_observed(self):

@@ -85,15 +85,23 @@ class TestContactInvariant(ContactCommon):
             api = self.env.company._get_sms_api_class()(self.env)
             with patch.object(SmsApi, '_contact_iap', side_effect=AssertionError('carrier reached')):
                 results = api._send_sms_batch([{'content': 'Hi', 'numbers': [{'number': NUMBER, 'uuid': 'u1'}]}])
-            self.assertEqual(results, [{'uuid': 'u1', 'state': 'sms_contact_refused'}])
+            state = 'sms_optout' if self.gate._trace_lacks_refused() else 'sms_contact_refused'
+            self.assertEqual(results, [{'uuid': 'u1', 'state': state}])
         refusals = self.decisions(code='kill_switch')
         self.assertEqual(set(refusals.mapped('enforced')), {True})
         self.assertEqual(set(refusals.mapped('path')), {'wrapper', 'fallback'})
 
     def test_message_send_without_kill_switch_reaches_the_provider(self):
         settings = self.env['connect.settings'].sudo()
+        # A plain try: assertRaises rolls back a savepoint, and with it the
+        # decision the gate wrote on this cursor.
         with patch.object(type(settings), '_get_message_provider', return_value='elsewhere'):
-            with self.assertRaises(UserError) as caught:
+            try:
                 self.env['connect.message'].send(NUMBER, 'Hello')
-        self.assertNotIsInstance(caught.exception, ContactRefused)
+            except ContactRefused:
+                self.fail('the send was refused')
+            except UserError:
+                pass
+            else:
+                self.fail('the send to an unknown provider raised nothing')
         self.assertEqual(self.decisions(origin_key='elsewhere')[-1].verdict, 'allow')

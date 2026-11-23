@@ -66,6 +66,8 @@ class TestContactSms(ContactCommon):
 
     def test_batch_500_opens_no_extra_cursor(self):
         sms = self._sms(500)
+        # IAP looks its account up on a cursor of its own, outside the gate.
+        api = FakeIapApi(self.env)
         real_cursor = self.env.registry.cursor
         opened = []
 
@@ -74,7 +76,7 @@ class TestContactSms(ContactCommon):
             return real_cursor(*args, **kwargs)
 
         with patch.object(self.env.registry, 'cursor', cursor):
-            sms._send_with_api(FakeIapApi(self.env), unlink_sent=False)
+            sms._send_with_api(api, unlink_sent=False)
         self.assertEqual(opened, [])
         self.assertEqual(len(FakeIapApi.sent), 500)
         self.assertEqual(set(sms.mapped('state')), {'pending'})

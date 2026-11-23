@@ -25,6 +25,9 @@ VOICE_CHANNELS = ('call', 'ai_voice')
 # Stages with work at this stage of the rollout. The others have no source to
 # read yet and decide nothing.
 ACTIVE_STAGES = ('safety', 'fcc_revocation', 'revocation_reach', 'coverage', 'category', 'content')
+# Reads made before the stages whose value the honour readers take. A fault in
+# one is a fault before ``fcc_revocation`` on a path that honours a revocation.
+HONOUR_INPUTS = frozenset({'commitment_key', 'sms_source'})
 UNSEALED_ALERT_MINUTES = 10
 
 
@@ -115,22 +118,28 @@ class ContactGate(models.AbstractModel):
         faults.append((where, type(error).__name__))
 
     @api.model
-    def _fault_hit(self, where, error):
-        """An observed ``gate_error`` for a fault outside every stage. Only a
-        stage's own class can enforce, so this one never refuses."""
+    def _fault_hit(self, request, where, error):
+        """The ``gate_error`` for a fault in a read made before the stages.
+
+        A fault in an honour input, on a path that honours a revocation, is a
+        fault before ``fcc_revocation`` and takes that class's state, so it
+        refuses while the class is enforced. Every other such fault is observed.
+        """
+        detail = {'stage': where, 'error': error}
+        if where in HONOUR_INPUTS and honour_rows(request.origin_key, request.channel):
+            faults = []
+            state = self._stage_state(request.company_id, 'fcc_revocation', faults)
+            if faults:
+                detail['state_error'] = faults[0][1]
+            return {
+                'code': 'gate_error', 'deny_class': 'fcc_revocation',
+                'verdict': get_code('gate_error').verdict,
+                'enforced': state == 'enforce', 'detail': detail,
+            }
         return {
             'code': 'gate_error', 'deny_class': False, 'verdict': get_code('gate_error').verdict,
-            'enforced': False, 'detail': {'stage': where, 'error': error},
+            'enforced': False, 'detail': detail,
         }
-
-    @api.model
-    def _record_fault(self, origin_key, channel, to, path, where, error, detail=()):
-        """Record an observed ``gate_error`` for a contact the gate could not
-        decide, and return the decision id. The contact goes ahead."""
-        request = self._request(origin_key, channel, to, path, detail=detail,
-                                faults=((where, type(error).__name__),))
-        found = [self._fault_hit(name, kind) for name, kind in request.faults]
-        return self._conclude(request, '', found, raising=False)['decision_id']
 
     @api.model
     def _gated_client_origins(self):
@@ -165,9 +174,12 @@ class ContactGate(models.AbstractModel):
         """Decide ``request`` and record the decision.
 
         Every read runs in a savepoint, so a fault leaves the caller's
-        transaction usable and becomes a ``gate_error`` hit. A stage whose
-        enforcement state cannot be read is observed. Only a hit on a class
-        read as enforced refuses.
+        transaction usable and becomes a ``gate_error`` hit of the stage it
+        happened in or feeds. A class whose enforcement state cannot be read
+        takes its default, so a fault in ``safety``, or in ``fcc_revocation``
+        on a path that honours a revocation, refuses. A fault in any other
+        stage is observed. ``fcc_revocation`` runs only where the path honours
+        a revocation; elsewhere it has nothing to read.
 
         With ``raising``, an enforced refusal is written on its own committed
         cursor and raised as ``ContactRefused``. Otherwise the decision is
@@ -178,12 +190,15 @@ class ContactGate(models.AbstractModel):
         key = self._guard('commitment_key', faults, self._commitment_key, default='')
         saved = self._guard('lock_timeout', faults, saved_lock_timeout, cr)
         subject = commitment(key, request.e164) if key and request.e164 else ''
-        found = [self._fault_hit(where, error) for where, error in faults]
+        found = [self._fault_hit(request, where, error) for where, error in faults]
         for stage in ACTIVE_STAGES:
-            state = None
+            if stage == 'fcc_revocation' and not honour_rows(request.origin_key, request.channel):
+                continue
+            state = self._default_state(stage)
+            state_faults = []
             try:
                 with bounded_stage(cr, saved):
-                    state = self._state(request.company_id, stage)
+                    state = self._stage_state(request.company_id, stage, state_faults)
                     hits = self._run_stage(stage, request, subject, key, coverage_hits)
             except AssertionError:
                 raise
@@ -193,6 +208,8 @@ class ContactGate(models.AbstractModel):
                     stage, request.origin_key, request.channel, request.path,
                     type(error).__name__, error)
                 hits = [Hit('gate_error', (('stage', stage), ('error', type(error).__name__)))]
+            hits = [Hit('gate_error', (('stage', stage), ('read', where), ('error', kind)))
+                    for where, kind in state_faults] + list(hits)
             for hit in hits:
                 found.append(self._classify_hit(stage, hit, request, state))
         return self._conclude(request, subject, found, raising)
@@ -204,6 +221,17 @@ class ContactGate(models.AbstractModel):
     @api.model
     def _state(self, company_id, deny_class):
         return self.env['connect.contact.enforcement'].sudo()._state(company_id, deny_class)
+
+    @api.model
+    def _default_state(self, deny_class):
+        return self.env['connect.contact.enforcement']._default_state(deny_class)
+
+    @api.model
+    def _stage_state(self, company_id, deny_class, faults):
+        """The class's enforcement state. A read that fails is noted in
+        ``faults`` and gives the class's default."""
+        state = self._guard('state', faults, self._state, company_id, deny_class)
+        return state or self._default_state(deny_class)
 
     @api.model
     def _classify_hit(self, stage, hit, request, state):
@@ -220,7 +248,7 @@ class ContactGate(models.AbstractModel):
             deny_class = code.deny_class
         if deny_class != stage:
             faults = []
-            state = self._guard('state', faults, self._state, request.company_id, deny_class)
+            state = self._stage_state(request.company_id, deny_class, faults)
             if faults:
                 detail.update(state_error=faults[0][1])
         verdict = get_code(name).verdict

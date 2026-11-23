@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import contextlib
 from unittest.mock import patch
 
 import psycopg2
@@ -7,11 +8,12 @@ from odoo.tests import tagged
 from odoo.tools import mute_logger
 
 from ..models import contact_gate
-from ..tools.contact_contract import ContactRefused, Hit
+from ..tools.contact_contract import ENFORCED_BY_DEFAULT, ContactRefused, Hit
 from .common_contact import ContactCommon
 from .test_contact_invariant import FakeIapApi
 
 NUMBER = '+12025550301'
+REVOKED = '+12025550302'
 
 
 @tagged('post_install', '-at_install')
@@ -36,12 +38,32 @@ class TestContactFaults(ContactCommon):
     def _gate_error_stages(self, row):
         return {h['detail'].get('stage') for h in row.detail['hits'] if h['code'] == 'gate_error'}
 
+    def _state_fault_in(self, *classes):
+        """A ``_state`` whose read fails for ``classes`` and reads the rest."""
+        Enforcement = self.env['connect.contact.enforcement'].sudo()
+
+        def state(company_id, deny_class):
+            if deny_class in classes:
+                self._broken_sql()
+            return Enforcement._state(company_id, deny_class)
+
+        return patch.object(self._gate_class(), '_state', side_effect=state)
+
+    @contextlib.contextmanager
+    def _honoured_revocation(self):
+        def reader(env, request, subject):
+            return {'revocation_id': 0, 'keyword': 'stop'} if request.e164 == REVOKED else None
+
+        with self.honour('test_state_fault', ('honoured_origin',), ('sms',), reader, source='test'):
+            yield
+
     @mute_logger('odoo.sql_db')
     def test_pre_stage_faults_are_observed_and_the_sms_sends(self):
         partner = self.env['res.partner'].create({'name': 'Before the gate'})
         sms = self._queued_sms()
         Map = type(self.env['connect.contact.category_map'])
-        with patch.object(self._gate_class(), '_state', side_effect=self._broken_sql), \
+        observed = set(contact_gate.ACTIVE_STAGES) - ENFORCED_BY_DEFAULT
+        with self._state_fault_in(*observed), \
                 patch.object(Map, '_resolve', side_effect=self._broken_sql), \
                 patch.object(self._gate_class(), '_sms_sender', side_effect=self._broken_sql), \
                 self.assertLogs('odoo.addons.connect.models.contact_gate', level='ERROR'):
@@ -50,8 +72,52 @@ class TestContactFaults(ContactCommon):
         row = self.decisions(origin_key='iap')[-1]
         self.assertEqual((row.verdict, row.would_verdict, row.code, row.enforced),
                          ('allow', 'deny', 'gate_error', False))
-        self.assertLessEqual({'category', 'sms_source', *contact_gate.ACTIVE_STAGES}, self._gate_error_stages(row))
+        self.assertLessEqual({'category', 'sms_source', *observed}, self._gate_error_stages(row))
         self._assert_caller_transaction_usable(partner)
+
+    @mute_logger('odoo.sql_db')
+    def test_safety_state_read_fault_refuses_and_keeps_caller_transaction_usable(self):
+        partner = self.env['res.partner'].create({'name': 'Before the gate'})
+        sms = self._queued_sms()
+        with self._state_fault_in('safety'), \
+                self.assertLogs('odoo.addons.connect.models.contact_gate', level='ERROR'):
+            sms._send_with_api(FakeIapApi(self.env), unlink_sent=False)
+        self.assertEqual(FakeIapApi.sent, [])
+        row = self.decisions(origin_key='iap')[-1]
+        self.assertEqual((row.verdict, row.code, row.deny_class, row.enforced),
+                         ('deny', 'gate_error', 'safety', True))
+        self.assertIn('safety', self._gate_error_stages(row))
+        self._assert_caller_transaction_usable(partner)
+
+    @mute_logger('odoo.sql_db')
+    def test_fcc_revocation_state_read_fault_refuses_an_honoured_revocation_only(self):
+        with self._honoured_revocation(), self._state_fault_in('fcc_revocation'), \
+                self.assertLogs('odoo.addons.connect.models.contact_gate', level='ERROR'):
+            refused = self.refusal(
+                self.gate._decide, self.request(origin='honoured_origin', to=REVOKED), raising=True)
+            call = self.gate._decide(self.request(origin='honoured_origin', channel='call', to=REVOKED))
+            other = self.gate._decide(self.request(origin='iap', to=REVOKED))
+        self.assertEqual((refused['code'], refused['deny_class'], refused['enforced']),
+                         ('gate_error', 'fcc_revocation', True))
+        self.assertIn(('recipient_opted_out', 'fcc_revocation'), self.hits(refused))
+        row = self.decisions(id=refused['decision_id'])
+        self.assertIn('fcc_revocation', self._gate_error_stages(row))
+        for decision in (call, other):
+            self.assertEqual(decision['verdict'], 'allow')
+            self.assertNotIn(('gate_error', 'fcc_revocation'), self.hits(decision))
+
+    def test_honour_input_fault_refuses_only_on_honoured_paths(self):
+        with self._honoured_revocation(), \
+                patch.object(self._gate_class(), '_commitment_key', side_effect=RuntimeError('key unreadable')), \
+                self.assertLogs('odoo.addons.connect.models.contact_gate', level='ERROR'):
+            with self.assertRaises(ContactRefused) as caught:
+                self.gate._decide(self.request(origin='honoured_origin', to=NUMBER), raising=True)
+            other = self.gate._decide(self.request(origin='iap', to=NUMBER))
+        refused = caught.exception.decision
+        self.assertEqual((refused['code'], refused['deny_class'], refused['enforced']),
+                         ('gate_error', 'fcc_revocation', True))
+        self.assertEqual((other['verdict'], other['enforced']), ('allow', False))
+        self.assertIn(('gate_error', False), self.hits(other))
 
     def test_lock_timeout_read_fault_is_observed_and_the_sms_sends(self):
         sms = self._queued_sms()

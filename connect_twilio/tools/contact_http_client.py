@@ -41,6 +41,13 @@ def classify(method, uri):
     return ''
 
 
+def message_channel(data):
+    """The channel of a Messages create: whatsapp, mms or sms."""
+    if (data.get('To') or '').lower().startswith('whatsapp:'):
+        return 'whatsapp'
+    return 'mms' if data.get('MediaUrl') else 'sms'
+
+
 class ContactHttpClient(HttpClient):
     """Wraps the SDK's client: decides each contact request, then delegates."""
 
@@ -71,7 +78,7 @@ class ContactHttpClient(HttpClient):
                 timeout=None, allow_redirects=False):
         resource = classify(method, uri)
         if resource:
-            self._admit_observed(resource, dict(data or {}))
+            self._admit_guarded(resource, dict(data or {}))
         return self.inner.request(
             method, uri, params=params, data=data, headers=headers, auth=auth,
             timeout=timeout, allow_redirects=allow_redirects)
@@ -94,9 +101,7 @@ class ContactHttpClient(HttpClient):
         to = data.get('To') or ''
         hits = []
         if resource == 'messages':
-            channel = 'whatsapp' if to.lower().startswith('whatsapp:') else (
-                'mms' if data.get('MediaUrl') else 'sms')
-            return channel, to, [to], hits
+            return message_channel(data), to, [to], hits
         destinations = []
         if resource != 'call_update' and to and not self._is_internal(to, tenant):
             destinations.append(to)
@@ -112,29 +117,51 @@ class ContactHttpClient(HttpClient):
                     channel = 'whatsapp'
         return channel, to, destinations, hits
 
-    def _admit_observed(self, resource, data):
+    def _admit_guarded(self, resource, data):
         """Decide one contact request in a savepoint.
 
-        Only an enforced refusal stops the request. Any other fault is logged
-        and recorded as an observed ``gate_error``, and the request goes ahead
-        as it would without the gate.
+        A refusal leaves the savepoint before it is raised, so the savepoint
+        is released and keeps what the refusal wrote. When the admission
+        faults, the request is decided again from its own ``To`` and ``From``,
+        with the fault recorded as an observed ``gate_error``.
         """
+        refused = None
         try:
             with self.env.cr.savepoint():
-                self._admit(resource, data)
-        except ContactRefused:
-            raise
+                try:
+                    self._admit(resource, data)
+                except ContactRefused as refusal:
+                    refused = refusal
         except Exception as error:
-            _logger.error('Twilio %s admission failed (%s); the request goes ahead.',
+            _logger.error('Twilio %s admission failed (%s); deciding it from its To and From.',
                           resource, type(error).__name__, exc_info=True)
-            to = data.get('To') or ''
-            channel = 'whatsapp' if to.lower().startswith('whatsapp:') else (
-                'sms' if resource == 'messages' else 'call')
-            path = 'wrapper' if admission() is not None else 'fallback'
-            gate = self.env['connect.contact.gate']
-            decision_id = gate._record_fault(
-                'twilio', channel, to, path, 'twilio_admission', error, detail=(('resource', resource),))
-            gate._record_execution(decision_id, 'twilio', resource, path)
+            self._admit_after_fault(resource, data, error)
+        if refused is not None:
+            raise refused
+
+    def _admit_after_fault(self, resource, data, error):
+        """Decide a request whose admission faulted, through every stage.
+
+        An honoured revocation, or a fault in an enforced stage, refuses it.
+        Otherwise it goes ahead as it would without the gate.
+        """
+        env = self.env
+        gate = env['connect.contact.gate']
+        to = data.get('To') or ''
+        if resource == 'messages':
+            channel = message_channel(data)
+        else:
+            channel = 'whatsapp' if to.lower().startswith('whatsapp:') else 'call'
+        sender = (data.get('From') or '').replace('whatsapp:', '')
+        admitted = admission()
+        path = 'wrapper' if admitted is not None else 'fallback'
+        request = gate._request(
+            'twilio', channel, to, path,
+            admitted.res_model if admitted else None, admitted.res_id if admitted else None,
+            sender=sender, company=env['res.company'].browse(admitted.company_id) if admitted else None,
+            detail=(('resource', resource),), faults=(('twilio_admission', type(error).__name__),))
+        decision = gate._decide(request, raising=True)
+        gate._record_execution(decision['decision_id'], 'twilio', resource, path)
 
     def _admit(self, resource, data):
         env = self.env

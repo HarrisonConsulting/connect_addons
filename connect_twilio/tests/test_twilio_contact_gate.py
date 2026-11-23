@@ -148,6 +148,25 @@ class TestTwilioContactGate(TwilioContactCommon):
         self.env.cr.execute('SELECT name FROM res_partner WHERE id = %s', [partner.id])
         self.assertEqual(self.env.cr.fetchone()[0], 'After the carrier')
 
+    @mute_logger('odoo.sql_db')
+    def test_admission_fault_still_refuses_an_honoured_revocation(self):
+        self.carrier_optout('on')
+        self.revoke(PERSON, LINE_A, 'STOP')
+
+        def broken(*args, **kwargs):
+            self.env.cr.execute('SELECT * FROM connect_contact_no_such_table')
+
+        with self.carrier() as sent, patch.object(ContactHttpClient, '_contact', side_effect=broken), \
+                self.assertLogs('odoo.addons.connect_twilio.tools.contact_http_client', level='ERROR'):
+            refused = self.refusal(self.text, PERSON, LINE_A)
+            self.assertTrue(self.text(OTHER_PERSON, LINE_A).sid)
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0][2]['To'], OTHER_PERSON)
+        self.assertEqual((refused['code'], refused['deny_class'], refused['enforced']),
+                         ('recipient_opted_out', 'fcc_revocation', True))
+        self.assertIn(('gate_error', False), self.hits(refused))
+        self.assertEqual(self.last().verdict, 'allow')
+
     def test_stop_inbound_writes_intake(self):
         params = {
             'AccountSid': SID, 'SmsStatus': 'received', 'MessageSid': 'SMinbound1',

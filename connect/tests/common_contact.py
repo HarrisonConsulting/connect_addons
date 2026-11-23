@@ -33,6 +33,18 @@ class ContactCommon(TransactionCase):
             [(k, '=', v) for k, v in domain.items()], order='id')
         return rows
 
+    def refusal(self, call, *args, **kwargs):
+        """The decision of the ``ContactRefused`` that ``call`` raises.
+
+        A plain try, not assertRaises: its savepoint rollback would take the
+        refusal's committed row with it.
+        """
+        try:
+            call(*args, **kwargs)
+        except contact_contract.ContactRefused as refused:
+            return refused.decision
+        self.fail('%s was not refused' % getattr(call, '__name__', call))
+
     def hits(self, decision):
         row = self.env['connect.contact.decision'].sudo().browse(decision['decision_id'])
         return [(h['code'], h['deny_class']) for h in row.detail['hits']]

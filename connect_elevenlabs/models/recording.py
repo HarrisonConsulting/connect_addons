@@ -2,10 +2,11 @@
 import io
 import logging
 
-import requests
-
 from odoo import api, fields, models, release
-from odoo.addons.connect.models.settings import HTTP_DOWNLOAD_TIMEOUT
+from odoo.exceptions import UserError
+from odoo.addons.connect.models.carrier_copy import redact_urls
+from odoo.addons.connect.models.media_fetch import RECORDING_MAX_BYTES, fetch_trusted_media
+from odoo.addons.connect.models.media_html import audio_player
 
 logger = logging.getLogger(__name__)
 
@@ -25,15 +26,10 @@ class Recording(models.Model):
 
     def _elevenlabs_recording_widget(self):
         for rec in self:
-            rec.elevenlabs_recording_widget = '<audio id="sound_file" preload="auto" ' \
-                'controls="controls"> ' \
-                '<source src="/web/content?model=connect.recording&' \
-                'id={recording_id}&filename={filename}&field={source}&' \
-                'filename_field=recording_filename&download=True" />' \
-                '</audio>'.format(
-                    recording_id=rec.id,
-                    filename='elevenlabs_recording.mp3',
-                    source='elevenlabs_media_file')
+            rec.elevenlabs_recording_widget = audio_player(
+                '/web/content?model=connect.recording&id={}'
+                '&filename=elevenlabs_recording.mp3&field=elevenlabs_media_file'
+                '&filename_field=recording_filename&download=True'.format(rec.id))
 
     @api.depends('summary', 'elevenlabs_summary')
     def _compute_list_summary(self):
@@ -56,14 +52,16 @@ class Recording(models.Model):
         if transcript_provider == 'elevenlabs':
             client = self.env['connect.settings'].get_elevenlabs_client()
 
-            if not self.env['connect.settings'].sudo()._is_trusted_media_url(self.media_url):
-                logger.warning(
-                    'Recording %s not fetched for transcription: media host is not trusted', self.id)
-                self.write({'transcription_error': 'Recording media host is not trusted.'})
+            try:
+                content, _content_type = fetch_trusted_media(
+                    self.env['connect.settings'].sudo(), self.media_url,
+                    max_bytes=RECORDING_MAX_BYTES)
+            except (UserError, ValueError) as error:
+                reason = redact_urls(str(error))
+                logger.warning('Recording %s not fetched for transcription: %s', self.id, reason)
+                self.write({'transcription_error': reason})
                 return
-            response = requests.get(self.media_url, timeout=HTTP_DOWNLOAD_TIMEOUT)
-            response.raise_for_status()
-            audio_file = io.BytesIO(response.content)
+            audio_file = io.BytesIO(content)
 
             logger.info('Transcribe with Elevenlabs provider!')
             result = {'transcription_error': False}

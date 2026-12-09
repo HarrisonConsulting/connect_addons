@@ -11,22 +11,22 @@
             <group string="Incoming Calls">
               <field name="auto_create_leads_for_in_calls" string="Auto Create Leads"/>
               <field name="auto_create_leads_for_in_answered_calls" string="For Answered Calls"
-                     invisible="auto_create_leads_for_in_calls == False"/>
+                     invisible="not auto_create_leads_for_in_calls"/>
               <field name="auto_create_leads_for_in_missed_calls" string="For Not Answered Calls"
-                     invisible="auto_create_leads_for_in_calls == False"/>
+                     invisible="not auto_create_leads_for_in_calls"/>
               <field name="auto_create_leads_for_in_unknown_callers"
-                     invisible="auto_create_leads_for_in_calls == False"/>
+                     invisible="not auto_create_leads_for_in_calls"/>
             </group>
             <group string="Outgoing Calls">
               <field name="auto_create_leads_for_out_calls" string="Auto Create Leads"/>
               <field name="auto_create_leads_for_out_answered_calls" string="For Answered Calls"
-                     invisible="auto_create_leads_for_out_calls == False"/>
+                     invisible="not auto_create_leads_for_out_calls"/>
               <field name="auto_create_leads_for_out_missed_calls" string="For Not Answered Calls"
-                     invisible="auto_create_leads_for_out_calls == False"/>
+                     invisible="not auto_create_leads_for_out_calls"/>
             </group>
           </group>
           <group string="Auto create options"
-                 invisible="auto_create_leads_for_in_calls == False and auto_create_leads_for_out_calls == False">
+                 invisible="not auto_create_leads_for_in_calls and not auto_create_leads_for_out_calls">
             <group>
               <field name="auto_create_leads_sales_person" help="Assign this user as a sales person for calls without PBX user defined."/>
               <field name="auto_create_leads_type" help="Create leads or opportunities?"/>

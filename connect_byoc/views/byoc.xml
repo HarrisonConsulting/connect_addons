@@ -50,14 +50,14 @@
                             <field name="app"/>
                             <field name="default_callerid"/>
                             <field name="cnam_lookup_enabled"/>
-                            <field name="domain_name" string="Domain" invisible="id == False"/>
+                            <field name="domain_name" string="Domain" invisible="not id"/>
                         </group>
-                        <group string="SIP credentials" invisible="id == False">
-                            <field name="sip_username" required="id != False"/>
-                            <field name="sip_password" password="True" required="id != False"/>
+                        <group string="SIP credentials" invisible="not id">
+                            <field name="sip_username" required="id"/>
+                            <field name="sip_password" password="True" required="id"/>
                         </group>
                     </group>
-                    <group string="Origination" invisible="id == False">
+                    <group string="Origination" invisible="not id">
                         <field name="origination_uris" nolabel="1" colspan="2">
                             <list editable="bottom">
                                 <field name="target" placeholder="sip:your.siptrunk.com:5060"/>
@@ -68,7 +68,7 @@
                         </field>
                     </group>
                     <notebook>
-                        <page name="reference" string="Reference" groups="base.group_no_one" invisible="id == False">
+                        <page name="reference" string="Reference" groups="base.group_no_one" invisible="not id">
                             <group>
                                 <field name="sid"/>
                                 <field name="connection_policy_sid"/>

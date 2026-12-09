@@ -10,12 +10,12 @@
                     <group>
                         <field name="connect_website_enable"/>
                     </group>
-                    <group invisible="connect_website_enable == False">
+                    <group invisible="not connect_website_enable">
                         <group>
                             <field name="connect_website_connect_extension"
-                                   required="connect_website_enable == True"/>
+                                   required="connect_website_enable"/>
                             <field name="connect_website_connect_domain"
-                                   required="connect_website_enable == True"/>
+                                   required="connect_website_enable"/>
                         </group>
                     </group>
                 </page>

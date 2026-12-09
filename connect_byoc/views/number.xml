@@ -26,7 +26,7 @@
             <attribute name="create">True</attribute>
         </xpath>
         <field name="phone_number" position="attributes">
-            <attribute name="readonly">byoc == False</attribute>
+            <attribute name="readonly">not byoc</attribute>
         </field>
     </field>
 </record>

@@ -1,7 +1,7 @@
 # -*- encoding: utf-8 -*-
 {
     'name': 'Twilio Odoo CRM integration',
-    'version': '1.0.14',
+    'version': '1.0.15',
     'author': 'Oduist',
     'price': 0,
     'currency': 'EUR',

@@ -1,7 +1,7 @@
 # -*- encoding: utf-8 -*-
 {
     "name": "Twilio BYOC",
-    "version": "1.1.7",
+    "version": "1.1.8",
     "author": "Oduist",
     "price": 499,
     "currency": "EUR",

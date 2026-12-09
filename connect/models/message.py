@@ -57,7 +57,7 @@ class ConnectMessage(models.Model):
         help='Attachments sent with this message, kept in our archive.',
     )
     media_widget = fields.Html(
-        compute='_get_media_widget', string='Media', sanitize=False,
+        compute='_get_media_widget', string='Media Preview', sanitize=False,
         help='The attachments rendered from our own media route.',
     )
 

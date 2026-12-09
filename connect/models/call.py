@@ -22,7 +22,7 @@ class Call(models.Model):
         'connect.recording', 'call', string='Recordings', readonly=True,
         help='Recordings captured for this call.')
     recording_transcription_error = fields.Char(
-        related='recording.transcription_error', string='Transcript failed',
+        compute='_compute_recording_transcription_error', string='Transcript failed',
         help='Why the latest recording could not be transcribed.')
     transcript = fields.Text(default='')
     if release.version_info[0] >= 17.0:
@@ -215,6 +215,12 @@ class Call(models.Model):
                 rec.ref = 'res.partner,{}'.format(rec.partner.id)
             else:
                 rec.ref = False
+
+    @api.depends('recording_ids.transcription_error')
+    def _compute_recording_transcription_error(self):
+        for rec in self:
+            latest = max(rec.recording_ids, key=lambda r: r.id, default=None)
+            rec.recording_transcription_error = latest.transcription_error if latest else False
 
     def _get_recording_data(self):
         recordings = self.env['connect.recording'].search([('call', 'in', [k.id for k in self])])

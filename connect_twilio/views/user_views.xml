@@ -55,18 +55,18 @@
                             <field name="sip_enabled" string="Enabled"/>
                             <field name="sip_priority" string="Priority"/>
                             <field name="password" password="1"
-                                   invisible="sip_enabled == False"/>
+                                   invisible="not sip_enabled"/>
                             <field name="sip_ring_timeout" string="Ring Timeout"
-                                   invisible="sip_enabled == False"
-                                   required="sip_enabled == True"/>
+                                   invisible="not sip_enabled"
+                                   required="sip_enabled"/>
                             <field name="connect_uri" string="SIP URI"
-                                   invisible="sip_enabled == False"/>
+                                   invisible="not sip_enabled"/>
                         </group>
                         <group string="Web Phone">
                             <field name="client_enabled" string="Enabled"/>
                             <field name="client_priority" string="Priority"/>
                             <field name="client_ring_timeout" string="Ring Timeout"
-                                   invisible="client_enabled == False"/>
+                                   invisible="not client_enabled"/>
                         </group>
                     </group>
                 </page>

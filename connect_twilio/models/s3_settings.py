@@ -56,7 +56,7 @@ class Settings(models.Model):
     )
     aws_s3_prefix = fields.Char(string="S3 Folder (prefix)", default="recordings")
     s3_retention_days = fields.Integer(
-        string="Retention (days)", default=0,
+        string="Privacy: Audio Retention (days)", default=0,
         help="0 = keep forever. >0 sets an S3 lifecycle rule that deletes the audio "
              "file after N days (the recording row and transcript are kept).",
     )

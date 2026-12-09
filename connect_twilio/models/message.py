@@ -5,7 +5,7 @@ import logging
 from markupsafe import Markup
 from twilio.twiml.messaging_response import MessagingResponse
 
-from odoo import models, fields, api, SUPERUSER_ID, release
+from odoo import _, models, fields, api, SUPERUSER_ID, release
 from odoo.exceptions import ValidationError
 
 logger = logging.getLogger(__name__)
@@ -48,19 +48,6 @@ class ConnectMessage(models.Model):
                 from_number = params.get('From')
                 to_number = params.get('To')
                 values = self.get_receive_message_values(params)
-                # Media handling
-                try:
-                    if int(params.get('NumMedia', '0') or 0) > 0:
-                        values.update(
-                            {
-                                'media_url': params.get('MediaUrl0'),
-                                'media_content_type': params.get(
-                                    'MediaContentType0'
-                                ),
-                            }
-                        )
-                except Exception:
-                    pass
                 if 'whatsapp:' in from_number:
                     from_number = from_number.replace('whatsapp:', '')
                     to_number = to_number.replace('whatsapp:', '')
@@ -211,21 +198,21 @@ class ConnectMessage(models.Model):
                         .browse(target_msg.res_id)
                     )
                     if obj.exists() and hasattr(obj, 'message_post'):
-                        body = Markup(
-                            "<div class='d-flex flex-row px-1'>"
-                            "<span class='px-1'>{}</span></div>".format(
-                                values.get('body')
-                            )
-                        )
-                        if message.media_url:
+                        # The body is escaped by Markup.format. Media is a text
+                        # link to the message: readers of this record may lack
+                        # access to the media route, which would show a broken image.
+                        if message.media_ids:
                             body = Markup(
                                 "<div class='d-flex flex-row'>"
                                 "<span class='px-1'>{}</span>"
-                                "<br/>{}</div>".format(
-                                    values.get('body'),
-                                    message.media_widget,
-                                )
-                            )
+                                "<br/><a href='/web#id={}&model=connect.message&view_type=form'>{}</a>"
+                                "</div>"
+                            ).format(values.get('body') or '', message.id, _('Media in Connect'))
+                        else:
+                            body = Markup(
+                                "<div class='d-flex flex-row px-1'>"
+                                "<span class='px-1'>{}</span></div>"
+                            ).format(values.get('body') or '')
                         link = Markup(
                             '<small><a href="/web#id={}&model=connect.message&view_type=form">'
                             'Message</a></small>'.format(message.id)

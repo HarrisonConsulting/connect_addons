@@ -32,6 +32,11 @@ class TestS3Utils(TransactionCase):
         url = "https://api.twilio.com/2010-04-01/Accounts/AC1/Recordings/RE1"
         self.assertFalse(s3_utils.is_s3_media_url(url, "my-bucket"))
 
+    def test_is_s3_media_url_needs_a_dot_boundary_before_amazonaws(self):
+        for host in ("my-bucket.evilamazonaws.com", "my-bucket.notamazonaws.com"):
+            self.assertFalse(s3_utils.is_s3_media_url(
+                "https://{}/recordings/RE1".format(host), "my-bucket"), host)
+
     def test_is_s3_media_url_false_when_empty(self):
         self.assertFalse(s3_utils.is_s3_media_url("", "my-bucket"))
 

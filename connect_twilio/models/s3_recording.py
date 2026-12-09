@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 import logging
 
-from odoo import fields, models
+from odoo import _, fields, models
+from odoo.addons.connect.models.media_html import placeholder
 
 from . import s3_utils
 
@@ -79,4 +80,4 @@ class Recording(models.Model):
         # its transcript and summary — say so instead of showing a dead player.
         for rec in self:
             if rec.recording_expired:
-                rec.recording_widget = '<i>Recording expired</i>'
+                rec.recording_widget = placeholder(_('Recording expired'))

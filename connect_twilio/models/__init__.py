@@ -5,6 +5,7 @@ from . import twiml
 from . import call
 from . import channel
 from . import message
+from . import message_media
 from . import recording
 from . import user
 from . import tool

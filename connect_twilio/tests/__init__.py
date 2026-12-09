@@ -42,3 +42,6 @@ from . import test_failed_mint_twilio
 
 from . import test_whatsapp_capabilities
 from . import test_sms_composer
+from . import test_message_media_delete
+from . import test_migration_message_media
+from . import test_message_media_fetch

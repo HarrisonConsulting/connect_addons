@@ -74,7 +74,8 @@ class TestS3Recording(TransactionCase):
             "media_url": self.S3_URL,
             "start_time": datetime.now() - timedelta(days=40),
         })
-        self.assertEqual(rec.recording_widget, "<i>Recording expired</i>")
+        self.assertIn("Recording expired", rec.recording_widget)
+        self.assertNotIn("<i>", rec.recording_widget)
 
     def test_media_src_is_presigned_for_s3(self):
         rec = self.env["connect.recording"].create({"media_url": self.S3_URL})

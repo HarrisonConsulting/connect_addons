@@ -56,15 +56,15 @@ class Recording(models.Model):
         host = (urlparse(self.media_url or '').hostname or '').lower()
         return host == 'twilio.com' or host.endswith('.twilio.com')
 
-    def _provider_owns_recording(self):
+    def _provider_owns_copy(self):
         self.ensure_one()
-        return self._twilio_owns_recording() or super()._provider_owns_recording()
+        return self._twilio_owns_recording() or super()._provider_owns_copy()
 
-    def _provider_delete_recording(self):
+    def _provider_delete_copy(self):
         """DELETE Recordings/{sid} at Twilio. A 404 means it is already gone."""
         self.ensure_one()
         if not self._twilio_owns_recording():
-            return super()._provider_delete_recording()
+            return super()._provider_delete_copy()
         client = self.env['connect.settings'].sudo().get_client()
         try:
             deleted = client.recordings(self.sid).delete()

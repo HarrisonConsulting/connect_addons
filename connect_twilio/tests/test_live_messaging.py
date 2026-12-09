@@ -229,8 +229,10 @@ class TestMessageWebhookSimulation(TwilioLiveTestCase):
         self.assertEqual(vals['to_number'], '+15553334444')
         self.assertEqual(vals['body'], 'Extract test')
         self.assertEqual(vals['num_media'], 1)
-        self.assertEqual(vals['media_content_type'], 'image/png')
-        self.assertEqual(vals['media_url'], 'https://api.twilio.com/media/test.png')
+        self.assertEqual(len(vals['media_ids']), 1)
+        command = vals['media_ids'][0]
+        self.assertEqual(command[2]['content_type'], 'image/png')
+        self.assertEqual(command[2]['media_url'], 'https://api.twilio.com/media/test.png')
 
 
 # ---------------------------------------------------------------------------

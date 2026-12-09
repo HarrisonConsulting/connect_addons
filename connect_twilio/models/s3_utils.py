@@ -88,7 +88,7 @@ def is_s3_media_url(media_url, bucket):
         return False
     parsed = urlparse(media_url)
     host = parsed.hostname or ""
-    if not host.endswith("amazonaws.com"):
+    if host != "amazonaws.com" and not host.endswith(".amazonaws.com"):
         return False
     # Virtual-hosted style: <bucket>.s3.<region>.amazonaws.com/<key>
     if host.startswith("{}.".format(bucket)):

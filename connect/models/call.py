@@ -1,6 +1,6 @@
 import logging
 from datetime import timedelta
-from markupsafe import escape
+from .media_html import audio_player
 from odoo import fields, models, api, release, SUPERUSER_ID
 from .settings import debug
 
@@ -18,6 +18,12 @@ class Call(models.Model):
     name = fields.Char(compute='_get_name')
     channels = fields.One2many('connect.channel', 'call', readonly=True)
     recording = fields.Many2one('connect.recording', compute='_get_recording_data')
+    recording_ids = fields.One2many(
+        'connect.recording', 'call', string='Recordings', readonly=True,
+        help='Recordings captured for this call.')
+    recording_transcription_error = fields.Char(
+        related='recording.transcription_error', string='Transcript failed',
+        help='Why the latest recording could not be transcribed.')
     transcript = fields.Text(default='')
     if release.version_info[0] >= 17.0:
         recording_widget = fields.Html(compute='_get_recording_data', sanitize=False)
@@ -229,12 +235,7 @@ class Call(models.Model):
         for rec in self:
             media_url = rec._get_voicemail_src(proxy_recordings)
             if media_url:
-                # voicemail_url is webhook-supplied; escape it before it
-                # lands in the sanitize=False Html field (stored XSS).
-                rec.voicemail_widget = '<audio id="sound_file" preload="auto" ' \
-                    'controls="controls"> ' \
-                    '<source src="{}"/>' \
-                    '</audio>'.format(escape(media_url))
+                rec.voicemail_widget = audio_player(media_url)
             else:
                 rec.voicemail_widget = ''
 

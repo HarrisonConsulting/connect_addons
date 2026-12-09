@@ -2,7 +2,7 @@
 
 {
     'name': 'Connect',
-    'version': '19.0.4.6.23',
+    'version': '19.0.4.7.3',
     'author': 'Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
     'maintainer': 'Oduist',
@@ -41,6 +41,7 @@
     ],
     'assets': {
         'web.assets_backend': [
+            '/connect/static/src/scss/media.scss',
             '/connect/static/src/js/idb_error_handler.js',
             '/connect/static/src/js/restored_view_fields.js',
             '/connect/static/src/services/audio_notification.js',

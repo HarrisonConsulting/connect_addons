@@ -25,6 +25,11 @@ class Settings(models.Model):
             '%s…' % account_sid[:8] if account_sid else 'unset',
         )
 
+    def _compute_provider_can_delete_media(self):
+        can_delete = self._provider_can_delete_media()
+        for rec in self:
+            rec.provider_can_delete_media = can_delete
+
     record_all_calls = fields.Boolean(
         default=True,
         string='Record all calls',
@@ -75,6 +80,17 @@ class Settings(models.Model):
         help='Once a recording is stored in our archive and reads back intact, '
              'delete it at the carrier. A recording whose archive cannot be '
              'verified stays at the carrier and shows why on the recording.',
+    )
+    delete_provider_media = fields.Boolean(
+        default=True,
+        string='Delete message media from the carrier after archiving',
+        help='Once a message attachment is stored in our archive and reads back '
+             'intact, delete it at the carrier. Media that cannot be verified '
+             'stays at the carrier and shows why on the message.',
+    )
+    provider_can_delete_media = fields.Boolean(
+        compute='_compute_provider_can_delete_media',
+        help='True when an installed provider can delete message media at its carrier.',
     )
     enable_whatsapp = fields.Boolean(
         default=True,

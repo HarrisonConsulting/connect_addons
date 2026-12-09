@@ -16,6 +16,9 @@
                             <button name="%(connect.connect_settings_action)d" type="action"
                                     string="Open general settings" class="btn-link o_connect_general_settings"/>
                         </setting>
+                        <setting string="Debug logging" help="Write Connect debug lines to the server log.">
+                            <field name="connect_debug_mode"/>
+                        </setting>
                     </block>
                     <block title="Providers" name="connect_provider_settings">
                         <setting string="Twilio" help="Calls, numbers, and the browser phone.">
@@ -32,24 +35,24 @@
                         <setting string="Audio library" help="Prompts, utterances, voicemail, and call parking. Say and Play stay on this layer.">
                             <field name="module_connect_pbx"/>
                         </setting>
-                        <setting string="SMS bridge" help="SMS bridge.">
+                        <setting string="SMS bridge" help="Send and receive texts through the Odoo SMS composer, over your Connect provider.">
                             <field name="module_connect_sms"/>
                         </setting>
-                        <setting string="CRM" help="CRM integration.">
+                        <setting string="CRM" help="Create leads from calls, and show a contact's calls on their lead.">
                             <field name="module_connect_crm"/>
                         </setting>
-                        <setting string="Website" help="Website integration.">
+                        <setting string="Website" help="One-click call button for your website visitors, using Twilio.">
                             <field name="module_connect_website"/>
                         </setting>
-                        <setting string="Helpdesk" help="Helpdesk integration.">
+                        <setting string="Helpdesk" help="Open helpdesk tickets from calls and messages.">
                             <field name="module_connect_helpdesk"/>
                         </setting>
-                        <setting string="Stripe" help="Stripe payments.">
+                        <setting string="Stripe" help="Take card payments by phone with the caller's keypad, through Stripe.">
                             <field name="module_connect_stripe"/>
                         </setting>
                     </block>
                     <block title="Recordings" name="connect_audio_settings">
-                        <setting string="S3 storage" help="Store call recordings in S3.">
+                        <setting string="S3 storage" help="Keep call recordings and voicemails in S3-compatible object storage.">
                             <field name="module_connect_s3"/>
                         </setting>
                         <setting string="ElevenLabs" help="Transcription with speaker diarization.">
@@ -73,11 +76,8 @@
                         <setting string="Transcribe calls" help="Transcribe recordings after the call.">
                             <field name="connect_transcript_calls"/>
                         </setting>
-                        <setting string="Proxy recordings" help="Re-stream recordings through Odoo instead of the provider URL.">
+                        <setting string="Proxy recordings" help="Re-stream recordings using Odoo user auth.">
                             <field name="connect_proxy_recordings"/>
-                        </setting>
-                        <setting string="Debug logging" help="Write Connect debug lines to the server log.">
-                            <field name="connect_debug_mode"/>
                         </setting>
                     </block>
                     <block title="Connect EE" name="connect_ee_settings">

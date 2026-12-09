@@ -1,10 +1,14 @@
+import base64
 import json
 import logging
-from urllib.parse import urlparse
 
 from werkzeug.exceptions import NotFound
 from odoo import http
 from odoo.api import SUPERUSER_ID
+from odoo.exceptions import AccessError
+from odoo.addons.connect.models.carrier_copy import redact_urls
+from odoo.addons.connect.models.media_fetch import (
+    RECORDING_MAX_BYTES, audio_content_type, fetch_trusted_media)
 
 logger = logging.getLogger(__name__)
 
@@ -30,59 +34,102 @@ class ConnectController(http.Controller):
 
     @http.route('/connect/recording/<int:record_id>', type='http', auth='user')
     def serve_recording(self, record_id):
+        """Send a recording from our archive, else proxy the carrier copy.
+
+        The record rule decides who may read the archived copy.
+        """
         recording = http.request.env['connect.recording'].browse(record_id)
-        if not recording.exists() or not recording.media_url:
+        try:
+            if not recording.exists():
+                return http.Response(status=404)
+            recording.check_access('read')
+        except AccessError:
+            return http.Response(status=404)
+        if recording.sudo().recording_attachment:
+            data = base64.b64decode(recording.sudo().recording_attachment)
+            return self._media_response(data, recording.sudo()._stored_content_type())
+        if not recording.media_url:
             return http.Response(status=404)
         media_url = recording._get_media_download_url()
         if not media_url:
             return http.Response(status=404)
-        return self._serve_media(media_url)
+        return self._serve_media(media_url, 'recording-{}'.format(recording.id))
 
     @http.route('/connect/voicemail/<int:record_id>', type='http', auth='user')
     def serve_voicemail(self, record_id):
         call = http.request.env['connect.call'].browse(record_id)
-        if not call.exists() or not call.voicemail_url:
+        try:
+            if not call.exists():
+                return http.Response(status=404)
+            call.check_access('read')
+        except AccessError:
+            return http.Response(status=404)
+        if not call.voicemail_url:
             return http.Response(status=404)
         media_url = call._get_voicemail_download_url()
         if not media_url:
             return http.Response(status=404)
-        settings = http.request.env['connect.settings'].sudo()
-        if not settings._is_trusted_media_url(media_url):
-            logger.warning(
-                'Refusing voicemail media for call %s: %s is not a '
-                'provider media host.', call.id, urlparse(media_url).hostname)
-            return http.Response(status=404)
-        return self._serve_media(media_url)
+        return self._serve_media(media_url, 'voicemail-{}'.format(call.id))
 
-    def _serve_media(self, media_url):
+    @http.route('/connect/message/media/<int:media_id>', type='http', auth='user')
+    def serve_message_media(self, media_id):
+        """Send a message attachment from our archive.
+
+        The record rule decides who may read it. A type the browser may not
+        render inline is sent as a download, so a sender-chosen type cannot
+        run script in our origin.
+        """
+        media = http.request.env['connect.message.media'].browse(media_id)
+        try:
+            if not media.exists():
+                return http.Response(status=404)
+            media.check_access('read')
+        except AccessError:
+            return http.Response(status=404)
+        try:
+            data, _content_type = media.sudo()._media_bytes()
+        except Exception:
+            logger.exception('Cannot read message media %s', media_id)
+            return http.Response(status=404)
+        served = media._served_type()
+        if served:
+            return self._media_response(data, served)
+        return self._media_response(
+            data, 'application/octet-stream',
+            download_name=media.filename or 'media-{}'.format(media.id))
+
+    def _media_response(self, data, content_type, download_name=None):
+        """Send bytes with HTTP Range support, so Safari and iOS can play audio and video.
+
+        A download name sends the bytes as an attachment.
+        """
+        stream = http.Stream(
+            type='data', data=data, mimetype=content_type, size=len(data),
+            download_name=download_name, as_attachment=bool(download_name),
+            etag=False)
+        response = stream.get_response()
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response
+
+    def _serve_media(self, media_url, name):
         """Proxy provider media to the browser.
 
-        Credentials come from connect.settings._get_media_auth(), which the
-        provider modules override. A failure here is invisible in the UI --
-        the audio element just reports a 0-second recording -- so say what
-        went wrong in the log instead of answering a bare 404.
+        The fetch checks https and a trusted host on every hop and sends
+        credentials only to the first host. A failure here is invisible in the
+        UI -- the audio element just reports a 0-second recording -- so say
+        what went wrong in the log, with the host only, instead of answering a
+        bare 404.
         """
-        import requests as req
-        # Signed URLs carry a query string; keep it out of the file name.
-        media_name = '{}.wav'.format(urlparse(media_url).path.split('/')[-1])
-        auth = http.request.env['connect.settings'].sudo()._get_media_auth(
-            media_url)
+        settings = http.request.env['connect.settings'].sudo()
         try:
-            response = req.get(media_url, auth=auth, timeout=30)
-        except Exception:
-            logger.exception('Cannot reach recording media at %s', media_url)
-            return http.Response(status=502)
-        if response.status_code != 200:
+            content, content_type = fetch_trusted_media(
+                settings, media_url, max_bytes=RECORDING_MAX_BYTES)
+        except Exception as error:
             logger.error(
-                'Recording media at %s answered HTTP %s%s. The player will '
-                'show a 0-second recording until it is reachable.',
-                media_url, response.status_code,
-                '' if auth else ' (fetched without credentials)',
-            )
+                'Media for %s is unreachable: %s. The player will show a '
+                '0-second recording until it is reachable.', name, redact_urls(str(error)))
             return http.Response(status=502)
-        res = http.Response(response.content, content_type='audio/wav')
-        res.headers['Content-Disposition'] = http.content_disposition(media_name)
-        return res
+        return self._media_response(content, audio_content_type(content_type))
 
     @http.route('/connect/<string:uid>/', methods=['GET'], type='http',
                 auth='public', csrf=False)

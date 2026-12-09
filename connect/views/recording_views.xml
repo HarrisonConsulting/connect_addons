@@ -26,11 +26,15 @@
                 <header>
                     <button name="get_transcript" type="object" string="Transcribe"
                             class="btn-primary"
-                            invisible="(transcript and not transcription_error) or (not media_url and not recording_attachment)"/>
+                            invisible="transcript or transcription_error or (not media_url and not recording_attachment)"/>
+                    <button name="get_transcript" type="object" string="Retry transcription"
+                            groups="connect.group_admin"
+                            invisible="not transcription_error or (not media_url and not recording_attachment)"/>
                     <button name="action_retry_provider_delete" type="object"
-                            string="Retry carrier delete" groups="base.group_system"
+                            string="Retry carrier delete" groups="connect.group_admin"
                             invisible="provider_deleted_at or not provider_delete_error"/>
-                    <field name="status" widget="badge" invisible="not status"/>
+                    <field name="status" widget="badge" invisible="not status"
+                           decoration-danger="status == 'failed'"/>
                 </header>
                 <sheet>
                     <field name="media_url" invisible="1"/>
@@ -87,7 +91,7 @@
                         <page name="error" string="Error"
                               invisible="not transcription_error and not provider_delete_error">
                             <group>
-                                <field name="transcription_error" string="What happened"
+                                <field name="transcription_error"
                                        invisible="not transcription_error"/>
                                 <field name="provider_delete_error"
                                        invisible="not provider_delete_error"/>
@@ -112,7 +116,7 @@
                 <field name="called_number"/>
                 <field name="summary"/>
                 <filter name="partners" string="Partners" domain="[('partner', '!=', False)]"/>
-                <filter name="transcription_failed" string="Transcription failed"
+                <filter name="transcription_failed" string="Transcript failed"
                         domain="[('transcription_error', '!=', False)]"/>
                 <group>
                     <filter name="by_partner" string="Partner" context="{'group_by': 'partner'}"/>

@@ -9,9 +9,32 @@
     width: 100%;
 }
 
+.connect_chat_thread {
+    min-height: 400px;
+}
+
 .connect_chat_messages {
+    max-height: 500px;
     scroll-behavior: smooth;
     background-color: $o-view-background-color;
+}
+
+.connect_chat_message {
+    max-width: 75%;
+    word-wrap: break-word;
+}
+
+.connect_chat_meta {
+    font-size: 0.7em;
+    opacity: 0.7;
+}
+
+.connect_chat_status {
+    font-size: 0.9em;
+}
+
+.connect_chat_date_label {
+    font-size: 0.75em;
 }
 
 .connect_chat_incoming {
@@ -53,15 +76,8 @@
     line-height: 1.4;
 }
 
-.connect_chat_media {
-    img {
-        max-width: 100%;
-        border-radius: 0.25rem;
-    }
-
-    audio, video {
-        max-width: 100%;
-    }
+.connect_chat_failure {
+    font-size: 0.8em;
 }
 
 // Kanban conversation list
@@ -99,6 +115,8 @@
     background-color: $o-view-background-color;
 
     textarea {
+        resize: none;
+        min-height: 38px;
         max-height: 120px;
         overflow-y: auto;
     }

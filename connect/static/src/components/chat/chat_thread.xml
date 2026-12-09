@@ -2,12 +2,11 @@
 <templates xml:space="preserve">
 
     <t t-name="connect.ChatThread">
-        <div class="connect_chat_thread d-flex flex-column" style="min-height: 400px;">
+        <div class="connect_chat_thread d-flex flex-column">
 
             <!-- Message list -->
             <div t-ref="scrollContainer"
-                 class="connect_chat_messages flex-grow-1 overflow-auto p-3"
-                 style="max-height: 500px;">
+                 class="connect_chat_messages flex-grow-1 overflow-auto p-3">
 
                 <t t-if="state.loading">
                     <div class="text-center text-muted p-4">
@@ -27,8 +26,7 @@
                         <!-- Date separator -->
                         <t t-if="shouldShowDate(msg_index)">
                             <div class="connect_chat_date text-center my-3">
-                                <small class="text-muted px-3 py-1 rounded-pill"
-                                       style="font-size: 0.75em;">
+                                <small class="connect_chat_date_label text-muted px-3 py-1 rounded-pill">
                                     <t t-esc="formatDate(msg.create_date)"/>
                                 </small>
                             </div>
@@ -36,8 +34,7 @@
 
                         <!-- Message bubble -->
                         <div t-attf-class="connect_chat_bubble d-flex mb-2 {{ msg.direction === 'outgoing' ? 'justify-content-end' : 'justify-content-start' }}">
-                            <div t-attf-class="rounded-3 p-2 px-3 {{ msg.direction === 'outgoing' ? 'connect_chat_outgoing' : 'connect_chat_incoming' }}"
-                                 style="max-width: 75%; word-wrap: break-word;">
+                            <div t-attf-class="connect_chat_message rounded-3 p-2 px-3 {{ msg.direction === 'outgoing' ? 'connect_chat_outgoing' : 'connect_chat_incoming' }}">
                                 <!-- Body -->
                                 <div t-if="msg.body" class="connect_chat_body mb-1">
                                     <t t-esc="msg.body"/>
@@ -47,12 +44,22 @@
                                      class="connect_chat_media mb-1"
                                      t-out="msg.media_widget"/>
                                 <!-- Footer: time + status -->
-                                <div class="connect_chat_meta d-flex align-items-center gap-1"
-                                     style="font-size: 0.7em; opacity: 0.7;">
+                                <div class="connect_chat_meta d-flex align-items-center gap-1">
                                     <small><t t-esc="formatTime(msg.create_date)"/></small>
-                                    <t t-if="msg.direction === 'outgoing' and getStatusIcon(msg.status)">
-                                        <i t-attf-class="fa {{ getStatusIcon(msg.status) }}" style="font-size: 0.9em;"/>
+                                    <t t-if="getStatusIcon(msg.status) and (msg.direction === 'outgoing' or msg.has_error)">
+                                        <i t-attf-class="connect_chat_status fa {{ getStatusIcon(msg.status) }}"
+                                           role="img"
+                                           t-att-title="getStatusLabel(msg.status)"
+                                           t-att-aria-label="getStatusLabel(msg.status)"/>
                                     </t>
+                                </div>
+                                <div t-if="msg.has_error" class="connect_chat_failure d-flex align-items-center gap-2">
+                                    <small class="text-danger">
+                                        <t t-if="msg.error_message">Not sent: <t t-esc="msg.error_message"/></t>
+                                        <t t-else="">Not sent</t>
+                                    </small>
+                                    <button t-if="canRetry(msg)" type="button" class="btn btn-link btn-sm p-0"
+                                            t-on-click="() => this.retryMessage(msg)">Retry</button>
                                 </div>
                             </div>
                         </div>
@@ -69,8 +76,7 @@
                     t-att-value="state.composerBody"
                     t-on-input="updateComposer"
                     t-on-keydown="onComposerKeydown"
-                    t-att-disabled="state.sending"
-                    style="resize: none; min-height: 38px;"/>
+                    t-att-disabled="state.sending"/>
                 <button
                     class="btn btn-primary"
                     t-on-click="sendMessage"

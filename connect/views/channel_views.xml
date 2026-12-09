@@ -9,7 +9,11 @@
                 <field name="called_number" string="To"/>
                 <field name="partner"/>
                 <field name="technical_direction" string="Direction"/>
-                <field name="status"/>
+                <field name="status" widget="badge"
+                       decoration-success="status == 'completed'"
+                       decoration-warning="status in ('no-answer', 'busy', 'canceled')"
+                       decoration-danger="status == 'failed'"
+                       decoration-info="status in ('in-progress', 'ringing', 'queued')"/>
                 <field name="duration_human" string="Duration"/>
                 <field name="call_type" optional="hide"/>
                 <field name="caller" optional="hide"/>
@@ -26,7 +30,11 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <field name="status" widget="badge" invisible="not status"/>
+                    <field name="status" widget="badge" invisible="not status"
+                           decoration-success="status == 'completed'"
+                       decoration-warning="status in ('no-answer', 'busy', 'canceled')"
+                       decoration-danger="status == 'failed'"
+                       decoration-info="status in ('in-progress', 'ringing', 'queued')"/>
                     <field name="technical_direction" string="Direction" widget="badge"
                            invisible="not technical_direction"/>
                 </header>

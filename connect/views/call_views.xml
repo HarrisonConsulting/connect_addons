@@ -11,7 +11,11 @@
                 <field name="caller"/>
                 <field name="called"/>
                 <field name="partner"/>
-                <field name="status"/>
+                <field name="status" widget="badge"
+                       decoration-success="status == 'completed'"
+                       decoration-warning="status in ('no-answer', 'busy', 'canceled')"
+                       decoration-danger="status == 'failed'"
+                       decoration-info="status in ('in-progress', 'ringing', 'queued')"/>
                 <field name="duration_human" string="Duration"/>
                 <field name="recording_icon" string="Rec"/>
                 <field name="voicemail_icon" string="VM"/>
@@ -37,7 +41,11 @@
                     <button name="create_partner_button" type="object"
                             string="Create contact" class="oe_highlight"
                             invisible="partner"/>
-                    <field name="status" widget="badge"/>
+                    <field name="status" widget="badge"
+                           decoration-success="status == 'completed'"
+                       decoration-warning="status in ('no-answer', 'busy', 'canceled')"
+                       decoration-danger="status == 'failed'"
+                       decoration-info="status in ('in-progress', 'ringing', 'queued')"/>
                     <field name="direction" widget="badge"/>
                 </header>
                 <sheet>
@@ -73,7 +81,7 @@
                             <field name="origin_ref" invisible="not origin_ref"/>
                         </group>
                     </group>
-                    <group string="Summary" invisible="not summary">
+                    <group name="summary_review" string="Summary" invisible="not summary">
                         <field name="summary" nolabel="1" colspan="2"/>
                     </group>
                     <group name="voicemail_review" string="Voicemail" invisible="not voicemail_widget">
@@ -81,9 +89,11 @@
                     </group>
                     <notebook>
                         <page name="recording" string="Recording"
-                              invisible="not recording_widget and not transcript">
+                              invisible="not recording_widget and not transcript and not recording_transcription_error">
                             <field name="recording_widget" nolabel="1"
                                    invisible="not recording_widget"/>
+                            <field name="recording_transcription_error" class="text-danger"
+                                   invisible="not recording_transcription_error"/>
                             <field name="transcript" nolabel="1" invisible="not transcript"/>
                         </page>
                         <page name="call" string="Call" invisible="1"/>
@@ -142,6 +152,10 @@
                 <filter name="filter_today" string="Today"
                         domain="[('create_date', '&gt;=', datetime.datetime.now().strftime('%Y-%m-%d 00:00:00'))]"/>
                 <filter name="has_error" string="Failed Calls" domain="[('has_error', '=', True)]"/>
+                <filter name="missed" string="Missed"
+                        domain="[('status', 'in', ('no-answer', 'busy', 'canceled'))]"/>
+                <filter name="has_voicemail" string="Voicemail" domain="[('voicemail_icon', '!=', '')]"/>
+                <filter name="has_recording" string="Has Recording" domain="[('recording_ids', '!=', False)]"/>
                 <group>
                     <filter name="by_partner" string="Partner" context="{'group_by': 'partner'}"/>
                     <filter name="by_caller_user" string="Caller User" context="{'group_by': 'caller_user'}"/>

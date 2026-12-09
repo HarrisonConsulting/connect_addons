@@ -1,17 +1,19 @@
 import base64
 import io
 import logging
+import mimetypes
 import os
 import re
 import wave
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from tempfile import NamedTemporaryFile
-from urllib.parse import quote
 
-import requests
-from markupsafe import escape
 from odoo import _, fields, models, api, release, SUPERUSER_ID
-from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.exceptions import UserError, ValidationError
+
+from .carrier_copy import PROVIDER_DELETE_BATCH, redact_urls
+from .media_fetch import RECORDING_MAX_BYTES, audio_content_type, fetch_trusted_media
+from .media_html import audio_player, placeholder
 
 logger = logging.getLogger(__name__)
 
@@ -23,10 +25,6 @@ TIMESTAMP_RE = re.compile(r'\b\d{1,2}:\d{2}:\d{2}\b')
 # _redact_stored_audio writes this at the start of its note when it silenced
 # the kept copy. The carrier delete waits for it whenever the call has marks.
 REDACTED_NOTE_PREFIX = 'Silenced '
-PROVIDER_DELETE_BATCH = 20
-# Attempts before a carrier delete stops retrying on its own. The retry action
-# starts the count again.
-PROVIDER_DELETE_ATTEMPTS = 5
 
 
 def silence_wav_spans(wav_bytes, spans):
@@ -66,8 +64,10 @@ def silence_wav_spans(wav_bytes, spans):
 class Recording(models.Model):
     _name = 'connect.recording'
     _description = 'Recording'
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['mail.thread', 'mail.activity.mixin', 'connect.carrier.copy']
     _rec_name = 'id'
+    _archive_field = 'recording_attachment'
+    _provider_delete_setting = 'delete_provider_recording'
     _order = 'id desc'
 
     _TRANSCRIPTION_MODEL = 'whisper-1'
@@ -100,7 +100,10 @@ class Recording(models.Model):
         recording_widget = fields.Char(compute='_get_recording_widget', string='Recording')
     transcript = fields.Text()
     transcription_token = fields.Char()
-    transcription_error = fields.Char()
+    transcription_error = fields.Char(
+        string='Transcript failed',
+        help='Why this recording could not be transcribed.',
+    )
     # Work-queue flag for the transcription cron. Set on create() when
     # transcript_calls is enabled; the cron picks these up out of the
     # request path (see _cron_transcribe_recordings).
@@ -110,20 +113,6 @@ class Recording(models.Model):
     list_view_summary = fields.Html(compute='_get_list_view_summary')
     redaction_note = fields.Char(
         help='What happened when this copy was aligned to the recording marks.',
-    )
-    provider_deleted_at = fields.Datetime(
-        string='Removed from carrier', readonly=True, copy=False,
-        help='When the carrier confirmed its copy is gone. Set only after our '
-             'archived copy read back intact.',
-    )
-    provider_delete_pending = fields.Boolean(
-        string='Carrier delete pending', readonly=True, copy=False, index=True,
-        help='The carrier copy is deleted once our archived copy is verified.',
-    )
-    provider_delete_attempts = fields.Integer(readonly=True, copy=False)
-    provider_delete_error = fields.Char(
-        string='Carrier copy kept', readonly=True, copy=False,
-        help='Why the carrier still holds this recording.',
     )
 
     def _redaction_spans(self):
@@ -165,17 +154,14 @@ class Recording(models.Model):
             if rec.recording_attachment:
                 payload = base64.b64decode(rec.recording_attachment)
             elif rec.media_url:
-                if not self.env['connect.settings'].sudo()._is_trusted_media_url(rec.media_url):
-                    logger.warning(
-                        'Recording %s not fetched for redaction: media host is not trusted', rec.id)
-                    continue
                 try:
-                    response = requests.get(rec.media_url, timeout=30)
-                    response.raise_for_status()
-                    payload = response.content
+                    payload, _content_type = fetch_trusted_media(
+                        self.env['connect.settings'].sudo(), rec.media_url,
+                        max_bytes=RECORDING_MAX_BYTES)
                 except Exception as error:
                     rec.with_context(recording_redaction=True).write({
-                        'redaction_note': 'Could not fetch audio to redact: {}'.format(error)[:200],
+                        'redaction_note': 'Could not fetch audio to redact: {}'.format(
+                            redact_urls(str(error)))[:200],
                     })
                     continue
             if not payload or not payload.startswith(b'RIFF'):
@@ -208,48 +194,10 @@ class Recording(models.Model):
         return result
 
     # Carrier copy. A recording is pulled into our archive, verified there, and
-    # only then deleted at the carrier. The archive is the Odoo attachment here;
-    # a storage module (connect_s3) answers for its own backend through the
-    # _archive_* seams. A provider module answers for its own carrier through
-    # _provider_owns_recording and _provider_delete_recording.
-
-    @api.model
-    def _provider_delete_enabled(self):
-        if self.env['ir.config_parameter'].sudo().get_param('database.is_neutralized'):
-            return False
-        return bool(self.env['connect.settings'].sudo().get_param('delete_provider_recording'))
-
-    def _archive_mode(self):
-        """Which archive holds our copy: 'attachment', a storage module's key, or None.
-
-        None means the recording is kept at the carrier by choice
-        (recording_storage = 'twilio'), so nothing may be deleted there.
-        """
-        storage = self.env['connect.settings'].sudo().get_param('recording_storage')
-        return 'attachment' if storage == 'odoo_filestore' else None
-
-    def _archive_queueable(self):
-        """True when the archive step for this recording can start or has finished."""
-        self.ensure_one()
-        return self._archive_mode() == 'attachment'
-
-    def _provider_owns_recording(self):
-        """True when an installed provider can delete this recording at its carrier.
-
-        Provider modules override this and answer True only for their own
-        recordings. A carrier without a delete API never answers True.
-        """
-        self.ensure_one()
-        return False
-
-    def _provider_delete_recording(self):
-        """Delete the carrier copy and return True once the carrier says it is gone.
-
-        A 404 counts as gone. Any other outcome raises, so an unknown result
-        is never recorded as a delete. Provider modules override this.
-        """
-        self.ensure_one()
-        raise UserError(_('No installed provider can delete this recording at its carrier.'))
+    # only then deleted at the carrier (connect.carrier.copy). The archive is
+    # the Odoo attachment here; a storage module (connect_s3) answers for its
+    # own backend through the _archive_* seams. A provider module answers for
+    # its own carrier through _provider_owns_copy and _provider_delete_copy.
 
     def _queue_provider_delete(self):
         if not self or not self._provider_delete_enabled():
@@ -259,7 +207,7 @@ class Recording(models.Model):
             and not rec.provider_delete_pending
             and rec.status == 'completed'
             and rec.sid
-            and rec._provider_owns_recording()
+            and rec._provider_owns_copy()
             and rec._archive_queueable())
         if todo:
             todo.write({'provider_delete_pending': True, 'provider_delete_error': False})
@@ -271,7 +219,7 @@ class Recording(models.Model):
         redaction pass, so the stored copy is the one later verified.
         """
         self.ensure_one()
-        if self._archive_mode() != 'attachment' or self.recording_attachment:
+        if self._archive_mode() != 'attachment' or self._archive_available():
             return False
         path = self._download_recording_audio()
         try:
@@ -289,25 +237,18 @@ class Recording(models.Model):
         })
         return True
 
-    def _verify_archive_copy(self):
-        """Raise unless our archived copy is stored and reads back intact."""
+    def _stored_content_type(self):
+        """The media type of the archived audio, from its file name or its attachment."""
         self.ensure_one()
-        if self._archive_mode() != 'attachment':
-            raise UserError(_('No archive of ours holds this recording.'))
+        guessed = mimetypes.guess_type(self.recording_filename or '')[0]
+        if guessed and guessed.startswith('audio/'):
+            return guessed
         attachment = self.env['ir.attachment'].sudo().search([
             ('res_model', '=', self._name),
             ('res_field', '=', 'recording_attachment'),
             ('res_id', '=', self.id),
         ], limit=1)
-        # Read the stored file again, not the bytes this transaction wrote.
-        attachment.invalidate_recordset()
-        if not attachment or not attachment.checksum:
-            raise ValueError('The stored recording has no attachment checksum')
-        content = attachment.raw
-        if not content:
-            raise ValueError('The stored recording reads back empty')
-        if attachment._compute_checksum(content) != attachment.checksum:
-            raise ValueError('The stored recording does not match its checksum')
+        return audio_content_type(attachment.mimetype)
 
     def _redaction_settled(self):
         """False while the call has pause or stop marks the kept copy has not silenced."""
@@ -319,67 +260,15 @@ class Recording(models.Model):
     def _delete_at_provider(self):
         """Verify our copy, then delete the carrier copy. Raises on any doubt."""
         self.ensure_one()
-        if self.provider_deleted_at:
-            return True
-        if not self._redaction_settled():
+        if not self.provider_deleted_at and not self._redaction_settled():
             raise UserError(_(
                 'Pause and stop marks are not yet silenced on the kept copy.'))
-        self._verify_archive_copy()
-        if not self._provider_delete_recording():
-            raise UserError(_('The carrier did not confirm the delete.'))
-        self.write({
-            'provider_deleted_at': fields.Datetime.now(),
-            'provider_delete_pending': False,
-            'provider_delete_error': False,
-        })
-        return True
+        return super()._delete_at_provider()
 
     @api.model
     def _cron_delete_provider_recordings(self, limit=PROVIDER_DELETE_BATCH):
-        """Archive, verify, then delete queued recordings at their carrier.
-
-        Each step commits before the next starts: the attachment is durable
-        before it is verified, and the carrier is asked to delete only a copy
-        that a committed archive holds.
-        """
-        if not self._provider_delete_enabled():
-            return
-        cron = self.env['ir.cron']
-        pending = self.search([
-            ('provider_delete_pending', '=', True),
-            ('provider_deleted_at', '=', False),
-        ], order='provider_delete_attempts, id', limit=limit)
-        for rec in pending:
-            try:
-                with self.env.cr.savepoint():
-                    ingested = rec._ingest_archive_copy()
-                if ingested:
-                    cron._commit_progress(0)
-                with self.env.cr.savepoint():
-                    rec._delete_at_provider()
-            except Exception as error:
-                logger.warning(
-                    'Carrier copy kept for recording %s: %s', rec.id, error)
-                attempts = rec.provider_delete_attempts + 1
-                rec.write({
-                    'provider_delete_attempts': attempts,
-                    'provider_delete_pending': attempts < PROVIDER_DELETE_ATTEMPTS,
-                    'provider_delete_error': (str(error) or type(error).__name__)[:250],
-                })
-            if not cron._commit_progress(1):
-                break
-
-    def action_retry_provider_delete(self):
-        if not self.env.user.has_group('base.group_system'):
-            raise AccessError(_('Only administrators can retry a carrier delete.'))
-        todo = self.filtered(lambda rec: not rec.provider_deleted_at)
-        todo.write({
-            'provider_delete_pending': False,
-            'provider_delete_attempts': 0,
-            'provider_delete_error': False,
-        })
-        todo._queue_provider_delete()
-        return True
+        """Archive, verify, then delete queued recordings at their carrier."""
+        self._run_carrier_cron(limit)
 
     @api.depends(
         'caller_user',
@@ -416,15 +305,10 @@ class Recording(models.Model):
         # Bounded download: media_url points at the provider's
         # recording store; without a timeout a hung endpoint
         # pins the worker.
-        url = self._get_media_download_url()
-        if not self.env['connect.settings'].sudo()._is_trusted_media_url(url):
-            raise UserError(_("Recording media host is not a trusted provider host."))
-        auth = self.env['connect.settings'].sudo()._get_media_auth(url)
-        with requests.get(url, auth=auth, stream=True, timeout=30) as response:
-            response.raise_for_status()
-            for chunk in response.iter_content(chunk_size=8192):
-                if chunk:
-                    temp_file.write(chunk)
+        content, _content_type = fetch_trusted_media(
+            self.env['connect.settings'].sudo(), self._get_media_download_url(),
+            max_bytes=RECORDING_MAX_BYTES)
+        temp_file.write(content)
 
     def _download_recording_audio(self):
         """Materialize the shared media seam for file-based consumers.
@@ -473,7 +357,7 @@ class Recording(models.Model):
             result.setdefault('transcription_error', False)
         except Exception as e:
             logger.exception(f'Transcribe error: {e}')
-            result['transcription_error'] = str(e)
+            result['transcription_error'] = redact_urls(str(e))[:200]
         finally:
             # NamedTemporaryFile(delete=False) is not auto-removed; drop the
             # downloaded audio so /tmp does not grow without bound.
@@ -565,7 +449,7 @@ class Recording(models.Model):
             return {'summary': response.choices[0].message.content.strip('\n\n')}
         except Exception as e:
             logger.exception(f'Summary error: {e}')
-            return {'transcription_error': str(e)}
+            return {'transcription_error': redact_urls(str(e))[:200]}
 
     @api.model
     def _is_summarizable(self, transcript):
@@ -634,16 +518,23 @@ class Recording(models.Model):
         proxy_recordings = self.env['connect.settings'].sudo().get_param('proxy_recordings')
         for rec in self:
             media_url = rec._get_media_src(proxy_recordings)
-            if not media_url:
-                rec.recording_widget = ''
-                continue
-            # media_url may be a raw, webhook-supplied URL when
-            # proxy_recordings is off; escape it before it lands in the
-            # sanitize=False Html field to prevent stored XSS.
-            rec.recording_widget = '<audio id="sound_file" preload="auto" ' \
-                'controls="controls"> ' \
-                '<source src="{}"/>' \
-                '</audio>'.format(escape(media_url))
+            if media_url:
+                rec.recording_widget = audio_player(media_url)
+            else:
+                rec.recording_widget = rec._unavailable_note()
+
+    def _unavailable_note(self):
+        """The line shown where a recording has no playable source.
+
+        Empty when the recording never had audio.
+        """
+        self.ensure_one()
+        if self.provider_delete_error:
+            return placeholder(
+                _('Recording unavailable: %s', self.provider_delete_error), 'danger')
+        if self.provider_delete_pending:
+            return placeholder(_('Recording is being archived'))
+        return ''
 
     def _get_media_src(self, proxy_recordings):
         """Return the URL the player should point at, '' when there is none.
@@ -676,12 +567,7 @@ class Recording(models.Model):
         self.ensure_one()
         if not self.recording_attachment:
             return ''
-        filename = quote(self.recording_filename or 'recording.wav')
-        return (
-            '/web/content?model=connect.recording'
-            '&id={}&field=recording_attachment'
-            '&filename_field=recording_filename'
-            '&filename={}&download=True'.format(self.id, filename))
+        return '/connect/recording/{}'.format(self.id)
 
     def _get_list_view_summary(self):
         for rec in self:

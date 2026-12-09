@@ -26,8 +26,14 @@
                                 </group>
                                 <group name="recording_storage_group" string="Recording Storage">
                                     <field name="recording_storage"/>
-                                    <field name="delete_provider_recording"
+                                </group>
+                                <group name="privacy_group" string="Privacy">
+                                    <field name="delete_provider_recording" string="Recordings"
                                            invisible="recording_storage == 'twilio'"/>
+                                    <field name="provider_can_delete_media" invisible="1"/>
+                                    <field name="delete_provider_media" string="Message media"
+                                           invisible="recording_storage == 'twilio' or not provider_can_delete_media"/>
+                                    <field name="delete_recording_after_transcription" string="Delete the recording after transcription"/>
                                 </group>
                             </group>
                         </page>
@@ -35,7 +41,6 @@
                             <group>
                                 <group name="transcribe_options" string="Transcription Settings">
                                     <field name="transcript_calls"/>
-                                    <field name="delete_recording_after_transcription"/>
                                     <field name="transcript_provider"/>
                                     <field name="register_summary"/>
                                 </group>

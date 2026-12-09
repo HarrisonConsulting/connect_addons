@@ -25,14 +25,14 @@ class TestNgRecordingMedia(TransactionCase):
 
     def test_provider_media_uses_provider_auth_and_closes_response(self):
         recording = self._recording(media_url='https://api.twilio.com/recording.wav')
-        response = MagicMock()
+        response = MagicMock(status_code=200, headers={'Content-Length': '9'})
         response.__enter__.return_value = response
         response.iter_content.return_value = [b'RIFF', b'audio']
         with patch.object(type(self.env['connect.settings']), '_get_media_auth',
                           return_value=('account', 'secret')) as auth, \
                 patch.object(type(self.env['connect.settings']), '_is_trusted_media_url',
                              return_value=True), \
-                patch('odoo.addons.connect.models.recording.requests.get', return_value=response) as get:
+                patch('odoo.addons.connect.models.media_fetch.requests.get', return_value=response) as get:
             data = BytesIO()
             recording._fetch_media_to(data)
         self.assertEqual(data.getvalue(), b'RIFFaudio')
@@ -42,7 +42,7 @@ class TestNgRecordingMedia(TransactionCase):
 
     def test_untrusted_media_host_is_refused_before_download(self):
         recording = self._recording(media_url='https://evil.example.com/recording.wav')
-        with patch('odoo.addons.connect.models.recording.requests.get') as get:
+        with patch('odoo.addons.connect.models.media_fetch.requests.get') as get:
             with self.assertRaisesRegex(UserError, 'not a trusted provider host'):
                 recording._fetch_media_to(BytesIO())
         get.assert_not_called()

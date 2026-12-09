@@ -1,0 +1,15 @@
+.o_connect_media {
+    display: block;
+    max-width: 100%;
+}
+
+.o_connect_media_audio {
+    width: min(100%, 24rem);
+}
+
+.o_connect_media_image,
+.o_connect_media_video {
+    max-height: 20rem;
+    width: auto;
+    border-radius: var(--border-radius, 0.375rem);
+}

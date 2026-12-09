@@ -2,12 +2,16 @@ import ast
 import logging
 
 import phonenumbers
-from markupsafe import Markup, escape
+from markupsafe import Markup
 from phonenumbers import parse, format_number, PhoneNumberFormat
 
-from odoo import models, fields, api, SUPERUSER_ID, release
+from odoo import Command, _, models, fields, api, SUPERUSER_ID
 from odoo.exceptions import ValidationError, UserError
 from odoo.tools import mail
+
+from .media_fetch import INLINE_IMAGE_TYPES
+from .media_html import (
+    audio_player, download_link, image_link, placeholder, video_player)
 
 logger = logging.getLogger(__name__)
 
@@ -48,36 +52,70 @@ class ConnectMessage(models.Model):
     res_id = fields.Integer()
     ref = fields.Reference(selection='_reference_models', string="Reference", compute='_compute_ref', store=True)
     parent_message = fields.Many2one('connect.message', string='In Reply To', readonly=True)
-    media_url = fields.Char()
-    media_content_type = fields.Char()
-    if release.version_info[0] >= 17.0:
-        media_widget = fields.Html(compute='_get_media_widget', string='Media', sanitize=False)
-    else:
-        media_widget = fields.Char(compute='_get_media_widget', string='Media')
+    media_ids = fields.One2many(
+        'connect.message.media', 'message_id', string='Media',
+        help='Attachments sent with this message, kept in our archive.',
+    )
+    media_widget = fields.Html(
+        compute='_get_media_widget', string='Media', sanitize=False,
+        help='The attachments rendered from our own media route.',
+    )
 
+    preview = fields.Char(
+        compute='_compute_preview', string='Message',
+        help='The message text, or what the attachment is when there is no text.',
+    )
+
+    @api.depends('body', 'media_ids.content_type')
+    def _compute_preview(self):
+        for rec in self:
+            rec.preview = rec._preview_text()
+
+    def _preview_text(self):
+        """The text shown for this message in a list, kanban card or search."""
+        self.ensure_one()
+        if self.body:
+            return self.body[:200]
+        if not self.media_ids:
+            return ''
+        kinds = {
+            (media.content_type or '').split('/')[0].lower()
+            for media in self.media_ids}
+        if kinds == {'image'}:
+            return _('Photo')
+        if kinds == {'audio'}:
+            return _('Voice message')
+        if kinds == {'video'}:
+            return _('Video')
+        return _('Attachment')
+
+    @api.depends('media_ids.content_type')
     def _get_media_widget(self):
         for rec in self:
-            html = ''
-            # media_url / media_content_type come from inbound webhook
-            # params (MediaUrl0, MediaContentType0); escape both before
-            # they land in this sanitize=False Html field (stored XSS).
-            # Escaping only stops attribute breakout — it does not neutralize
-            # a dangerous scheme (e.g. javascript:), which stays clickable in
-            # the <a href>. Allowlist http/https so a crafted media_url can
-            # never render a script-executing link.
-            raw_url = rec.media_url or ''
-            ctype = (rec.media_content_type or '').lower()
-            url = escape(raw_url)
-            if raw_url.startswith(('http://', 'https://')):
-                if ctype.startswith('image/'):
-                    html = '<img src="{}" style="max-width:50%;height:auto;"/>'.format(url)
-                elif ctype.startswith('audio/'):
-                    html = '<audio preload="auto" controls="controls"><source src="{}" type="{}"/></audio>'.format(url, escape(ctype or 'audio/mpeg'))
-                elif ctype.startswith('video/'):
-                    html = '<video controls style="max-width:50%"><source src="{}" type="{}"/></video>'.format(url, escape(ctype or 'video/mp4'))
+            parts = []
+            for media in rec.media_ids.sorted(lambda m: (m.sequence, m.id)):
+                # Every src and href is our own route, never a carrier host:
+                # the carrier copy is deleted and the type is sender-chosen.
+                path = '/connect/message/media/{}'.format(media.id)
+                served = media._served_type()
+                if media.provider_delete_error and not media._archive_available():
+                    parts.append(placeholder(
+                        _('Media unavailable: %s', media.provider_delete_error), 'danger'))
+                elif served in INLINE_IMAGE_TYPES:
+                    parts.append(image_link(path))
+                elif served.startswith('audio/'):
+                    parts.append(audio_player(path, served))
+                elif served.startswith('video/'):
+                    parts.append(video_player(path, served))
                 else:
-                    html = '<a href="{}" target="_blank" rel="noopener">Download media</a>'.format(url)
-            rec.media_widget = html
+                    parts.append(download_link(path, _('Download media')))
+            rec.media_widget = Markup('<br/>').join(parts)
+
+    def unlink(self):
+        # The database cascade removes media rows without the ORM, which would
+        # leave their archived files behind.
+        self.media_ids.unlink()
+        return super().unlink()
 
     @api.model
     def _reference_models(self):
@@ -186,8 +224,10 @@ class ConnectMessage(models.Model):
             'from_zip': params.get('FromZip'),
             'from_country': params.get('FromCountry'),
             'status': params.get('SmsStatus'),
-            'media_content_type': params.get('MediaContentType0'),
-            'media_url': params.get('MediaUrl0'),
+            'media_ids': [
+                Command.create(media)
+                for media in self.env['connect.message.media']._receive_media_values(params)
+            ],
         }
 
     def send(self, recipient, body, res_id=None, res_model=None,

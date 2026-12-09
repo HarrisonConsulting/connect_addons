@@ -96,6 +96,31 @@
         <field name="groups" eval="[(4, ref('group_webhook'))]"/>
     </record>
 
+    <!-- connect.message.media record rules -->
+    <record id="rule_connect_message_media_user" model="ir.rule">
+        <field name="name">Connect Message Media: user sees media of own messages</field>
+        <field name="model_id" ref="model_connect_message_media"/>
+        <field name="domain_force">['|',
+            ('message_id.sender_user', '=', user.id),
+            ('message_id.sender_user', '=', False)
+        ]</field>
+        <field name="groups" eval="[(4, ref('group_user'))]"/>
+    </record>
+
+    <record id="rule_connect_message_media_admin" model="ir.rule">
+        <field name="name">Connect Message Media: admin sees all</field>
+        <field name="model_id" ref="model_connect_message_media"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="groups" eval="[(4, ref('group_admin'))]"/>
+    </record>
+
+    <record id="rule_connect_message_media_webhook" model="ir.rule">
+        <field name="name">Connect Message Media: webhook access</field>
+        <field name="model_id" ref="model_connect_message_media"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="groups" eval="[(4, ref('group_webhook'))]"/>
+    </record>
+
     <!-- connect.recording record rules -->
     <record id="rule_connect_recording_user" model="ir.rule">
         <field name="name">Connect Recording: user sees own recordings</field>

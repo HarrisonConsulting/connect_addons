@@ -33,6 +33,14 @@
             <field name="code">model._cron_delete_provider_recordings()</field>
             <field name="state">code</field>
         </record>
+        <record id="cron_archive_message_media" model="ir.cron">
+            <field name="name">Connect: archive message media and delete it at the carrier</field>
+            <field name="interval_number">5</field>
+            <field name="interval_type">minutes</field>
+            <field name="model_id" ref="model_connect_message_media"/>
+            <field name="code">model._cron_archive_message_media()</field>
+            <field name="state">code</field>
+        </record>
 
     </data>
 </odoo>

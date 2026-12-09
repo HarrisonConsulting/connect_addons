@@ -1,0 +1,201 @@
+import logging
+import re
+
+from odoo import _, api, fields, models
+from odoo.exceptions import AccessError, UserError
+
+logger = logging.getLogger(__name__)
+
+PROVIDER_DELETE_BATCH = 20
+# Attempts before a carrier delete stops retrying on its own. The retry action
+# starts the count again.
+PROVIDER_DELETE_ATTEMPTS = 5
+URL_RE = re.compile(r'https?://(?:[^\s@]*@)?([^/\s?#@]+)[^\s]*')
+
+
+def redact_urls(text):
+    """The text with every URL cut down to its host.
+
+    A carrier media URL can carry a signature or user:pass@ credentials, so an
+    error that is logged or stored keeps the host and nothing else.
+    """
+    return URL_RE.sub(r'\1', text or '')
+
+
+class CarrierCopy(models.AbstractModel):
+    """A record whose media the carrier holds until our archive copy is verified.
+
+    The copy is pulled into our archive, read back, and only then deleted at
+    the carrier. A model names the binary field that holds its archive in
+    ``_archive_field`` and the setting that switches the delete on in
+    ``_provider_delete_setting``. It supplies ``_ingest_archive_copy`` and
+    ``_queue_provider_delete``.
+    """
+    _name = 'connect.carrier.copy'
+    _description = 'Carrier Copy'
+
+    _archive_field = None
+    _provider_delete_setting = None
+
+    provider_deleted_at = fields.Datetime(
+        string='Removed from carrier', readonly=True, copy=False,
+        help='When the carrier confirmed its copy is gone. Set only after our '
+             'archived copy read back intact.',
+    )
+    provider_delete_pending = fields.Boolean(
+        string='Carrier delete pending', readonly=True, copy=False, index=True,
+        help='The carrier copy is deleted once our archived copy is verified.',
+    )
+    provider_delete_attempts = fields.Integer(
+        readonly=True, copy=False,
+        help='Failed attempts to archive and delete this copy since the last retry.',
+    )
+    provider_delete_error = fields.Char(
+        string='Carrier copy kept', readonly=True, copy=False,
+        help='Why the carrier still holds this copy.',
+    )
+
+    @api.model
+    def _provider_delete_enabled(self, param=None):
+        if self.env['ir.config_parameter'].sudo().get_param('database.is_neutralized'):
+            return False
+        return bool(self.env['connect.settings'].sudo().get_param(
+            param or self._provider_delete_setting))
+
+    def _archive_mode(self):
+        """Which archive holds our copy: 'attachment', a storage module's key, or None.
+
+        None means the copy is kept at the carrier by choice
+        (recording_storage = 'twilio'), so nothing may be deleted there.
+        """
+        return 'attachment' if self.env['connect.settings']._archives_in_filestore() else None
+
+    def _archive_available(self):
+        """True when a copy of this record is held in an archive of ours.
+
+        The attachment answers here. A storage module that keeps the copy
+        elsewhere overrides this and answers True for its own copy too.
+        """
+        self.ensure_one()
+        return bool(self.sudo()[self._archive_field])
+
+    def _archive_queueable(self):
+        """True when the archive step for this copy can start or has finished."""
+        self.ensure_one()
+        return self._archive_mode() == 'attachment'
+
+    def _provider_owns_copy(self):
+        """True when an installed provider can delete this copy at its carrier.
+
+        Provider modules override this and answer True only for their own
+        copies. A carrier without a delete API never answers True.
+        """
+        self.ensure_one()
+        return False
+
+    def _provider_delete_copy(self):
+        """Delete the carrier copy and return True once the carrier says it is gone.
+
+        A 404 counts as gone. Any other outcome raises, so an unknown result
+        is never recorded as a delete. Provider modules override this.
+        """
+        self.ensure_one()
+        raise UserError(_('No installed provider can delete this copy at its carrier.'))
+
+    def _queue_provider_delete(self):
+        raise NotImplementedError
+
+    def _ingest_archive_copy(self):
+        """Pull the carrier bytes into the archive. Returns True when it wrote them."""
+        raise NotImplementedError
+
+    def _verify_archive_copy(self):
+        """Raise unless our archived copy is stored and reads back intact."""
+        self.ensure_one()
+        if self._archive_mode() != 'attachment':
+            raise UserError(_('No archive of ours holds this copy.'))
+        attachment = self.env['ir.attachment'].sudo().search([
+            ('res_model', '=', self._name),
+            ('res_field', '=', self._archive_field),
+            ('res_id', '=', self.id),
+        ], limit=1)
+        # Read the stored file again, not the bytes this transaction wrote.
+        attachment.invalidate_recordset()
+        if not attachment or not attachment.checksum:
+            raise ValueError('The stored copy has no attachment checksum')
+        content = attachment.raw
+        if not content:
+            raise ValueError('The stored copy reads back empty')
+        if attachment._compute_checksum(content) != attachment.checksum:
+            raise ValueError('The stored copy does not match its checksum')
+
+    def _delete_at_provider(self):
+        """Verify our copy, then delete the carrier copy. Raises on any doubt.
+
+        With the delete switched off, or no provider able to delete the copy,
+        the archive step still completes and the carrier copy stays.
+        """
+        self.ensure_one()
+        if self.provider_deleted_at:
+            return True
+        self._verify_archive_copy()
+        if not self._provider_delete_enabled() or not self._provider_owns_copy():
+            # Archived and verified; the carrier copy stays by choice or because
+            # no provider can delete it.
+            self.write({'provider_delete_pending': False, 'provider_delete_error': False})
+            return True
+        if not self._provider_delete_copy():
+            raise UserError(_('The carrier did not confirm the delete.'))
+        self.write({
+            'provider_deleted_at': fields.Datetime.now(),
+            'provider_delete_pending': False,
+            'provider_delete_error': False,
+        })
+        return True
+
+    @api.model
+    def _run_carrier_cron(self, limit=PROVIDER_DELETE_BATCH):
+        """Archive, verify, then delete queued copies at their carrier.
+
+        Each step commits before the next starts: the archive is durable
+        before it is verified, and the carrier is asked to delete only a copy
+        that a committed archive holds.
+        """
+        if self.env['ir.config_parameter'].sudo().get_param('database.is_neutralized'):
+            return
+        cron = self.env['ir.cron']
+        pending = self.search([
+            ('provider_delete_pending', '=', True),
+            ('provider_deleted_at', '=', False),
+        ], order='provider_delete_attempts, id', limit=limit)
+        for rec in pending:
+            try:
+                with self.env.cr.savepoint():
+                    ingested = rec._ingest_archive_copy()
+                if ingested:
+                    cron._commit_progress(0)
+                with self.env.cr.savepoint():
+                    rec._delete_at_provider()
+            except Exception as error:
+                reason = redact_urls(str(error) or type(error).__name__)
+                logger.warning('Carrier copy kept for %s %s: %s', self._name, rec.id, reason)
+                attempts = rec.provider_delete_attempts + 1
+                rec.write({
+                    'provider_delete_attempts': attempts,
+                    'provider_delete_pending': attempts < PROVIDER_DELETE_ATTEMPTS,
+                    'provider_delete_error': reason[:250],
+                })
+            if not cron._commit_progress(1):
+                break
+
+    def action_retry_provider_delete(self):
+        if not self.env.user.has_group('connect.group_admin'):
+            raise AccessError(_('Only Connect administrators can retry a carrier delete.'))
+        todo = self.sudo().filtered(lambda rec: not rec.provider_deleted_at)
+        todo.write({
+            'provider_delete_pending': False,
+            'provider_delete_attempts': 0,
+            'provider_delete_error': False,
+        })
+        todo._queue_provider_delete()
+        return True

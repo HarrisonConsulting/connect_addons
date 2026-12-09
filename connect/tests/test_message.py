@@ -1,8 +1,13 @@
 # -*- coding: utf-8 -*-
 """Tests for connect.message model."""
 
+from unittest.mock import patch
+
+from odoo import Command
 from odoo.tests import tagged
 from .common import ConnectTestCase
+
+TRUSTED = 'https://carrier.test/'
 
 
 @tagged('post_install', '-at_install')
@@ -68,55 +73,60 @@ class TestMessage(ConnectTestCase):
     # Media widget
     # ------------------------------------------------------------------
 
+    def _trust_test_provider(self):
+        """A test provider that admits only carrier.test, as an installed provider would."""
+        settings = type(self.env['connect.settings'])
+        return patch.object(
+            settings, '_is_trusted_media_url', autospec=True,
+            side_effect=lambda rec, url: (url or '').startswith(TRUSTED))
+
+    def _message_with_media(self, media_url, content_type):
+        msg = self.Message.create(self.base_vals)
+        media = self.env['connect.message.media'].create({
+            'message_id': msg.id,
+            'media_url': media_url,
+            'content_type': content_type,
+        })
+        return msg, media
+
     def test_media_widget_image(self):
-        """Image media type produces an <img> tag."""
-        vals = dict(
-            self.base_vals,
-            media_url='https://example.com/photo.jpg',
-            media_content_type='image/jpeg',
-        )
-        msg = self.Message.create(vals)
+        """Image media type produces an <img> that points at our own route."""
+        msg, media = self._message_with_media('https://example.com/photo.jpg', 'image/jpeg')
         self.assertIn('<img', msg.media_widget)
-        self.assertIn('https://example.com/photo.jpg', msg.media_widget)
+        self.assertIn('/connect/message/media/%d' % media.id, msg.media_widget)
+        self.assertNotIn('example.com', msg.media_widget)
 
     def test_media_widget_audio(self):
-        """Audio media type produces an <audio> tag."""
-        vals = dict(
-            self.base_vals,
-            media_url='https://example.com/clip.mp3',
-            media_content_type='audio/mpeg',
-        )
-        msg = self.Message.create(vals)
+        """Audio media type produces an <audio> tag on our own route."""
+        msg, media = self._message_with_media('https://example.com/clip.mp3', 'audio/mpeg')
         self.assertIn('<audio', msg.media_widget)
         self.assertIn('controls', msg.media_widget)
-        self.assertIn('https://example.com/clip.mp3', msg.media_widget)
+        self.assertIn('/connect/message/media/%d' % media.id, msg.media_widget)
+        self.assertNotIn('example.com', msg.media_widget)
 
     def test_media_widget_video(self):
-        """Video media type produces a <video> tag."""
-        vals = dict(
-            self.base_vals,
-            media_url='https://example.com/movie.mp4',
-            media_content_type='video/mp4',
-        )
-        msg = self.Message.create(vals)
+        """Video media type produces a <video> tag on our own route."""
+        msg, media = self._message_with_media('https://example.com/movie.mp4', 'video/mp4')
         self.assertIn('<video', msg.media_widget)
         self.assertIn('controls', msg.media_widget)
-        self.assertIn('https://example.com/movie.mp4', msg.media_widget)
+        self.assertIn('/connect/message/media/%d' % media.id, msg.media_widget)
+        self.assertNotIn('example.com', msg.media_widget)
 
     def test_media_widget_other(self):
         """Non-image/audio/video media produces a download link."""
-        vals = dict(
-            self.base_vals,
-            media_url='https://example.com/doc.pdf',
-            media_content_type='application/pdf',
-        )
-        msg = self.Message.create(vals)
+        msg, media = self._message_with_media('https://example.com/doc.pdf', 'application/pdf')
         self.assertIn('<a', msg.media_widget)
         self.assertIn('Download media', msg.media_widget)
-        self.assertIn('https://example.com/doc.pdf', msg.media_widget)
+        self.assertIn('/connect/message/media/%d' % media.id, msg.media_widget)
 
-    def test_media_widget_no_url(self):
-        """No media_url produces empty widget."""
+    def test_media_widget_svg_is_a_download(self):
+        """SVG can carry script, so it is a link and never an <img>."""
+        msg, media = self._message_with_media('https://example.com/x.svg', 'image/svg+xml')
+        self.assertNotIn('<img', msg.media_widget)
+        self.assertIn('Download media', msg.media_widget)
+
+    def test_media_widget_no_media(self):
+        """A message with no media produces an empty widget."""
         msg = self.Message.create(self.base_vals)
         self.assertFalse(msg.media_widget)
 
@@ -185,9 +195,10 @@ class TestMessage(ConnectTestCase):
             'MessagingServiceSid': 'MG123',
             'SmsStatus': 'received',
             'MediaContentType0': 'image/png',
-            'MediaUrl0': 'https://example.com/img.png',
+            'MediaUrl0': TRUSTED + 'img.png',
         }
-        vals = msg.get_receive_message_values(params)
+        with self._trust_test_provider():
+            vals = msg.get_receive_message_values(params)
         self.assertEqual(vals['message_sid'], 'SM123')
         self.assertEqual(vals['from_number'], '+15551112222')
         self.assertEqual(vals['to_number'], '+15553334444')
@@ -200,5 +211,23 @@ class TestMessage(ConnectTestCase):
         self.assertEqual(vals['account_sid'], 'AC123')
         self.assertEqual(vals['messaging_service_sid'], 'MG123')
         self.assertEqual(vals['status'], 'received')
-        self.assertEqual(vals['media_content_type'], 'image/png')
-        self.assertEqual(vals['media_url'], 'https://example.com/img.png')
+        self.assertEqual(
+            vals['media_ids'],
+            [Command.create({
+                'sequence': 0, 'media_url': TRUSTED + 'img.png', 'content_type': 'image/png'})])
+
+    def test_get_receive_message_values_drops_an_untrusted_host(self):
+        """Media on a host no provider admits is dropped; the count stays."""
+        msg = self.Message.create(self.base_vals)
+        params = {
+            'NumMedia': '2',
+            'MediaContentType0': 'image/png', 'MediaUrl0': 'https://example.com/img.png',
+            'MediaContentType1': 'image/png', 'MediaUrl1': TRUSTED + 'ok.png',
+        }
+        with self._trust_test_provider(), \
+                self.assertLogs('odoo.addons.connect.models.message_media', 'WARNING') as logs:
+            vals = msg.get_receive_message_values(params)
+        self.assertEqual(vals['num_media'], 2)
+        self.assertEqual(
+            [command[2]['media_url'] for command in vals['media_ids']], [TRUSTED + 'ok.png'])
+        self.assertIn('example.com', logs.output[0])

@@ -25,10 +25,10 @@ class TestRecordingCarrierDelete(TransactionCase):
         self.delete_result = True
         RecordingClass = type(self.env['connect.recording'])
         self.startPatcher(patch.object(
-            RecordingClass, '_provider_owns_recording', autospec=True,
+            RecordingClass, '_provider_owns_copy', autospec=True,
             side_effect=lambda rec: (rec.media_url or '').startswith('https://carrier.test/')))
         self.startPatcher(patch.object(
-            RecordingClass, '_provider_delete_recording', autospec=True,
+            RecordingClass, '_provider_delete_copy', autospec=True,
             side_effect=self._carrier_delete))
         self.startPatcher(patch.object(
             RecordingClass, '_fetch_media_to', autospec=True,
@@ -67,7 +67,7 @@ class TestRecordingCarrierDelete(TransactionCase):
 
     def _run_kept(self):
         """Run the cron where the carrier copy must be kept, and own its warning."""
-        with self.assertLogs('odoo.addons.connect.models.recording', level='WARNING') as logs:
+        with self.assertLogs('odoo.addons.connect.models.carrier_copy', level='WARNING') as logs:
             self._run()
         self.assertIn('Carrier copy kept', logs.output[0])
 
@@ -146,14 +146,15 @@ class TestRecordingCarrierDelete(TransactionCase):
         self.assertFalse(rec.provider_deleted_at)
         self.assertTrue(rec.provider_delete_error)
 
-    def test_setting_off_neither_queues_nor_deletes(self):
+    def test_setting_off_never_queues_and_never_deletes(self):
         self.env['connect.settings'].sudo().set_param('delete_provider_recording', False)
         rec = self._recording()
         self.assertFalse(rec.provider_delete_pending)
         rec.write({'provider_delete_pending': True})
         self._run()
-        self.assertEqual(self.events, [])
+        self.assertEqual(self.deleted, [])
         self.assertFalse(rec.provider_deleted_at)
+        self.assertFalse(rec.provider_delete_pending)
 
     def test_neutralized_copy_never_deletes(self):
         self.env['ir.config_parameter'].sudo().set_param('database.is_neutralized', True)

@@ -70,3 +70,20 @@ registry.category("web_tour.tours").add("connect_message_log_view_change_tour", 
         },
     ],
 });
+
+/**
+ * A message with media draws the attachment from our own route, never as
+ * literal markup and never from a carrier address.
+ */
+registry.category("web_tour.tours").add("connect_message_media_tour", {
+    steps: () => [
+        {
+            content: "The message opens with its media",
+            trigger: '.o_form_view .o_field_widget[name="media_widget"] img[src^="/connect/message/media/"]',
+        },
+        {
+            content: "The media is drawn as an image, not as text",
+            trigger: '.o_form_view .o_field_widget[name="media_widget"]:not(:contains("<img"))',
+        },
+    ],
+});

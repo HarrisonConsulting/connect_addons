@@ -1,3 +1,5 @@
+from . import carrier_copy
+from . import media_html
 from . import call
 from . import campaign
 from . import ir_http
@@ -8,6 +10,7 @@ from . import debug
 from . import favorite
 from . import mail
 from . import message
+from . import message_media
 from . import recording
 from . import recording_mark
 from . import res_company

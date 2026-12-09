@@ -6,13 +6,15 @@
         <field name="arch" type="xml">
             <list default_order="create_date desc"
                   decoration-danger="status in ('failed', 'undeliverable', 'error')">
-                <field name="status" column_invisible="1"/>
-                <field name="direction_display" string=" " width="30px"/>
-                <field name="status_display" string=" " width="30px"/>
+                <field name="direction" widget="badge"/>
+                <field name="status" widget="badge"
+                       decoration-success="status in ('delivered', 'read', 'received')"
+                       decoration-info="status in ('sent', 'sending', 'queued', 'deferred')"
+                       decoration-danger="status in ('failed', 'undeliverable', 'error')"/>
                 <field name="partner"/>
                 <field name="from_number"/>
                 <field name="to_number"/>
-                <field name="body"/>
+                <field name="preview"/>
                 <field name="message_type" optional="hide"/>
                 <field name="create_date" string="Date"/>
             </list>
@@ -28,10 +30,12 @@
                     <button name="action_retry" type="object" string="Retry"
                             class="btn-primary" invisible="status != 'failed'"/>
                     <field name="direction" widget="badge"/>
-                    <field name="status" widget="badge" invisible="not status"/>
+                    <field name="status" widget="badge" invisible="not status"
+                           decoration-success="status in ('delivered', 'read', 'received')"
+                       decoration-info="status in ('sent', 'sending', 'queued', 'deferred')"
+                       decoration-danger="status in ('failed', 'undeliverable', 'error')"/>
                 </header>
                 <sheet>
-                    <field name="media_url" invisible="1"/>
                     <group>
                         <group>
                             <field name="from_number" widget="phone"/>
@@ -51,8 +55,20 @@
                     <group string="Message">
                         <field name="body" nolabel="1" colspan="2"/>
                     </group>
-                    <group string="Media" invisible="not media_url">
+                    <group string="Media" invisible="not media_ids">
                         <field name="media_widget" nolabel="1" colspan="2"/>
+                        <field name="media_ids" nolabel="1" colspan="2" readonly="1">
+                            <list>
+                                <field name="filename"/>
+                                <field name="content_type"/>
+                                <field name="provider_deleted_at" string="Removed from carrier"/>
+                                <field name="provider_delete_error"/>
+                                <button name="action_retry_provider_delete" type="object"
+                                        string="Retry carrier delete" icon="fa-refresh"
+                                        groups="connect.group_admin"
+                                        invisible="provider_deleted_at or not provider_delete_error"/>
+                            </list>
+                        </field>
                     </group>
                     <notebook>
                         <!-- First parent_message in the arch. The carrier inherit
@@ -62,8 +78,6 @@
                             <group>
                                 <field name="parent_message" invisible="1"/>
                                 <field name="message_sid"/>
-                                <field name="media_url"/>
-                                <field name="media_content_type" invisible="not media_content_type"/>
                             </group>
                         </page>
                         <page name="details" string="Details"
@@ -81,8 +95,8 @@
                         </page>
                         <page name="error" string="Error" invisible="not has_error">
                             <group>
-                                <field name="error_message" string="What happened"/>
-                                <field name="error_code" string="Code"/>
+                                <field name="error_message" string="What happened" invisible="not error_message"/>
+                                <field name="error_code" string="Code" groups="base.group_no_one"/>
                                 <field name="has_error" invisible="1"/>
                             </group>
                         </page>

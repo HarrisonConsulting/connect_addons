@@ -94,6 +94,37 @@
         <field name="perm_unlink" eval="False"/>
     </record>
 
+    <!-- connect.message.media access -->
+    <record id="access_message_media_user" model="ir.model.access">
+        <field name="name">connect.message.media user</field>
+        <field name="model_id" ref="model_connect_message_media"/>
+        <field name="group_id" ref="group_user"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="access_message_media_admin" model="ir.model.access">
+        <field name="name">connect.message.media admin</field>
+        <field name="model_id" ref="model_connect_message_media"/>
+        <field name="group_id" ref="group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <record id="access_message_media_webhook" model="ir.model.access">
+        <field name="name">connect.message.media webhook</field>
+        <field name="model_id" ref="model_connect_message_media"/>
+        <field name="group_id" ref="group_webhook"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
     <!-- connect.recording access -->
     <record id="access_recording_user" model="ir.model.access">
         <field name="name">connect.recording user</field>

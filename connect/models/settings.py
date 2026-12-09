@@ -98,10 +98,11 @@ class Settings(models.Model):
     )
     transcript_calls = fields.Boolean()
     delete_recording_after_transcription = fields.Boolean(
+        string='Delete the recording after transcription',
         help=(
-            "Delete the Odoo recording and its attachment after a successful "
-            "transcription and summary. The transcript and summary remain on "
-            "the linked call."
+            "Once a recording is transcribed and summarised, delete our copy "
+            "and its attachment. The transcript and summary remain on the "
+            "linked call."
         ),
     )
     transcript_provider = fields.Selection(
@@ -447,6 +448,11 @@ class Settings(models.Model):
             'provider on the Connect user (Connect > Users).')
 
     @api.model
+    def _archives_in_filestore(self):
+        """True when carrier media is archived as an Odoo filestore attachment."""
+        return self.sudo().get_param('recording_storage') == 'odoo_filestore'
+
+    @api.model
     def _get_media_auth(self, media_url):
         """Credentials for fetching provider media, or None for anonymous.
 
@@ -455,6 +461,15 @@ class Settings(models.Model):
         silently answers 404 and the browser reports a 0-second recording.
         """
         return None
+
+    @api.model
+    def _provider_can_delete_media(self):
+        """True when an installed provider can delete message media at its carrier.
+
+        Provider modules override this. Without one the delete setting would
+        do nothing, so the settings screen hides it.
+        """
+        return False
 
     @api.model
     def _is_trusted_media_url(self, media_url):

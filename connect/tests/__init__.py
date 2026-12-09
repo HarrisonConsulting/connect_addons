@@ -7,6 +7,7 @@ from . import test_recording_carrier_delete
 from . import test_settings
 from . import test_transfer
 from . import test_message
+from . import test_message_media
 from . import test_number_routing
 from . import test_voicemail
 from . import test_error_handling
@@ -46,3 +47,5 @@ from . import test_sms_composer
 
 from . import test_call_review
 from . import test_partner_caller_candidates
+from . import test_media_surfaces
+from . import test_media_routes

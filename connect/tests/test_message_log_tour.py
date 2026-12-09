@@ -52,3 +52,22 @@ class TestMessageLogTour(HttpCase):
         self.start_tour(
             f'/odoo/action-{action.id}', 'connect_message_log_view_change_tour',
             login=self.admin.login)
+
+    def test_message_media_is_drawn_from_our_route(self):
+        message = self.env['connect.message'].create({
+            'direction': 'incoming',
+            'status': 'received',
+            'from_number': '+15550002222',
+            'to_number': '+15550001111',
+            'body': 'With a photo',
+            'num_media': 1,
+        })
+        self.env['connect.message.media'].create({
+            'message_id': message.id,
+            'media_url': 'https://carrier.test/ME1',
+            'content_type': 'image/png',
+        })
+        action = self.env.ref('connect.action_connect_message')
+        self.start_tour(
+            f'/odoo/action-{action.id}/{message.id}', 'connect_message_media_tour',
+            login=self.admin.login)

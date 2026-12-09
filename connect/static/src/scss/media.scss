@@ -4,7 +4,8 @@
 }
 
 .o_connect_media_audio {
-    width: min(100%, 24rem);
+    width: 100%;
+    max-width: 24rem;
 }
 
 .o_connect_media_image,

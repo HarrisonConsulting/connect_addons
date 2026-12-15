@@ -10,11 +10,12 @@ _logger = logging.getLogger(__name__)
 
 def migrate(cr, version):
     try:
-        cr.execute("""
-            UPDATE ir_model_data SET noupdate = false
-             WHERE module = 'connect_freeswitch'
-               AND model = 'connect.freeswitch.template'
-               AND noupdate IS TRUE
-        """)
+        with cr.savepoint():
+            cr.execute("""
+                UPDATE ir_model_data SET noupdate = false
+                 WHERE module = 'connect_freeswitch'
+                   AND model = 'connect.freeswitch.template'
+                   AND noupdate IS TRUE
+            """)
     except Exception:
         _logger.exception("Could not clear noupdate on FreeSWITCH templates")

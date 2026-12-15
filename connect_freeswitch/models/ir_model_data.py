@@ -23,9 +23,10 @@ class IrModelData(models.Model):
                 logger.warning(
                     "Keeping customized FreeSWITCH template '%s' at end of "
                     "update: its xmlid is no longer loaded.", record.key)
-                self.env['ir.model.data'].sudo().search([
-                    ('model', '=', record._name), ('res_id', '=', record.id),
-                ]).write({'noupdate': True})
+                with self.env.cr.savepoint():
+                    self.env['ir.model.data'].sudo().search([
+                        ('model', '=', record._name), ('res_id', '=', record.id),
+                    ]).write({'noupdate': True})
                 return
         except Exception:
             logger.exception("Could not guard FreeSWITCH template at end of update")

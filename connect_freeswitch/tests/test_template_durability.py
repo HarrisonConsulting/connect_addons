@@ -37,7 +37,8 @@ class TemplateDurabilityCase(TransactionCase):
         self.assertTrue(tmpl.is_customized)
         # Stock moved on since the customization.
         tmpl.write({'default_content': 'old stock'})
-        self._load('update')
+        with self.assertLogs(LOGGER, level='WARNING'):
+            self._load('update')
         self.assertEqual(tmpl.content, 'my text')
         self.assertEqual(tmpl.default_content, stock)
         self.assertTrue(tmpl.is_customized)
@@ -47,7 +48,8 @@ class TemplateDurabilityCase(TransactionCase):
         tmpl = self._tmpl()
         tmpl.write({'content': 'my text'})
         tmpl.write({'default_content': 'old stock'})
-        self._load('init')
+        with self.assertLogs(LOGGER, level='WARNING'):
+            self._load('init')
         self.assertEqual(tmpl.content, 'my text')
         self.assertEqual(tmpl.default_content, stock)
 

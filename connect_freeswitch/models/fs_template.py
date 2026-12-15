@@ -38,10 +38,35 @@ class FreeSwitchTemplate(models.Model):
             rec.is_customized = (rec.content or '') != (rec.default_content or '')
 
     def write(self, vals):
+        # XML upgrades supply both fields. Update the reset target for all
+        # records, but only replace content that still matches its old default.
+        # Nothing here may raise: this runs inside the unattended module load.
+        if 'default_content' in vals and 'content' in vals:
+            customized = self.filtered('is_customized')
+            if customized:
+                self._warn_kept_customized(customized, vals)
+                super(FreeSwitchTemplate, customized).write(
+                    {key: value for key, value in vals.items() if key != 'content'})
+                self = self - customized
+                if not self:
+                    return True
         result = super().write(vals)
         if 'content' in vals:
             self.env.registry.clear_cache()
         return result
+
+    def _warn_kept_customized(self, customized, vals):
+        """Log when a load keeps a customer's content and stock has moved on."""
+        try:
+            new_default = vals.get('default_content') or ''
+            for rec in customized:
+                if (rec.default_content or '') != new_default:
+                    logger.warning(
+                        "FreeSWITCH template '%s' is customized: kept its content "
+                        "while the stock default changed. Review the new default "
+                        "and merge by hand, or reset to default.", rec.key)
+        except Exception:
+            logger.exception("Could not log kept FreeSWITCH template")
 
     def unlink(self):
         self.env.registry.clear_cache()

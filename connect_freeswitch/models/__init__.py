@@ -9,6 +9,7 @@ from . import fs_callflow
 from . import fs_fifo
 from . import fs_user
 from . import gateway
+from . import ir_model_data
 from . import number
 from . import outgoing_callerid
 from . import outgoing_route

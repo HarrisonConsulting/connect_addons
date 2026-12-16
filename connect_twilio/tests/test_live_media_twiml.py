@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import re
 from unittest.mock import patch
 
 from odoo import Command
@@ -10,7 +11,7 @@ from .common import TwilioTestCommon
 MARKER = str(VoiceResponse().pause(length=7))
 
 
-@tagged('at_install', '-post_install')
+@tagged('post_install', '-at_install')
 class TestLiveMediaTwiml(TwilioTestCommon):
     """Every human-call render site the dialer's browser client takes part in
     offers its response to `connect.channel._live_media_twiml`, immediately
@@ -54,6 +55,14 @@ class TestLiveMediaTwiml(TwilioTestCommon):
             '+15550006666',
             {'Caller': 'client:' + self.identity, 'CallSid': self.channel.sid}))
 
+    def _whatsapp(self, caller='client:'):
+        sender = type('Sender', (), {'number': '+15550007777'})()
+        with patch.object(type(self.env['connect.user']), '_get_usable_whatsapp_sender',
+                          lambda *args, **kwargs: sender):
+            return str(self.domain.originate_whatsapp_call(
+                '+15550006666',
+                {'Caller': caller + self.identity, 'CallSid': self.channel.sid}))
+
     def _ring_group(self):
         callflow = self.env['connect.twilio.callflow'].create({
             'name': 'Live media ring group',
@@ -80,23 +89,75 @@ class TestLiveMediaTwiml(TwilioTestCommon):
                           lambda *args, **kwargs: None):
             return render()
 
-    def _assert_site(self, render, direction):
+    def _assert_site(self, render, direction, verbs):
         plain = render()
         self.assertEqual(plain, self._without_hook(render))
         self.assertNotIn('Pause', plain)
+        self.assertEqual(re.findall(r'<(Dial|Start|Pause|Say)\b', plain), verbs)
         marked, seen = self._with_marker(render)
         self.assertEqual(seen, [(self.channel, direction)])
         self.assertEqual(marked, plain.replace('<Dial', MARKER + '<Dial', 1))
         self.assertLess(marked.index(MARKER), marked.index('<Dial'))
 
     def test_browser_client_dial_is_inbound(self):
-        self._assert_site(self._client, 'inbound')
+        self._assert_site(self._client, 'inbound', ['Dial'])
 
     def test_dialer_external_number_dial_is_outbound(self):
-        self._assert_site(self._external, 'outbound')
+        self._assert_site(self._external, 'outbound', ['Dial'])
 
     def test_ring_group_with_a_browser_client_is_inbound(self):
-        self._assert_site(self._ring_group, 'inbound')
+        self._assert_site(self._ring_group, 'inbound', ['Dial'])
+
+    def test_whatsapp_dial_is_outbound(self):
+        self._assert_site(self._whatsapp, 'outbound', ['Dial'])
+
+    def test_sip_desk_phone_and_forwarded_legs_are_left_out(self):
+        sip = lambda: self._whatsapp(caller='sip:')
+        marked, seen = self._with_marker(sip)
+        self.assertEqual(seen, [])
+        self.assertNotIn('Pause', marked)
+        request = {'Caller': 'client:' + self.identity, 'CallSid': self.channel.sid,
+                   'forward_to': '+15550006666'}
+        marked, seen = self._with_marker(
+            lambda: str(self.domain.originate_external_call('+15550006666', request)))
+        self.assertEqual(seen, [])
+        self.assertNotIn('Pause', marked)
+        forwarded = VoiceResponse()
+        self.env['connect.channel']._twilio_live_media(forwarded, request, 'outbound')
+        self.assertEqual(str(forwarded), str(VoiceResponse()))
+
+    def test_a_response_that_already_streams_is_left_alone(self):
+        seen = []
+
+        def hook(channel, response, direction):
+            seen.append(direction)
+            response.start()
+
+        with patch.object(type(self.env['connect.channel']), '_live_media_twiml', hook):
+            response = VoiceResponse()
+            request = {'CallSid': self.channel.sid}
+            self.env['connect.channel']._twilio_live_media(response, request, 'inbound')
+            self.env['connect.channel']._twilio_live_media(response, request, 'inbound')
+        self.assertEqual(seen, ['inbound'])
+        self.assertEqual(str(response).count('<Start'), 1)
+
+    def test_debug_output_hides_stream_tickets(self):
+        self.env['connect.settings'].sudo().set_param('debug_mode', True)
+
+        def hook(channel, response, direction):
+            start = response.start()
+            stream = start.stream(url='wss://tap.example/v1/tap/twilio')
+            stream.parameter(name='ticket', value='SECRET-TICKET')
+            stream.parameter(name='issuer', value='SECRET-ISSUER')
+
+        with patch.object(type(self.env['connect.channel']), '_live_media_twiml', hook), \
+                self.assertLogs('odoo.addons.connect.models.settings', 'INFO') as logs:
+            self._external()
+        rows = self.env['connect.debug'].sudo().search([]).mapped('message')
+        text = '\n'.join(rows + logs.output)
+        self.assertIn('[redacted]', text)
+        self.assertNotIn('SECRET-TICKET', text)
+        self.assertNotIn('SECRET-ISSUER', text)
 
     def test_default_hook_adds_nothing(self):
         response = VoiceResponse()

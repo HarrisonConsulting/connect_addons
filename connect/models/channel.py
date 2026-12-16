@@ -23,17 +23,6 @@ class Channel(models.Model):
     _rec_name = 'id'
     _order = 'id desc'
 
-    def _live_media_twiml(self, response, direction):
-        """Hook for live media on a human call the dialer's browser client takes part in.
-
-        A provider renderer calls it immediately before it appends the call's
-        ``<Dial>``. ``response`` is the VoiceResponse being built and
-        ``direction`` is 'inbound' or 'outbound'. ``self`` is the leg's channel
-        and may be empty when the leg has none yet. An override appends what it
-        needs to ``response``; this one adds nothing.
-        """
-        return None
-
     sid = fields.Char('SID', readonly=True, index=True)
     call = fields.Many2one('connect.call', ondelete='cascade')
     parent_channel = fields.Many2one('connect.channel', ondelete='cascade', tracking=True)
@@ -72,6 +61,21 @@ class Channel(models.Model):
     recording_control_ref = fields.Char(copy=False, readonly=True)
     recording_control_path = fields.Char(copy=False, readonly=True)
     recording_control_error = fields.Char(copy=False, readonly=True)
+
+    def _live_media_twiml(self, response, direction):
+        """Hook for live media on a human call the dialer's browser client takes part in.
+
+        A provider renderer calls it immediately before it appends the call's
+        ``<Dial>``. ``response`` is the VoiceResponse being built and
+        ``direction`` is 'inbound' or 'outbound'. ``self`` is the leg's channel
+        and may be empty when the leg has none yet. An override appends what it
+        needs to ``response``; this one adds nothing.
+
+        The same leg can reach this hook more than once (a browser client
+        rung per user, a forwarded leg routed again), so an override appends
+        at most one stream per leg.
+        """
+        return None
 
     @api.depends('caller', 'called')
     def _get_channel_numbers(self):

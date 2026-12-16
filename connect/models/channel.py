@@ -23,6 +23,17 @@ class Channel(models.Model):
     _rec_name = 'id'
     _order = 'id desc'
 
+    def _live_media_twiml(self, response, direction):
+        """Hook for live media on a human call the dialer's browser client takes part in.
+
+        A provider renderer calls it immediately before it appends the call's
+        ``<Dial>``. ``response`` is the VoiceResponse being built and
+        ``direction`` is 'inbound' or 'outbound'. ``self`` is the leg's channel
+        and may be empty when the leg has none yet. An override appends what it
+        needs to ``response``; this one adds nothing.
+        """
+        return None
+
     sid = fields.Char('SID', readonly=True, index=True)
     call = fields.Many2one('connect.call', ondelete='cascade')
     parent_channel = fields.Many2one('connect.channel', ondelete='cascade', tracking=True)

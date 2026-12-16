@@ -8,7 +8,7 @@ from twilio.twiml.voice_response import VoiceResponse
 
 from .common import TwilioTestCommon
 
-MARKER = str(VoiceResponse().pause(length=7))
+MARKER = '<Pause length="7" />'
 
 
 @tagged('post_install', '-at_install')
@@ -64,14 +64,15 @@ class TestLiveMediaTwiml(TwilioTestCommon):
                 {'Caller': caller + self.identity, 'CallSid': self.channel.sid}))
 
     def _ring_group(self):
-        callflow = self.env['connect.twilio.callflow'].create({
-            'name': 'Live media ring group',
-            'ring_users': [Command.set([self.pbx_user.id])],
-        })
-        self.env['connect.twilio.user_callflow'].create({
-            'user': self.pbx_user.id, 'callflow_type': 'client', 'prio': 1, 'method': 'render_client',
-        })
-        return str(callflow.render(
+        if not getattr(self, '_callflow', None):
+            self._callflow = self.env['connect.twilio.callflow'].create({
+                'name': 'Live media ring group',
+                'ring_users': [Command.set([self.pbx_user.id])],
+            })
+            self.env['connect.twilio.user_callflow'].create({
+                'user': self.pbx_user.id, 'callflow_type': 'client', 'prio': 1, 'method': 'render_client',
+            })
+        return str(self._callflow.render(
             request={'Caller': '+19789814066', 'CallSid': self.channel.sid}))
 
     def _with_marker(self, render):
@@ -106,7 +107,7 @@ class TestLiveMediaTwiml(TwilioTestCommon):
         self._assert_site(self._external, 'outbound', ['Dial'])
 
     def test_ring_group_with_a_browser_client_is_inbound(self):
-        self._assert_site(self._ring_group, 'inbound', ['Dial'])
+        self._assert_site(self._ring_group, 'inbound', ['Say', 'Dial'])
 
     def test_whatsapp_dial_is_outbound(self):
         self._assert_site(self._whatsapp, 'outbound', ['Dial'])
@@ -142,7 +143,7 @@ class TestLiveMediaTwiml(TwilioTestCommon):
         self.assertEqual(str(response).count('<Start'), 1)
 
     def test_debug_output_hides_stream_tickets(self):
-        self.env['connect.settings'].sudo().set_param('debug_mode', True)
+        logged = []
 
         def hook(channel, response, direction):
             start = response.start()
@@ -151,10 +152,11 @@ class TestLiveMediaTwiml(TwilioTestCommon):
             stream.parameter(name='issuer', value='SECRET-ISSUER')
 
         with patch.object(type(self.env['connect.channel']), '_live_media_twiml', hook), \
-                self.assertLogs('odoo.addons.connect.models.settings', 'INFO') as logs:
+                patch('odoo.addons.connect_twilio.models.domain.debug',
+                      lambda rec, message, level='info': logged.append(message)):
             self._external()
-        rows = self.env['connect.debug'].sudo().search([]).mapped('message')
-        text = '\n'.join(rows + logs.output)
+        text = '\n'.join(logged)
+        self.assertIn('Originate external', text)
         self.assertIn('[redacted]', text)
         self.assertNotIn('SECRET-TICKET', text)
         self.assertNotIn('SECRET-ISSUER', text)

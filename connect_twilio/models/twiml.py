@@ -3,6 +3,7 @@ import datetime
 import jinja2
 import logging
 import random
+import re
 import time
 from urllib.parse import urljoin
 from xml.dom.minidom import parseString
@@ -13,7 +14,20 @@ from odoo.addons.connect.models.settings import debug
 logger = logging.getLogger(__name__)
 
 
+_STREAM_SECRET = re.compile(
+    r'(<Parameter\b[^>]*?\bname="(?:ticket|issuer)"[^>]*?\bvalue=")[^"]*(")')
+_STREAM_SECRET_REVERSED = re.compile(
+    r'(<Parameter\b[^>]*?\bvalue=")[^"]*("[^>]*?\bname="(?:ticket|issuer)")')
+
+
+def redact_stream_secrets(content):
+    """TwiML text with the values of a stream's ticket and issuer parameters hidden."""
+    text = _STREAM_SECRET.sub(r'\1[redacted]\2', str(content))
+    return _STREAM_SECRET_REVERSED.sub(r'\1[redacted]\2', text)
+
+
 def pretty_xml(content):
+    content = redact_stream_secrets(content)
     try:
         dom = parseString(str(content))
         pretty_content = dom.toprettyxml()

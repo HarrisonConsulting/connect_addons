@@ -88,6 +88,13 @@ export class TwilioCall extends TelephonyCall {
     sendDigits(digits) {
         this._call.sendDigits(digits)
     }
+
+    getMediaStreams() {
+        return {
+            local: this._call.getLocalStream?.() ?? null,
+            remote: this._call.getRemoteStream?.() ?? null,
+        }
+    }
 }
 
 /**

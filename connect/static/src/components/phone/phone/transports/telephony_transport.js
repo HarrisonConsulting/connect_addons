@@ -269,4 +269,14 @@ export class TelephonyCall extends Emitter {
     sendDigits(digits) {
         throw new Error(`${this.constructor.name}: sendDigits() not implemented`)
     }
+
+    /**
+     * OPTIONAL. The call's audio as the browser holds it, for the panels
+     * registered in connect.phone_side_panels. A transport without media keeps
+     * this default.
+     * @returns {{local: MediaStream|null, remote: MediaStream|null}}
+     */
+    getMediaStreams() {
+        return {local: null, remote: null}
+    }
 }

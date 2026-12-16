@@ -39,6 +39,14 @@ TWILIO_LEG_GONE_CODES = (21220, 20404)
 class Channel(models.Model):
     _inherit = 'connect.channel'
 
+    @api.model
+    def _twilio_live_media(self, response, request, direction):
+        """Offer the call's response to `_live_media_twiml` on the leg's channel."""
+        sid = request.get('CallSid')
+        found = self.sudo().search([('sid', '=', sid)], order='id desc', limit=1) if sid else self.browse()
+        channel = self.browse(found.ids)
+        channel._live_media_twiml(response, direction)
+
     @api.private
     @api.model
     def on_call_status(self, params):

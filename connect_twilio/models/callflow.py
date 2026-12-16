@@ -163,6 +163,7 @@ class CallFlow(models.Model):
                     record='record-from-answer-dual', recordingStatusCallback=record_status_url)
             else:
                 dial = Dial(callerId=callerId, action=action_url)
+            rings_client = False
             for user in self.ring_users:
                 callflows = self.env['connect.twilio.user_callflow'].sudo().search(
                     [('callflow_type', 'in', ['sip', 'client']), ('user', '=', user.id)], order='prio')
@@ -178,6 +179,10 @@ class CallFlow(models.Model):
                         client.identity(user.get_client_identity())
                         client.parameter(name='CallerName', value=callerId)
                         dial.append(client)
+                        rings_client = True
+            if rings_client:
+                self.env['connect.channel']._twilio_live_media(
+                    response, request, 'inbound')
             response.append(dial)
         else:
             if self.voicemail_enabled and self._has_voicemail_prompt():

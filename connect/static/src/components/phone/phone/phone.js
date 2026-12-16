@@ -1642,11 +1642,11 @@ export class Phone extends Component {
         return this.state.phone_status === this.status.accepted && !this.can('mute')
     }
 
-    /** What the registered side panels get for the call in progress, or null. */
+    /** What the registered side panels get for the answered call in progress, or null. */
     get panelCall() {
         const call = this.session
         const direction = this.state.callDirection
-        if (!this.state.inCall || !call || !direction) {
+        if (!this.state.inCall || this.state.phone_status !== this.status.accepted || !call || !direction) {
             return null
         }
         const sid = call.params?.CallSid || null

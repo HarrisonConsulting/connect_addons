@@ -88,3 +88,17 @@ test("the Twilio call hands over the SDK's local and remote streams", () => {
     expect(new TwilioCall(sdkCall).getMediaStreams()).toEqual({local, remote})
     expect(new TwilioCall({on() {}}).getMediaStreams()).toEqual({local: null, remote: null})
 })
+
+test("switching answered calls replaces the previous panel", async () => {
+    seen.length = 0
+    registry.category(PANELS).add("probe", {Component: ProbePanel})
+    after(() => registry.category(PANELS).remove("probe"))
+    const phone = await inCall()
+    const previous = seen.at(-1)
+    phone.session._params.CallSid = "CA" + "1".repeat(32)
+    phone.state.callerId.partnerName = "Second caller"
+    await animationFrame()
+    expect(".o_probe_panel").toHaveCount(1)
+    expect(seen.at(-1).sid).toBe("CA" + "1".repeat(32))
+    expect(previous.sid).toBe("CA" + "0".repeat(32))
+})

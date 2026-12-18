@@ -212,7 +212,7 @@
                     <t t-set="sidePanelEntries" t-value="sidePanels"/>
                     <t t-set="sidePanelCall" t-value="sidePanelEntries.length ? panelCall : null"/>
                     <div t-if="sidePanelCall" class="o_phone_side_panels">
-                        <t t-foreach="sidePanelEntries" t-as="panel" t-key="panel_index">
+                        <t t-foreach="sidePanelEntries" t-as="panel" t-key="sidePanelCall.lineId + ':' + sidePanelCall.sid + ':' + panel_index">
                             <t t-component="panel.Component" call="sidePanelCall"/>
                         </t>
                     </div>

@@ -158,17 +158,20 @@ class CallFlow(models.Model):
                     response = VoiceResponse()
                     response.say('Your must configure a default number for caller ID!')
                     return response
-            if self.env['connect.settings'].sudo().calls_are_recorded(callflow=self):
+            recorded = self.env['connect.settings'].sudo().calls_are_recorded(callflow=self)
+            if recorded:
                 dial = Dial(callerId=callerId, action=action_url,
                     record='record-from-answer-dual', recordingStatusCallback=record_status_url)
             else:
                 dial = Dial(callerId=callerId, action=action_url)
             rings_client = False
+            rings_sip = False
             for user in self.ring_users:
                 callflows = self.env['connect.twilio.user_callflow'].sudo().search(
                     [('callflow_type', 'in', ['sip', 'client']), ('user', '=', user.id)], order='prio')
                 for callflow in callflows:
                     if callflow.callflow_type == 'sip':
+                        rings_sip = True
                         dial.sip('sip:{}'.format(user.uri),
                             statusCallbackEvent='answered completed',
                             statusCallback=status_url)
@@ -180,7 +183,8 @@ class CallFlow(models.Model):
                         client.parameter(name='CallerName', value=callerId)
                         dial.append(client)
                         rings_client = True
-            if rings_client:
+            # The winning endpoint is unknown while the group is ringing.
+            if recorded and rings_client and not rings_sip and (request.get('Caller') or '').startswith('+'):
                 self.env['connect.channel']._twilio_live_media(
                     response, request, 'inbound')
             response.append(dial)

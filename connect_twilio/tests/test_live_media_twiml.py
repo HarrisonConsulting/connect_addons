@@ -44,10 +44,10 @@ class TestLiveMediaTwiml(TwilioTestCommon):
         })
         cls.env['connect.channel'].create({'caller': 'a sid-less leg'})
 
-    def _client(self):
+    def _client(self, caller='+19789814066'):
         response = VoiceResponse()
         self.pbx_user.render_client(
-            response, {'Caller': '+19789814066', 'CallSid': self.channel.sid}, {})
+            response, {'Caller': caller, 'CallSid': self.channel.sid}, {})
         return str(response)
 
     def _external(self):
@@ -101,13 +101,38 @@ class TestLiveMediaTwiml(TwilioTestCommon):
         self.assertLess(marked.index(MARKER), marked.index('<Dial'))
 
     def test_browser_client_dial_is_inbound(self):
-        self._assert_site(self._client, 'inbound', ['Dial'])
+        with patch.object(type(self.env['connect.settings']), 'calls_are_recorded', return_value=True):
+            self._assert_site(self._client, 'inbound', ['Dial'])
+
+    def test_extension_caller_does_not_start_inbound_media(self):
+        xml, seen = self._with_marker(lambda: self._client('client:' + self.identity))
+        self.assertIn('<Dial', xml)
+        self.assertEqual(seen, [])
+
+    def test_unrecorded_client_and_group_do_not_offer_media(self):
+        with patch.object(type(self.env['connect.settings']), 'calls_are_recorded', return_value=False):
+            for render in (self._client, self._ring_group):
+                xml, seen = self._with_marker(render)
+                self.assertIn('<Dial', xml)
+                self.assertEqual(seen, [])
 
     def test_dialer_external_number_dial_is_outbound(self):
         self._assert_site(self._external, 'outbound', ['Dial'])
 
     def test_ring_group_with_a_browser_client_is_inbound(self):
-        self._assert_site(self._ring_group, 'inbound', ['Say', 'Dial'])
+        with patch.object(type(self.env['connect.settings']), 'calls_are_recorded', return_value=True):
+            self._assert_site(self._ring_group, 'inbound', ['Say', 'Dial'])
+
+    def test_mixed_group_waits_for_a_proven_browser_endpoint(self):
+        self._ring_group()
+        self.env['connect.twilio.user_callflow'].create({
+            'user': self.pbx_user.id, 'callflow_type': 'sip', 'prio': 2, 'method': 'render_sip',
+        })
+        with patch.object(type(self.env['connect.settings']), 'calls_are_recorded', return_value=True):
+            xml, seen = self._with_marker(self._ring_group)
+        self.assertIn('<Sip', xml)
+        self.assertIn('<Client', xml)
+        self.assertEqual(seen, [])
 
     def test_whatsapp_dial_is_outbound(self):
         self._assert_site(self._whatsapp, 'outbound', ['Dial'])

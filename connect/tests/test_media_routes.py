@@ -168,6 +168,13 @@ class TestMediaRoutes(MediaCase, HttpCase):
         self.recording.write({'recording_filename': 'r1.mp3'})
         self.assertEqual(self.recording._stored_content_type(b'RIFFxxxxWAVE'), 'audio/mpeg')
 
+    def test_mpeg_sync_excludes_the_reserved_layer_and_version_and_adts_aac(self):
+        from odoo.addons.connect.models.media_fetch import sniffed_audio_type
+        self.assertEqual(sniffed_audio_type(b'\xff\xfb\x90\x00'), 'audio/mpeg')
+        self.assertEqual(sniffed_audio_type(b'\xff\xf3\x90\x00'), 'audio/mpeg')
+        for data in (b'\xff\xf1\x50\x80', b'\xff\xf9\x50\x80', b'\xff\xeb\x90\x00', b'\xff'):
+            self.assertIsNone(sniffed_audio_type(data))
+
     def test_unreadable_archive_without_a_carrier_copy_is_a_404_that_logs_the_id_only(self):
         self.authenticate('route_owner', 'route_owner')
         error = ValueError('failed https://u:p@store.test/r1.mp3?X-Amz-Signature=secret')

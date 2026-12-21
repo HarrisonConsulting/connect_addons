@@ -76,11 +76,19 @@ def audio_content_type(content_type):
 
 
 def sniffed_audio_type(data):
-    """audio/wav for a RIFF container, audio/mpeg for an ID3 tag or an MPEG frame sync, else None."""
+    """audio/wav for a RIFF container, audio/mpeg for an ID3 tag or an MPEG audio frame, else None.
+
+    An MPEG frame starts with eleven set sync bits, a version other than the
+    reserved one and a layer other than the reserved one. ADTS AAC shares the
+    sync bits and has layer 0, so it is not named mpeg.
+    """
     if data[:4] == b'RIFF':
         return 'audio/wav'
-    if data[:3] == b'ID3' or (len(data) > 1 and data[0] == 0xFF and data[1] & 0xE0 == 0xE0):
+    if data[:3] == b'ID3':
         return 'audio/mpeg'
+    if len(data) > 1 and data[0] == 0xFF and data[1] & 0xE0 == 0xE0:
+        if (data[1] >> 1) & 3 != 0 and (data[1] >> 3) & 3 != 1:
+            return 'audio/mpeg'
     return None
 
 

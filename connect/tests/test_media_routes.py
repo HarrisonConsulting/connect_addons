@@ -156,6 +156,18 @@ class TestMediaRoutes(MediaCase, HttpCase):
             'recording_filename': 'r1.wav', 'recording_attachment': base64.b64encode(b'RIFFxxxxWAVE')})
         self.assertIn('wav', self.url_open(url).headers['Content-Type'])
 
+    def test_stored_type_follows_the_audio_bytes_when_the_name_does_not_decide(self):
+        self.recording.write({'recording_filename': False})
+        samples = {
+            'audio/wav': b'RIFFxxxxWAVE',
+            'audio/mpeg': b'ID3' + bytes(8),
+        }
+        for expected, data in samples.items():
+            self.assertEqual(self.recording._stored_content_type(data), expected)
+        self.assertEqual(self.recording._stored_content_type(b'\xff\xfb\x90\x00'), 'audio/mpeg')
+        self.recording.write({'recording_filename': 'r1.mp3'})
+        self.assertEqual(self.recording._stored_content_type(b'RIFFxxxxWAVE'), 'audio/mpeg')
+
     def test_unreadable_archive_without_a_carrier_copy_is_a_404_that_logs_the_id_only(self):
         self.authenticate('route_owner', 'route_owner')
         error = ValueError('failed https://u:p@store.test/r1.mp3?X-Amz-Signature=secret')

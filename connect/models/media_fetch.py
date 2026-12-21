@@ -75,6 +75,15 @@ def audio_content_type(content_type):
     return 'audio/wav'
 
 
+def sniffed_audio_type(data):
+    """audio/wav for a RIFF container, audio/mpeg for an ID3 tag or an MPEG frame sync, else None."""
+    if data[:4] == b'RIFF':
+        return 'audio/wav'
+    if data[:3] == b'ID3' or (len(data) > 1 and data[0] == 0xFF and data[1] & 0xE0 == 0xE0):
+        return 'audio/mpeg'
+    return None
+
+
 def fetch_trusted_media(settings, url, max_bytes=MEDIA_MAX_BYTES):
     """Download carrier media. Returns (bytes, announced content type).
 

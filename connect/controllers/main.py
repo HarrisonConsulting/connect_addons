@@ -49,7 +49,7 @@ class ConnectController(http.Controller):
         if archived._archive_available():
             data = self._archived_audio(archived)
             if data is not None:
-                return self._media_response(data, archived._stored_content_type())
+                return self._media_response(data, archived._stored_content_type(data))
         if not recording.media_url:
             return http.Response(status=404)
         media_url = recording._get_media_download_url()

@@ -12,7 +12,7 @@ from odoo import _, fields, models, api, release, SUPERUSER_ID
 from odoo.exceptions import UserError, ValidationError
 
 from .carrier_copy import PROVIDER_DELETE_BATCH, redact_urls
-from .media_fetch import RECORDING_MAX_BYTES, audio_content_type, fetch_trusted_media
+from .media_fetch import RECORDING_MAX_BYTES, audio_content_type, fetch_trusted_media, sniffed_audio_type
 from .media_html import audio_player, placeholder
 
 logger = logging.getLogger(__name__)
@@ -237,12 +237,20 @@ class Recording(models.Model):
         })
         return True
 
-    def _stored_content_type(self):
-        """The media type of the archived audio, from its file name or its attachment."""
+    def _stored_content_type(self, data=b''):
+        """The media type of the archived audio.
+
+        The file name decides when it names an audio type; otherwise the magic
+        bytes of the audio do, since a carrier copy can be mp3 under a .wav
+        key; the attachment's own type answers last.
+        """
         self.ensure_one()
         guessed = mimetypes.guess_type(self.recording_filename or '')[0]
         if guessed and guessed.startswith('audio/'):
             return guessed
+        sniffed = sniffed_audio_type(data)
+        if sniffed:
+            return sniffed
         attachment = self.env['ir.attachment'].sudo().search([
             ('res_model', '=', self._name),
             ('res_field', '=', 'recording_attachment'),

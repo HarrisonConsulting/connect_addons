@@ -69,6 +69,21 @@ class TestMessagePartner(TwilioTestCommon):
         bodies = ''.join(str(b) for b in self.ann.message_ids.mapped('body'))
         self.assertIn('hi back', bodies)
 
+    def test_reply_to_contactless_text_sent_from_a_contact_gets_that_contact(self):
+        """An older text with no contact still names the contact it was sent from."""
+        old = self._send_from(self.ann)
+        old.partner = False
+        reply = self._reply()
+        self.assertEqual(reply.partner, self.ann)
+        self.assertEqual((reply.res_model, reply.res_id), ('res.partner', self.ann.id))
+
+    def test_shared_number_without_source_creates_no_contact(self):
+        """A text from a shared number that answers nothing links no contact."""
+        count = self.env['res.partner'].search_count([])
+        reply = self._reply(sid='SMtwin2')
+        self.assertFalse(reply.partner)
+        self.assertEqual(self.env['res.partner'].search_count([]), count)
+
     def test_whatsapp_send_from_contact_keeps_contact_when_number_shared(self):
         Sender = self.env['connect.whatsapp_sender']
         sender = Sender.create({

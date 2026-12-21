@@ -115,7 +115,8 @@ class ConnectMessage(models.Model):
                         )
                         target_msg = False
                 partner = self._message_partner(
-                    from_number, reply_to=parent_msg or last_message)
+                    from_number, values.get('res_model'), values.get('res_id'),
+                    reply_to=parent_msg or last_message)
                 if partner:
                     values.update({'partner': partner.id})
                 if parent_msg:
@@ -168,12 +169,13 @@ class ConnectMessage(models.Model):
                                     message, default_values=defaults
                                 )
                             )
-                            target_msg.write(
-                                {
-                                    'res_model': dest_model,
-                                    'res_id': new_rec.id,
-                                }
-                            )
+                            if new_rec:
+                                target_msg.write(
+                                    {
+                                        'res_model': dest_model,
+                                        'res_id': new_rec.id,
+                                    }
+                                )
                         except Exception as e:
                             logger.warning(
                                 'create_record_from_message failed for %s: %s',

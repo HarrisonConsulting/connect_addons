@@ -5,11 +5,12 @@ import mimetypes
 import os
 import re
 import wave
+from datetime import timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from tempfile import NamedTemporaryFile
 
 from odoo import _, fields, models, api, release, SUPERUSER_ID
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import AccessError, ValidationError
 
 from .carrier_copy import PROVIDER_DELETE_BATCH, redact_urls
 from .media_fetch import RECORDING_MAX_BYTES, audio_content_type, fetch_trusted_media, sniffed_audio_type
@@ -22,9 +23,15 @@ logger = logging.getLogger(__name__)
 # every linked chatter as noise.
 MIN_SUMMARY_WORDS = 8
 TIMESTAMP_RE = re.compile(r'\b\d{1,2}:\d{2}:\d{2}\b')
-# _redact_stored_audio writes this at the start of its note when it silenced
-# the kept copy. The carrier delete waits for it whenever the call has marks.
-REDACTED_NOTE_PREFIX = 'Silenced '
+# Wait before the redaction cron tries a failed recording again, by failed
+# attempts so far. The last step repeats.
+REDACTION_BACKOFF = (
+    timedelta(minutes=5),
+    timedelta(minutes=30),
+    timedelta(hours=2),
+    timedelta(hours=12),
+    timedelta(hours=24),
+)
 
 
 def silence_wav_spans(wav_bytes, spans):
@@ -112,8 +119,35 @@ class Recording(models.Model):
     summary = fields.Html()
     list_view_summary = fields.Html(compute='_get_list_view_summary')
     redaction_note = fields.Char(
-        help='What happened when this copy was aligned to the recording marks.',
+        help='What the last silencing attempt did, or why it could not finish. '
+             'Display text; the state is redaction_state.',
     )
+    redaction_state = fields.Selection(
+        [
+            ('none', 'No pause or stop'),
+            ('pending', 'Not yet silenced'),
+            ('silenced', 'Silenced'),
+            ('failed', 'Silencing failed, retrying'),
+        ],
+        default='none', index=True, readonly=True, copy=False, tracking=True,
+        help='none: no pause or stop stretch. pending: stretches the kept copies '
+             'do not yet silence; audio is archived and served meanwhile. '
+             'silenced: every audio copy we keep is silenced to the current marks. '
+             'failed: the last attempt failed and retries on a backoff; audio is '
+             'archived and served meanwhile.',
+    )
+    redaction_pending_since = fields.Datetime(
+        readonly=True, copy=False, help='When silencing became due.')
+    redaction_silenced_at = fields.Datetime(
+        readonly=True, copy=False,
+        help='When every kept copy was last confirmed silenced.')
+    redaction_next_at = fields.Datetime(
+        readonly=True, copy=False, index=True,
+        help='When the redaction cron next tries.')
+    redaction_attempts = fields.Integer(
+        readonly=True, copy=False,
+        help='Failed silencing attempts since the last success. Never counted '
+             'against archive or carrier retries.')
 
     def _redaction_spans(self):
         self.ensure_one()
@@ -151,51 +185,154 @@ class Recording(models.Model):
             return base64.b64decode(self.recording_attachment)
         return self._download_recording_bytes()
 
+    def _mark_redaction_pending(self):
+        """Flag recordings whose marks call for silencing and wake the redaction cron.
+
+        A recording with pause or stop stretches that is not already pending
+        becomes pending. One left with no stretch drops back to none. Nothing
+        here reads audio, so a request that rewrites a recording stays fast.
+        """
+        now = fields.Datetime.now()
+        due = self.browse()
+        for rec in self:
+            has_spans = bool(rec._redaction_spans())
+            if has_spans and rec.redaction_state != 'pending':
+                due |= rec
+            elif not has_spans and rec.redaction_state in ('pending', 'failed'):
+                rec.with_context(recording_redaction=True).write({
+                    'redaction_state': 'none',
+                    'redaction_next_at': False,
+                })
+                rec._queue_provider_delete()
+        if due:
+            due.with_context(recording_redaction=True).write({
+                'redaction_state': 'pending',
+                'redaction_pending_since': now,
+                'redaction_attempts': 0,
+                'redaction_next_at': now,
+            })
+            self._trigger_redaction_cron()
+
+    def _trigger_redaction_cron(self):
+        cron = self.env.ref('connect.cron_redact_recordings', raise_if_not_found=False)
+        if cron:
+            cron._trigger()
+
+    def _redaction_copies_current(self):
+        """True when every copy we keep carries the silenced bytes.
+
+        A storage module that keeps its own copy answers for it.
+        """
+        self.ensure_one()
+        return True
+
+    def _redaction_failed(self, note):
+        """Record a failed attempt, and when the cron may try again."""
+        self.ensure_one()
+        attempts = self.redaction_attempts + 1
+        step = REDACTION_BACKOFF[min(attempts - 1, len(REDACTION_BACKOFF) - 1)]
+        self.with_context(recording_redaction=True).write({
+            'redaction_state': 'failed',
+            'redaction_note': note[:200],
+            'redaction_attempts': attempts,
+            'redaction_next_at': fields.Datetime.now() + step,
+        })
+
     def _redact_stored_audio(self):
         """Silence pause and stop spans on the copy we keep.
 
-        Provider pause is attempted separately. This pass is what makes the
-        copy match the marks when the provider kept recording.
+        Provider pause is attempted separately. This is what makes the copy
+        match the marks when the provider kept recording. It records its
+        outcome in redaction_state and never raises for a bad or missing copy.
         """
         for rec in self:
             spans = rec._redaction_spans()
             if not spans:
+                if rec.redaction_state != 'none':
+                    rec.with_context(recording_redaction=True).write({
+                        'redaction_state': 'none', 'redaction_next_at': False})
+                    rec._queue_provider_delete()
                 continue
             if not (rec.media_url or rec._archive_available()):
+                rec._redaction_failed('No audio to silence yet')
                 continue
             try:
                 payload = rec._read_audio_bytes()
             except Exception as error:
-                rec.with_context(recording_redaction=True).write({
-                    'redaction_note': 'Could not fetch audio to redact: {}'.format(
-                        redact_urls(str(error)))[:200],
-                })
+                rec._redaction_failed('Could not fetch audio to redact: {}'.format(
+                    redact_urls(str(error))))
                 continue
-            if not payload or not payload.startswith(b'RIFF'):
-                if payload:
-                    rec.with_context(recording_redaction=True).write({
-                        'redaction_note': 'Audio is not wav; marks are kept for a later redact.',
-                    })
+            if not payload:
+                rec._redaction_failed('No audio to silence yet')
+                continue
+            if not payload.startswith(b'RIFF'):
+                rec._redaction_failed('Audio is not wav; marks are kept for a later redact.')
                 continue
             try:
                 redacted = silence_wav_spans(payload, spans)
             except (wave.Error, EOFError) as error:
-                rec.with_context(recording_redaction=True).write({
-                    'redaction_note': 'Could not read wav: {}'.format(error)[:200],
-                })
+                rec._redaction_failed('Could not read wav: {}'.format(error))
                 continue
             rec.with_context(recording_redaction=True).write({
                 'recording_attachment': base64.b64encode(redacted),
-                'redaction_note': '{}{} span(s) on the kept copy.'.format(
-                    REDACTED_NOTE_PREFIX, len(spans)),
+                'redaction_note': 'Silenced {} span(s) on the kept copy.'.format(len(spans)),
             })
+            if rec._redaction_copies_current():
+                rec.with_context(recording_redaction=True).write({
+                    'redaction_state': 'silenced',
+                    'redaction_silenced_at': fields.Datetime.now(),
+                    'redaction_attempts': 0,
+                    'redaction_next_at': False,
+                })
+                rec._queue_provider_delete()
+            else:
+                rec._redaction_failed('A kept copy was not overwritten yet')
+
+    @api.model
+    def _cron_redact_recordings(self, limit=20):
+        """Silence recordings that are pending or due for another try."""
+        now = fields.Datetime.now()
+        todo = self.search([
+            ('redaction_state', 'in', ('pending', 'failed')),
+            '|', ('redaction_next_at', '=', False), ('redaction_next_at', '<=', now),
+        ], order='redaction_next_at, id', limit=limit)
+        for rec in todo:
+            try:
+                with self.env.cr.savepoint():
+                    rec._redact_stored_audio()
+            except Exception as error:
+                reason = redact_urls(str(error) or type(error).__name__)
+                logger.warning('Silencing failed for %s %s: %s', self._name, rec.id, reason)
+                try:
+                    with self.env.cr.savepoint():
+                        rec._redaction_failed('Silencing failed: {}'.format(reason))
+                except Exception:
+                    # A row that hit a write conflict cannot be written again in
+                    # this transaction; the cron tries it again on its next run.
+                    logger.warning(
+                        'Could not record the silencing failure for %s %s', self._name, rec.id)
+            if not self.env['ir.cron']._commit_progress(1):
+                break
+
+    def action_redact_now(self):
+        if not self.env.user.has_group('connect.group_admin'):
+            raise AccessError(_('Only Connect administrators can silence a recording now.'))
+        self.sudo().filtered(
+            lambda rec: rec.redaction_state in ('pending', 'failed')
+        ).with_context(recording_redaction=True).write({
+            'redaction_next_at': fields.Datetime.now()})
+        self._trigger_redaction_cron()
+        return True
+
+    def _provider_delete_ready(self):
+        return self.redaction_state in ('none', 'silenced')
 
     def write(self, vals):
         result = super().write(vals)
         if not self.env.context.get('recording_redaction'):
             watched = {'recording_attachment', 'media_url', 'start_time', 'duration', 'status'}
             if watched.intersection(vals):
-                self._redact_stored_audio()
+                self._mark_redaction_pending()
         if {'recording_attachment', 'media_url', 'status'}.intersection(vals):
             self._queue_provider_delete()
         return result
@@ -222,8 +359,9 @@ class Recording(models.Model):
     def _ingest_archive_copy(self):
         """Pull the carrier audio into the attachment when that is the archive.
 
-        Returns True when it wrote the attachment. The write runs the
-        redaction pass, so the stored copy is the one later verified.
+        Returns True when it wrote the attachment. The write marks the
+        recording pending, and the redaction cron silences the stored copy
+        that is later verified.
         """
         self.ensure_one()
         if self._archive_mode() != 'attachment' or self._archive_available():
@@ -259,21 +397,6 @@ class Recording(models.Model):
             ('res_id', '=', self.id),
         ], limit=1)
         return audio_content_type(attachment.mimetype)
-
-    def _redaction_settled(self):
-        """False while the call has pause or stop marks the kept copy has not silenced."""
-        self.ensure_one()
-        if not self._redaction_spans():
-            return True
-        return (self.redaction_note or '').startswith(REDACTED_NOTE_PREFIX)
-
-    def _delete_at_provider(self):
-        """Verify our copy, then delete the carrier copy. Raises on any doubt."""
-        self.ensure_one()
-        if not self.provider_deleted_at and not self._redaction_settled():
-            raise UserError(_(
-                'Pause and stop marks are not yet silenced on the kept copy.'))
-        return super()._delete_at_provider()
 
     @api.model
     def _cron_delete_provider_recordings(self, limit=PROVIDER_DELETE_BATCH):
@@ -612,7 +735,7 @@ class Recording(models.Model):
                 # mid-create cr.commit() that broke the caller transaction's
                 # atomicity. The flag is the cron's work queue instead.
                 recs.filtered(lambda r: not r.transcript).transcription_pending = True
-        recs._redact_stored_audio()
+        recs._mark_redaction_pending()
         recs._queue_provider_delete()
         return recs
 

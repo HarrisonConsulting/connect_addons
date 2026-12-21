@@ -102,6 +102,11 @@ class CarrierCopy(models.AbstractModel):
         self.ensure_one()
         raise UserError(_('No installed provider can delete this copy at its carrier.'))
 
+    def _provider_delete_ready(self):
+        """Whether the carrier copy may go now; a False answer defers the delete without counting an attempt."""
+        self.ensure_one()
+        return True
+
     def _queue_provider_delete(self):
         raise NotImplementedError
 
@@ -174,8 +179,13 @@ class CarrierCopy(models.AbstractModel):
                     ingested = rec._ingest_archive_copy()
                 if ingested:
                     cron._commit_progress(0)
-                with self.env.cr.savepoint():
-                    rec._delete_at_provider()
+                if rec._provider_delete_ready():
+                    with self.env.cr.savepoint():
+                        rec._delete_at_provider()
+                else:
+                    # The row leaves the queue, so it cannot starve the batch.
+                    # Its owner queues it again once the copy may go.
+                    rec.write({'provider_delete_pending': False, 'provider_delete_error': False})
             except Exception as error:
                 reason = redact_urls(str(error) or type(error).__name__)
                 logger.warning('Carrier copy kept for %s %s: %s', self._name, rec.id, reason)

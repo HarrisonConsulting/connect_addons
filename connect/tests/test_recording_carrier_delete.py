@@ -2,13 +2,25 @@
 """A recording is archived, verified, and only then deleted at the carrier."""
 
 import base64
+import io
+import wave
 from unittest.mock import patch
 
 import requests
 
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import TransactionCase, new_test_user, tagged
 
 RIFF = b'RIFF\x24\x00\x00\x00WAVEfmt carrier-audio'
+
+
+def _wav():
+    buffer = io.BytesIO()
+    with wave.open(buffer, 'wb') as writer:
+        writer.setnchannels(1)
+        writer.setsampwidth(2)
+        writer.setframerate(8000)
+        writer.writeframes(b'\x7f\x7f' * 8000)
+    return buffer.getvalue()
 
 
 @tagged('post_install', '-at_install')
@@ -18,6 +30,7 @@ class TestRecordingCarrierDelete(TransactionCase):
         super().setUp()
         self.Recording = self.env['connect.recording'].with_context(skip_transcription=True)
         settings = self.env['connect.settings'].sudo()
+        self.env['ir.config_parameter'].sudo().set_param('database.is_neutralized', False)
         settings.set_param('recording_storage', 'odoo_filestore')
         settings.set_param('delete_provider_recording', True)
         self.events = []
@@ -61,6 +74,10 @@ class TestRecordingCarrierDelete(TransactionCase):
         values.setdefault('status', 'completed')
         values.setdefault('media_url', 'https://carrier.test/%s' % values['sid'])
         return self.Recording.create(values)
+
+    def _admin(self):
+        return new_test_user(
+            self.env, login='carrier_admin', groups='base.group_user,connect.group_admin')
 
     def _run(self):
         self.env['connect.recording']._cron_delete_provider_recordings()
@@ -176,13 +193,50 @@ class TestRecordingCarrierDelete(TransactionCase):
         self.assertFalse(self._recording(
             media_url='https://elsewhere.test/a.wav').provider_delete_pending)
 
-    def test_unsilenced_marks_hold_the_carrier_copy(self):
-        rec = self._recording(recording_attachment=base64.b64encode(b'ID3 not a wav'))
-        with patch.object(type(rec), '_redaction_spans', autospec=True,
-                          return_value=[(0, 1000)]):
-            self._run_kept()
+    def _spans(self, spans=((0, 500),)):
+        return patch.object(type(self.env['connect.recording']), '_redaction_spans',
+                            autospec=True, return_value=list(spans))
+
+    def test_unsilenced_marks_defer_the_carrier_copy_without_counting_an_attempt(self):
+        with self._spans():
+            rec = self._recording(recording_attachment=base64.b64encode(_wav()))
+            self.assertEqual(rec.redaction_state, 'pending')
+            self.assertTrue(rec.provider_delete_pending)
+            self._run()
+            self.assertEqual(self.deleted, [])
+            self.assertEqual(rec.provider_delete_attempts, 0)
+            self.assertFalse(rec.provider_delete_pending)
+            self.assertFalse(rec.provider_delete_error)
+            self.assertFalse(rec.provider_deleted_at)
+            self.env['connect.recording']._cron_redact_recordings()
+            self.assertEqual(rec.redaction_state, 'silenced')
+            self.assertTrue(rec.provider_delete_pending)
+            self._run()
+        self.assertEqual(self.deleted, [rec.sid])
+        self.assertTrue(rec.provider_deleted_at)
+
+    def test_unsilenced_media_is_archived_while_the_carrier_copy_waits(self):
+        self.download = _wav()
+        with self._spans():
+            rec = self._recording()
+            self._run()
+        self.assertEqual(base64.b64decode(rec.recording_attachment), self.download)
         self.assertEqual(self.deleted, [])
-        self.assertIn('marks', rec.provider_delete_error)
+        self.assertEqual(rec.provider_delete_attempts, 0)
+
+    def test_recordings_waiting_for_silencing_do_not_starve_a_ready_one(self):
+        with self._spans():
+            waiting = [self._recording(recording_attachment=base64.b64encode(_wav()))
+                       for _index in range(25)]
+        ready = self._recording(recording_attachment=base64.b64encode(RIFF))
+        self.assertTrue(all(rec.provider_delete_pending for rec in waiting))
+        self._run()
+        self.assertEqual(len(self.env['connect.recording'].search([
+            ('provider_delete_pending', '=', True)])), 6)
+        self._run()
+        self.assertEqual(self.deleted, [ready.sid])
+        self.assertTrue(all(not rec.provider_delete_pending for rec in waiting))
+        self.assertTrue(all(rec.provider_delete_attempts == 0 for rec in waiting))
 
     def test_failures_stop_retrying_and_retry_starts_again(self):
         self.delete_result = requests.Timeout('no answer')
@@ -194,7 +248,7 @@ class TestRecordingCarrierDelete(TransactionCase):
         self.assertFalse(rec.provider_delete_pending)
         self.assertEqual(rec.provider_delete_attempts, 5)
         self.delete_result = True
-        rec.action_retry_provider_delete()
+        rec.with_user(self._admin()).action_retry_provider_delete()
         self.assertTrue(rec.provider_delete_pending)
         self.assertEqual(rec.provider_delete_attempts, 0)
         self.assertFalse(rec.provider_delete_error)
@@ -204,7 +258,7 @@ class TestRecordingCarrierDelete(TransactionCase):
     def test_a_deleted_recording_is_never_deleted_twice(self):
         rec = self._recording(recording_attachment=base64.b64encode(RIFF))
         self._run()
-        rec.action_retry_provider_delete()
+        rec.with_user(self._admin()).action_retry_provider_delete()
         rec.write({'status': 'completed'})
         self._run()
         self.assertEqual(self.deleted, [rec.sid])
@@ -228,6 +282,7 @@ class TestCarrierDeleteMigration(TransactionCase):
         super().setUp()
         self.settings = self.env['connect.settings'].sudo()
         self.icp = self.env['ir.config_parameter'].sudo()
+        self.icp.set_param('database.is_neutralized', False)
         self.settings.set_param('delete_provider_recording', False)
         self.icp.set_param('connect.delete_twilio_recording', 'False')
 

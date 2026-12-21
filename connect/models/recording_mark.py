@@ -36,6 +36,14 @@ class RecordingMark(models.Model):
     )
     provider_note = fields.Char()
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        marks = super().create(vals_list)
+        self.env['connect.recording'].sudo().search([
+            ('call', 'in', marks.call.ids),
+        ])._mark_redaction_pending()
+        return marks
+
     @api.model
     def spans_ms(self, marks, duration_ms=None):
         """Closed intervals that must not remain in the kept audio.

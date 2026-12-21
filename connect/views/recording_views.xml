@@ -33,8 +33,16 @@
                     <button name="action_retry_provider_delete" type="object"
                             string="Retry carrier delete" groups="connect.group_admin"
                             invisible="provider_deleted_at or not provider_delete_error"/>
+                    <button name="action_redact_now" type="object"
+                            string="Silence now" groups="connect.group_admin"
+                            invisible="redaction_state not in ('pending', 'failed')"/>
                     <field name="status" widget="badge" invisible="not status"
                            decoration-danger="status == 'failed'"/>
+                    <field name="redaction_state" widget="badge"
+                           invisible="redaction_state == 'none'"
+                           decoration-warning="redaction_state == 'pending'"
+                           decoration-danger="redaction_state == 'failed'"
+                           decoration-success="redaction_state == 'silenced'"/>
                 </header>
                 <sheet>
                     <field name="media_url" invisible="1"/>
@@ -67,6 +75,13 @@
                                     <field name="duration" string="Seconds"/>
                                     <field name="channel" invisible="not channel"/>
                                     <field name="source" invisible="not source"/>
+                                    <field name="redaction_pending_since"
+                                           invisible="not redaction_pending_since"/>
+                                    <field name="redaction_silenced_at"
+                                           invisible="not redaction_silenced_at"/>
+                                    <field name="redaction_attempts" invisible="not redaction_attempts"/>
+                                    <field name="redaction_next_at"
+                                           invisible="redaction_state not in ('pending', 'failed') or not redaction_next_at"/>
                                     <field name="redaction_note" invisible="not redaction_note"/>
                                     <field name="provider_deleted_at" invisible="not provider_deleted_at"/>
                                     <field name="provider_delete_pending"
@@ -118,6 +133,8 @@
                 <filter name="partners" string="Partners" domain="[('partner', '!=', False)]"/>
                 <filter name="transcription_failed" string="Transcript failed"
                         domain="[('transcription_error', '!=', False)]"/>
+                <filter name="redaction_open" string="Not yet silenced"
+                        domain="[('redaction_state', 'in', ('pending', 'failed'))]"/>
                 <group>
                     <filter name="by_partner" string="Partner" context="{'group_by': 'partner'}"/>
                     <filter name="by_caller" string="Caller User" context="{'group_by': 'caller_user'}"/>

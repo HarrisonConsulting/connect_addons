@@ -33,7 +33,6 @@ class TestLicenceRetired(HttpCase):
             'status': 'initiated',
             'duration': 0,
             'call_type': 'phone',
-            'sequence_number': 1,
         })
         call_id = env['connect.call'].process_call_event(channel)
         self.assertTrue(call_id)

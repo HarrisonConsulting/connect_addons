@@ -208,7 +208,10 @@ class TestMediaRoutes(MediaCase, HttpCase):
 
     def test_stored_recording_without_an_audio_type_is_served_as_audio(self):
         self.authenticate('route_owner', 'route_owner')
-        self.recording.write({'recording_filename': 'r1.bin'})
+        self.recording.write({
+            'recording_filename': 'r1.bin',
+            'recording_attachment': base64.b64encode(b'unrecognised'),
+        })
         self.assertEqual(
             self.url_open('/connect/recording/%d' % self.recording.id).headers['Content-Type'],
             'audio/wav')

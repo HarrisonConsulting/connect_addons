@@ -1,6 +1,5 @@
 import json
 import logging
-import os
 
 from werkzeug.exceptions import NotFound
 from odoo import http
@@ -64,16 +63,11 @@ class ConnectController(http.Controller):
         wherever it lives. The log carries the record id only.
         """
         try:
-            path = recording._download_recording_audio()
+            return recording._download_recording_bytes()
         except Exception as error:
             logger.error('Archived audio of recording %s cannot be read: %s',
                          recording.id, type(error).__name__)
             return None
-        try:
-            with open(path, 'rb') as media:
-                return media.read()
-        finally:
-            os.unlink(path)
 
     @http.route('/connect/voicemail/<int:record_id>', type='http', auth='user')
     def serve_voicemail(self, record_id):

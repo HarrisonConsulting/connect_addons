@@ -149,12 +149,7 @@ class Recording(models.Model):
         self.ensure_one()
         if self.recording_attachment:
             return base64.b64decode(self.recording_attachment)
-        path = self._download_recording_audio()
-        try:
-            with open(path, 'rb') as media:
-                return media.read()
-        finally:
-            os.unlink(path)
+        return self._download_recording_bytes()
 
     def _redact_stored_audio(self):
         """Silence pause and stop spans on the copy we keep.
@@ -233,12 +228,7 @@ class Recording(models.Model):
         self.ensure_one()
         if self._archive_mode() != 'attachment' or self._archive_available():
             return False
-        path = self._download_recording_audio()
-        try:
-            with open(path, 'rb') as media:
-                content = media.read()
-        finally:
-            os.unlink(path)
+        content = self._download_recording_bytes()
         if not content:
             raise ValueError('The carrier returned an empty recording')
         extension = '.wav' if content.startswith(b'RIFF') else '.mp3'
@@ -349,6 +339,15 @@ class Recording(models.Model):
             if path and os.path.exists(path):
                 os.unlink(path)
             raise
+
+    def _download_recording_bytes(self):
+        """The audio bytes the shared media seam yields, with no file left behind."""
+        path = self._download_recording_audio()
+        try:
+            with open(path, 'rb') as media:
+                return media.read()
+        finally:
+            os.unlink(path)
 
     def transcribe_recording(self, openai_api_key, summary_prompt):
         result = {}

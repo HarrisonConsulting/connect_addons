@@ -26,6 +26,38 @@ class TestMessage(ConnectTestCase):
         }
 
     # ------------------------------------------------------------------
+    # Contact resolution
+    # ------------------------------------------------------------------
+
+    def test_message_partner_prefers_source_then_reply_then_lookup(self):
+        """The source record decides first, the answered text second, the number last."""
+        Partner = self.env['res.partner']
+        phone = '+15550101010'
+        ann = Partner.create({'name': 'Ann Shared', 'phone': phone})
+        bob = Partner.create({'name': 'Bob Shared', 'phone': phone})
+        solo = Partner.create({'name': 'Solo Line', 'phone': '+15550202020'})
+        answered = self.Message.create(dict(self.base_vals, partner=bob.id))
+        self.assertFalse(Partner.get_partner_by_number(phone))
+
+        resolve = self.Message._message_partner
+        self.assertEqual(
+            resolve(phone, 'res.partner', ann.id, reply_to=answered), ann,
+            'the record the text was sent from outranks the answered text')
+        self.assertEqual(
+            resolve(phone, reply_to=answered), bob,
+            'a reply takes the contact of the text it answers')
+        self.assertFalse(
+            resolve(phone), 'an ambiguous number alone names no one')
+        self.assertEqual(
+            resolve(solo.phone), solo, 'a number held by one contact still resolves')
+        self.assertEqual(
+            resolve(solo.phone, 'res.partner', 0), solo,
+            'a source record that is gone falls back to the lookup')
+        self.assertEqual(
+            resolve('+15550303030', 'res.partner', ann.id), ann,
+            'the source contact is kept when the number matches nobody')
+
+    # ------------------------------------------------------------------
     # Message CRUD
     # ------------------------------------------------------------------
 

@@ -45,3 +45,4 @@ from . import test_sms_composer
 from . import test_message_media_delete
 from . import test_migration_message_media
 from . import test_message_media_fetch
+from . import test_message_partner

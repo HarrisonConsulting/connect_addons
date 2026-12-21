@@ -336,7 +336,8 @@ class ConnectWhatsappSender(models.Model):
 
         # Create connect.message record mirroring ConnectMessage.send
         sender_user = self.env.user
-        partner = self.env['res.partner'].get_partner_by_number(recipient)
+        partner = self.env['connect.message']._message_partner(
+            recipient, res_model, res_id)
         msg_vals = {
             'message_type': 'WhatsApp',
             'to_number': recipient,

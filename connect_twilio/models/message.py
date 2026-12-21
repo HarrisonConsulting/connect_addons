@@ -58,11 +58,6 @@ class ConnectMessage(models.Model):
                             'to_number': to_number,
                         }
                     )
-                partner = self.env[
-                    'res.partner'
-                ].get_partner_by_number(from_number)
-                if partner:
-                    values.update({'partner': partner.id})
                 # Determine parent and target
                 original_sid = (
                     params.get('OriginalRepliedMessageSid')
@@ -119,6 +114,10 @@ class ConnectMessage(models.Model):
                             target_msg.res_id,
                         )
                         target_msg = False
+                partner = self._message_partner(
+                    from_number, reply_to=parent_msg or last_message)
+                if partner:
+                    values.update({'partner': partner.id})
                 if parent_msg:
                     values.update({'parent_message': parent_msg.id})
                 message = (
@@ -309,7 +308,7 @@ class ConnectMessage(models.Model):
             raise ValidationError(
                 'Unexpected error! Contact admin or maintainer!'
             )
-        partner = self.env['res.partner'].get_partner_by_number(recipient)
+        partner = self._message_partner(recipient, res_model, res_id)
         message_data.update(
             {
                 'account_sid': message.account_sid,

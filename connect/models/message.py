@@ -212,6 +212,24 @@ class ConnectMessage(models.Model):
             else:
                 record.name = f"New {record.message_type}"
 
+    @api.model
+    def _message_partner(self, number, res_model=None, res_id=None, reply_to=None):
+        """The contact a message belongs to, which a shared number cannot decide.
+
+        The record the text was sent from comes first, then the contact of
+        the message a reply answers, and only then the number lookup.
+        """
+        Partner = self.env['res.partner']
+        if res_model and res_id and res_model in self.env:
+            record = self.env[res_model].sudo().browse(res_id).exists()
+            partners = Partner.browse(record._mail_get_partners()[record.id].ids) if record else Partner
+            if partners:
+                holders = partners & Partner._search_partners_by_number(number)
+                return (holders or partners)[:1]
+        if reply_to and reply_to.partner:
+            return reply_to.partner
+        return Partner.get_partner_by_number(number)
+
     def get_receive_message_values(self, params):
         return {
             'message_sid': params.get('MessageSid'),

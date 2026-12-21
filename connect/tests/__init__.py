@@ -49,3 +49,4 @@ from . import test_call_review
 from . import test_partner_caller_candidates
 from . import test_media_surfaces
 from . import test_media_routes
+from . import test_partner_buttons

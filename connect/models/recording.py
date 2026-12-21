@@ -237,20 +237,20 @@ class Recording(models.Model):
         })
         return True
 
-    def _stored_content_type(self, data=b''):
+    def _stored_content_type(self, data):
         """The media type of the archived audio.
 
-        The file name decides when it names an audio type; otherwise the magic
-        bytes of the audio do, since a carrier copy can be mp3 under a .wav
-        key; the attachment's own type answers last.
+        The magic bytes of the audio decide first, since a carrier copy can be
+        mp3 under a .wav key; then the file name; the attachment's own type
+        answers last.
         """
         self.ensure_one()
-        guessed = mimetypes.guess_type(self.recording_filename or '')[0]
-        if guessed and guessed.startswith('audio/'):
-            return guessed
         sniffed = sniffed_audio_type(data)
         if sniffed:
             return sniffed
+        guessed = mimetypes.guess_type(self.recording_filename or '')[0]
+        if guessed and guessed.startswith('audio/'):
+            return guessed
         attachment = self.env['ir.attachment'].sudo().search([
             ('res_model', '=', self._name),
             ('res_field', '=', 'recording_attachment'),

@@ -166,7 +166,8 @@ class TestMediaRoutes(MediaCase, HttpCase):
             self.assertEqual(self.recording._stored_content_type(data), expected)
         self.assertEqual(self.recording._stored_content_type(b'\xff\xfb\x90\x00'), 'audio/mpeg')
         self.recording.write({'recording_filename': 'r1.mp3'})
-        self.assertEqual(self.recording._stored_content_type(b'RIFFxxxxWAVE'), 'audio/mpeg')
+        self.assertEqual(self.recording._stored_content_type(b'RIFFxxxxWAVE'), 'audio/wav')
+        self.assertEqual(self.recording._stored_content_type(b'unrecognised'), 'audio/mpeg')
 
     def test_mpeg_sync_excludes_the_reserved_layer_and_version_and_adts_aac(self):
         from odoo.addons.connect.models.media_fetch import sniffed_audio_type

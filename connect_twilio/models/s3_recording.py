@@ -50,6 +50,19 @@ class Recording(models.Model):
             return ()
         return bucket, s3_utils.parse_s3_key(self.media_url, bucket)
 
+    def _redaction_copies_current(self):
+        """False while the audio at media_url is an object in our bucket.
+
+        Silencing rewrites the attachment, and playback prefers it, but the
+        object under media_url keeps the unsilenced bytes until a later change
+        overwrites it.
+        """
+        self.ensure_one()
+        bucket = self.env['connect.settings'].sudo().get_param('aws_s3_bucket_name')
+        if s3_utils.is_s3_media_url(self.media_url, bucket):
+            return False
+        return super()._redaction_copies_current()
+
     def _fetch_media_to(self, temp_file):
         target = self._s3_object()
         if not target:

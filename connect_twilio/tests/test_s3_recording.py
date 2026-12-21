@@ -160,6 +160,37 @@ class TestS3Recording(TransactionCase):
         self.assertFalse(self.fake_s3.presigned_calls)
         self.assertFalse(self.fake_s3.downloaded)
 
+    def _silence(self, media_url):
+        import base64
+        import io
+        import wave
+        buffer = io.BytesIO()
+        with wave.open(buffer, "wb") as writer:
+            writer.setnchannels(1)
+            writer.setsampwidth(2)
+            writer.setframerate(8000)
+            writer.writeframes(b"\x7f\x7f" * 8000)
+        recording_model = type(self.env["connect.recording"])
+        with patch.object(recording_model, "_redaction_spans", autospec=True,
+                          return_value=[(0, 500)]):
+            rec = self.env["connect.recording"].with_context(
+                skip_transcription=True).create({
+                    "media_url": media_url,
+                    "status": "completed",
+                    "recording_attachment": base64.b64encode(buffer.getvalue()),
+                })
+            rec._redact_stored_audio()
+        return rec
+
+    def test_a_recording_whose_object_is_in_our_bucket_is_never_silenced(self):
+        rec = self._silence(self.S3_URL)
+        self.assertEqual(rec.redaction_state, "failed")
+        self.assertEqual(rec.redaction_note, "A kept copy was not overwritten yet")
+
+    def test_a_provider_hosted_recording_is_silenced_from_its_attachment(self):
+        rec = self._silence("https://api.twilio.com/2010-04-01/Accounts/AC1/Recordings/RE1")
+        self.assertEqual(rec.redaction_state, "silenced")
+
 
 @tagged("post_install", "-at_install")
 class TestS3MediaRoute(HttpCase):

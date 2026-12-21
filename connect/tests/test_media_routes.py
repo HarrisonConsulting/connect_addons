@@ -156,6 +156,17 @@ class TestMediaRoutes(MediaCase, HttpCase):
             'recording_filename': 'r1.wav', 'recording_attachment': base64.b64encode(b'RIFFxxxxWAVE')})
         self.assertIn('wav', self.url_open(url).headers['Content-Type'])
 
+    def test_unreadable_archive_without_a_carrier_copy_is_a_404_that_logs_the_id_only(self):
+        self.authenticate('route_owner', 'route_owner')
+        error = ValueError('failed https://u:p@store.test/r1.mp3?X-Amz-Signature=secret')
+        with patch.object(type(self.recording), '_download_recording_audio', side_effect=error), \
+                self.assertLogs('odoo.addons.connect.controllers.main', 'ERROR') as logs:
+            response = self.url_open('/connect/recording/%d' % self.recording.id)
+        self.assertEqual(response.status_code, 404)
+        self.assertIn(str(self.recording.id), logs.output[0])
+        for secret in ('secret', 'u:p', 'store.test'):
+            self.assertNotIn(secret, logs.output[0])
+
     def test_recording_route_hides_the_recording_from_a_portal_user(self):
         self.authenticate('route_portal', 'route_portal')
         self.assertEqual(self.url_open('/connect/recording/%d' % self.recording.id).status_code, 404)

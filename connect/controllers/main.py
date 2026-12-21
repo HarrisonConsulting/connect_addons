@@ -1,6 +1,6 @@
-import base64
 import json
 import logging
+import os
 
 from werkzeug.exceptions import NotFound
 from odoo import http
@@ -45,15 +45,35 @@ class ConnectController(http.Controller):
             recording.check_access('read')
         except AccessError:
             return http.Response(status=404)
-        if recording.sudo().recording_attachment:
-            data = base64.b64decode(recording.sudo().recording_attachment)
-            return self._media_response(data, recording.sudo()._stored_content_type())
+        archived = recording.sudo()
+        if archived._archive_available():
+            data = self._archived_audio(archived)
+            if data is not None:
+                return self._media_response(data, archived._stored_content_type())
         if not recording.media_url:
             return http.Response(status=404)
         media_url = recording._get_media_download_url()
         if not media_url:
             return http.Response(status=404)
         return self._serve_media(media_url, 'recording-{}'.format(recording.id))
+
+    def _archived_audio(self, recording):
+        """Read the archived audio through the shared media seam, or None when it cannot be read.
+
+        Storage add-ons answer on _fetch_media_to, so this serves the copy
+        wherever it lives. The log carries the record id only.
+        """
+        try:
+            path = recording._download_recording_audio()
+        except Exception as error:
+            logger.error('Archived audio of recording %s cannot be read: %s',
+                         recording.id, type(error).__name__)
+            return None
+        try:
+            with open(path, 'rb') as media:
+                return media.read()
+        finally:
+            os.unlink(path)
 
     @http.route('/connect/voicemail/<int:record_id>', type='http', auth='user')
     def serve_voicemail(self, record_id):

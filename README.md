@@ -27,7 +27,7 @@ Each module directory holds its own `LICENSE`, and that file governs the module.
 
 None of these modules checks a licence key, asks for activation or contacts a licensing service.
 
-This fork is maintained independently by Harrison Consulting, LLC. It is not endorsed by, sponsored by or affiliated with Oduist OÜ, and it uses no Oduist logo or trademark.
+This fork is maintained independently by Harrison Consulting, LLC. It is not endorsed by, sponsored by or affiliated with Oduist OÜ, and it carries no Oduist logo. Module display names keep the upstream wording (for example "Oduist Connect Twilio") only to name the original work each module derives from.
 
 ## Public modules maintained here
 

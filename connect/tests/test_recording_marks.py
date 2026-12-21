@@ -1,6 +1,10 @@
 # -*- coding: utf-8 -*-
+import base64
 import io
+import os
+import tempfile
 import wave
+from unittest.mock import patch
 
 from odoo.tests import TransactionCase, tagged, new_test_user
 
@@ -43,6 +47,35 @@ class TestRecordingMarks(TransactionCase):
             frames = reader.readframes(reader.getnframes())
         self.assertEqual(frames[:8000], b'\x00' * 8000)
         self.assertNotEqual(frames[8000:8002], b'\x00\x00')
+
+    def test_redaction_reads_audio_held_only_by_the_storage_seam(self):
+        recording = self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'status': 'completed', 'media_url': 'https://carrier.test/r.wav'})
+        original = _tone()
+        with tempfile.NamedTemporaryFile(delete=False, suffix='.wav') as media:
+            media.write(original)
+        with patch.object(type(recording), '_redaction_spans', autospec=True,
+                          return_value=[(0, 500)]), \
+                patch.object(type(recording), '_download_recording_audio',
+                             return_value=media.name):
+            recording._redact_stored_audio()
+            self.assertTrue(recording._redaction_settled())
+        self.assertFalse(os.path.exists(media.name))
+        self.assertEqual(base64.b64decode(recording.recording_attachment),
+                         silence_wav_spans(original, [(0, 500)]))
+
+    def test_failed_seam_read_leaves_redaction_unsettled(self):
+        recording = self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'status': 'completed', 'media_url': 'https://carrier.test/r.wav'})
+        with patch.object(type(recording), '_redaction_spans', autospec=True,
+                          return_value=[(0, 500)]), \
+                patch.object(type(recording), '_download_recording_audio',
+                             side_effect=ValueError('no https://u:p@carrier.test/r.wav?sig=1')):
+            recording._redact_stored_audio()
+            self.assertFalse(recording._redaction_settled())
+        self.assertFalse(recording.recording_attachment)
+        self.assertTrue(recording.redaction_note.startswith('Could not fetch audio'))
+        self.assertNotIn('u:p', recording.redaction_note)
 
     def test_record_all_calls_overrides_a_user_opt_out(self):
         settings = self.env['connect.settings'].sudo()

@@ -140,6 +140,22 @@ class Recording(models.Model):
             points.append(_Point(mark.kind, offset))
         return self.env['connect.recording.mark'].spans_ms(points, duration_ms)
 
+    def _read_audio_bytes(self):
+        """The attachment bytes, else what the storage seam holds for this recording.
+
+        The attachment is the latest write, so a storage copy that lags behind
+        it never stands in for it.
+        """
+        self.ensure_one()
+        if self.recording_attachment:
+            return base64.b64decode(self.recording_attachment)
+        path = self._download_recording_audio()
+        try:
+            with open(path, 'rb') as media:
+                return media.read()
+        finally:
+            os.unlink(path)
+
     def _redact_stored_audio(self):
         """Silence pause and stop spans on the copy we keep.
 
@@ -150,20 +166,16 @@ class Recording(models.Model):
             spans = rec._redaction_spans()
             if not spans:
                 continue
-            payload = b''
-            if rec.recording_attachment:
-                payload = base64.b64decode(rec.recording_attachment)
-            elif rec.media_url:
-                try:
-                    payload, _content_type = fetch_trusted_media(
-                        self.env['connect.settings'].sudo(), rec.media_url,
-                        max_bytes=RECORDING_MAX_BYTES)
-                except Exception as error:
-                    rec.with_context(recording_redaction=True).write({
-                        'redaction_note': 'Could not fetch audio to redact: {}'.format(
-                            redact_urls(str(error)))[:200],
-                    })
-                    continue
+            if not (rec.media_url or rec._archive_available()):
+                continue
+            try:
+                payload = rec._read_audio_bytes()
+            except Exception as error:
+                rec.with_context(recording_redaction=True).write({
+                    'redaction_note': 'Could not fetch audio to redact: {}'.format(
+                        redact_urls(str(error)))[:200],
+                })
+                continue
             if not payload or not payload.startswith(b'RIFF'):
                 if payload:
                     rec.with_context(recording_redaction=True).write({

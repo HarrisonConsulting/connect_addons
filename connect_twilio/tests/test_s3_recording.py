@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 from datetime import datetime, timedelta
+from unittest.mock import patch
 
-from odoo.tests import tagged
+from odoo.tests import HttpCase, tagged
 from odoo.tests.common import TransactionCase
 
 
@@ -158,3 +159,30 @@ class TestS3Recording(TransactionCase):
         self.assertFalse(rec.recording_expired)
         self.assertFalse(self.fake_s3.presigned_calls)
         self.assertFalse(self.fake_s3.downloaded)
+
+
+@tagged("post_install", "-at_install")
+class TestS3MediaRoute(HttpCase):
+
+    def test_provider_media_is_proxied_when_s3_recordings_are_off(self):
+        """The S3 controller passes the media name through to the core proxy."""
+        settings = self.env["connect.settings"].sudo().search([], limit=1)
+        if not settings:
+            settings = self.env["connect.settings"].sudo().with_context(
+                no_constrains=True).create({})
+        settings.write({"s3_recordings_enabled": False})
+        owner = self.env["res.users"].create({
+            "name": "Owner", "login": "s3_route_owner", "password": "s3_route_owner",
+            "group_ids": [(6, 0, [self.env.ref("base.group_user").id,
+                                  self.env.ref("connect.group_user").id])]})
+        recording = self.env["connect.recording"].with_context(
+            skip_transcription=True).create({
+                "caller_user": owner.id,
+                "media_url": "https://api.twilio.com/2010-04-01/Recordings/RE1.mp3",
+            })
+        self.authenticate("s3_route_owner", "s3_route_owner")
+        with patch("odoo.addons.connect.controllers.main.fetch_trusted_media",
+                   return_value=(b"ID3audio", "audio/mpeg")):
+            response = self.url_open("/connect/recording/%d" % recording.id)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b"ID3audio")

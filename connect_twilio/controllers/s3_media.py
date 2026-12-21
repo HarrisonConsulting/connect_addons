@@ -16,7 +16,7 @@ class ConnectS3Controller(ConnectController):
     /connect/voicemail/<id>, since both funnel through _serve_media.
     """
 
-    def _serve_media(self, media_url):
+    def _serve_media(self, media_url, name):
         settings = http.request.env['connect.settings'].sudo()
         bucket = settings.get_param('aws_s3_bucket_name')
         if not (settings.get_param('s3_recordings_enabled')
@@ -24,7 +24,7 @@ class ConnectS3Controller(ConnectController):
             # Pre-switch recordings still live at the provider; core fetches
             # them with the credentials connect.settings._get_media_auth()
             # supplies (ADR-060).
-            return super()._serve_media(media_url)
+            return super()._serve_media(media_url, name)
         key = s3_utils.parse_s3_key(media_url, bucket)
         s3 = settings._get_s3_client()
         try:

@@ -6,6 +6,29 @@ Upstream public source:
 - https://github.com/oduist/connect_addons
 - https://github.com/oduist/connect_addons_ng
 
+## Licences
+
+Each module directory holds its own `LICENSE`, and that file governs the module. The licence of the modules marked Business Source License 1.1 in the table is the upstream text, unchanged: Oduist OÜ is the Licensor, and the Additional Use Grant permits production use for any purpose, including commercial purposes. A module marked BSL 1.1 also carries a `NOTICE` naming the original work and the modifications made here. Modified copies of those modules keep that `LICENSE` and `NOTICE` conspicuously displayed, and stay under the same terms until the Change Date in the `LICENSE`.
+
+| Module | Licence | Licensor of the original work |
+|---|---|---|
+| `connect` | Business Source License 1.1 | Oduist OÜ |
+| `connect_twilio` | Business Source License 1.1 | Oduist OÜ |
+| `connect_freeswitch` | Business Source License 1.1 | Oduist OÜ |
+| `connect_freeswitch_website` | Business Source License 1.1 | Oduist OÜ |
+| `connect_byoc` | the terms in its `LICENSE` file | Oduist OÜ |
+| `connect_crm` | the terms in its `LICENSE` file | Oduist OÜ |
+| `connect_elevenlabs` | the terms in its `LICENSE` file | Oduist OÜ |
+| `connect_elevenlabs_helpdesk` | the terms in its manifest | Oduist OÜ |
+| `connect_elevenlabs_knowledge` | the terms in its `LICENSE` file | Oduist OÜ |
+| `connect_elevenlabs_sale` | the terms in its `LICENSE` file | Oduist OÜ |
+| `connect_helpdesk` | the terms in its `LICENSE` file | Oduist OÜ |
+| `connect_website` | the terms in its `LICENSE` file | Oduist OÜ |
+
+None of these modules checks a licence key, asks for activation or contacts a licensing service.
+
+This fork is maintained independently by Harrison Consulting, LLC. It is not endorsed by, sponsored by or affiliated with Oduist OÜ, and it uses no Oduist logo or trademark.
+
 ## Public modules maintained here
 
 - `connect`

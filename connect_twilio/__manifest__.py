@@ -1,7 +1,7 @@
 {
     'name': 'Oduist Connect Twilio',
     'version': '19.0.2.7.1',
-    'author': 'Oduist',
+    'author': 'Oduist, Harrison Consulting, LLC',
     'category': 'Phone',
     'summary': 'Twilio integration for Oduist Connect',
     'depends': ['connect'],

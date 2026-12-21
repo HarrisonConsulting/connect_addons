@@ -349,6 +349,7 @@ class Call(models.Model):
             logger.error('No channel passed to process_call_event!')
             return False
 
+        reload_view = False
         if not channel.parent_channel and not channel.call:
             # First leg: create a new call
             direction = self._determine_direction(channel)
@@ -363,6 +364,7 @@ class Call(models.Model):
                 'call_type': channel.call_type or 'phone',
             })
             channel.call = call
+            reload_view = True
         elif channel.parent_channel and channel.parent_channel.call:
             # Secondary leg: assign call from parent
             channel.call = channel.parent_channel.call
@@ -410,6 +412,7 @@ class Call(models.Model):
 
         # Handle errors
         if error_data:
+            reload_view = reload_view or not channel.call.has_error
             channel.call.update({
                 'has_error': True,
                 'error_code': error_data.get('error_code'),
@@ -431,9 +434,12 @@ class Call(models.Model):
             )
             if all_ended:
                 self.register_call(channel, {})
+                reload_view = True
 
-        # Reload call view
-        self.env['connect.settings'].connect_reload_view('connect.call')
+        # Only the call appearing, settling and first erroring render
+        # differently in the list; every other leg event is churn.
+        if reload_view:
+            self.env['connect.settings'].connect_reload_view('connect.call')
 
         return channel.call.id
 

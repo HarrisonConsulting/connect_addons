@@ -53,10 +53,16 @@ class Partner(models.Model):
 
     @api.model
     def create_record_from_message(self, message, default_values=None):
+        """The contact a message belongs to, a new one for a number nobody holds.
+
+        A number several contacts hold names none of them, so it links nothing.
+        """
         number = message.from_number
-        partner = self.get_partner_by_number(number)
+        partner = message.partner or self.get_partner_by_number(number)
         if partner:
             return partner
+        if self._search_partners_by_number(number):
+            return self.browse()
         vals = {
             'name': number,
             'phone': number,

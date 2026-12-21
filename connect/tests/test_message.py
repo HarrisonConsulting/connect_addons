@@ -42,7 +42,10 @@ class TestMessage(ConnectTestCase):
         resolve = self.Message._message_partner
         self.assertEqual(
             resolve(phone, 'res.partner', ann.id, reply_to=answered), ann,
-            'the record the text was sent from outranks the answered text')
+            'the contact the text was sent from outranks the answered text')
+        self.assertEqual(
+            resolve(solo.phone, 'res.partner', ann.id), ann,
+            'the contact the text was sent from is the contact, whatever the number')
         self.assertEqual(
             resolve(phone, reply_to=answered), bob,
             'a reply takes the contact of the text it answers')
@@ -51,11 +54,74 @@ class TestMessage(ConnectTestCase):
         self.assertEqual(
             resolve(solo.phone), solo, 'a number held by one contact still resolves')
         self.assertEqual(
-            resolve(solo.phone, 'res.partner', 0), solo,
-            'a source record that is gone falls back to the lookup')
-        self.assertEqual(
             resolve('+15550303030', 'res.partner', ann.id), ann,
             'the source contact is kept when the number matches nobody')
+
+    def test_message_partner_source_gone_falls_back_to_lookup(self):
+        """A source record that was deleted no longer decides."""
+        Partner = self.env['res.partner']
+        solo = Partner.create({'name': 'Solo Line', 'phone': '+15550202020'})
+        gone = Partner.create({'name': 'Gone Contact'})
+        gone_id = gone.id
+        gone.unlink()
+        self.assertEqual(
+            self.Message._message_partner(solo.phone, 'res.partner', gone_id), solo)
+
+    def test_message_partner_other_source_picks_number_holder_among_its_people(self):
+        """A record other than a contact answers with the person who holds the number."""
+        Partner = self.env['res.partner']
+        phone = '+15550404040'
+        household = Partner.create({'name': 'Household'})
+        ann = Partner.create({'name': 'Ann Home', 'phone': phone, 'parent_id': household.id})
+        Partner.create({'name': 'Bob Home', 'phone': '+15550505050', 'parent_id': household.id})
+        Partner.create({'name': 'Carl Elsewhere', 'phone': phone})
+        user = self.env['res.users'].create({
+            'name': 'Household User', 'login': 'household_user',
+            'partner_id': household.id})
+        self.assertFalse(Partner.get_partner_by_number(phone))
+
+        resolve = self.Message._message_partner
+        self.assertEqual(
+            resolve(phone, 'res.users', user.id), ann,
+            'the holder among the source contact and its people wins a shared number')
+        self.assertEqual(
+            resolve('+15550606060', 'res.users', user.id), household,
+            'the source contact answers when nobody holds the number')
+        Partner.create({'name': 'Ann Twin', 'phone': phone, 'parent_id': household.id})
+        self.assertEqual(
+            resolve(phone, 'res.users', user.id), household,
+            'two holders among the source people are not picked arbitrarily')
+
+    def test_new_contact_for_a_number_nobody_holds(self):
+        """A text from an unknown number makes its contact; a second text finds it."""
+        Partner = self.env['res.partner']
+        message = self.Message.create(dict(self.base_vals, from_number='+15550707070'))
+        created = Partner.create_record_from_message(message)
+        self.assertEqual((created.name, created.phone), ('+15550707070', '+15550707070'))
+        self.assertEqual(Partner.create_record_from_message(message), created)
+
+    def test_message_contact_is_kept_for_a_shared_number(self):
+        """The contact a text already has is its contact, though the number is shared."""
+        Partner = self.env['res.partner']
+        phone = '+15550808080'
+        ann = Partner.create({'name': 'Ann Shared', 'phone': phone})
+        Partner.create({'name': 'Bob Shared', 'phone': phone})
+        message = self.Message.create(
+            dict(self.base_vals, from_number=phone, partner=ann.id))
+        self.assertEqual(Partner.create_record_from_message(message), ann)
+
+    def test_shared_number_without_contact_links_nobody(self):
+        """No contact is made for a number its holders already share."""
+        Partner = self.env['res.partner']
+        phone = '+15550909090'
+        Partner.create([
+            {'name': 'Ann Shared', 'phone': phone},
+            {'name': 'Bob Shared', 'phone': phone},
+        ])
+        count = Partner.search_count([])
+        message = self.Message.create(dict(self.base_vals, from_number=phone))
+        self.assertFalse(Partner.create_record_from_message(message))
+        self.assertEqual(Partner.search_count([]), count)
 
     # ------------------------------------------------------------------
     # Message CRUD
@@ -223,8 +289,6 @@ class TestMessage(ConnectTestCase):
             'FromState': 'CO',
             'FromZip': '80202',
             'FromCountry': 'US',
-            'AccountSid': 'AC123',
-            'MessagingServiceSid': 'MG123',
             'SmsStatus': 'received',
             'MediaContentType0': 'image/png',
             'MediaUrl0': TRUSTED + 'img.png',
@@ -240,8 +304,6 @@ class TestMessage(ConnectTestCase):
         self.assertEqual(vals['from_state'], 'CO')
         self.assertEqual(vals['from_zip'], '80202')
         self.assertEqual(vals['from_country'], 'US')
-        self.assertEqual(vals['account_sid'], 'AC123')
-        self.assertEqual(vals['messaging_service_sid'], 'MG123')
         self.assertEqual(vals['status'], 'received')
         self.assertEqual(
             vals['media_ids'],

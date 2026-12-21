@@ -216,19 +216,26 @@ class ConnectMessage(models.Model):
     def _message_partner(self, number, res_model=None, res_id=None, reply_to=None):
         """The contact a message belongs to, which a shared number cannot decide.
 
-        The record the text was sent from comes first, then the contact of
-        the message a reply answers, and only then the number lookup.
+        A contact the text was sent from is the contact. Any other source
+        record names its contacts and their people: the one of them who holds
+        the number wins. Then the contact of the text a reply answers, a
+        number only one contact holds, and last the source's only contact.
         """
         Partner = self.env['res.partner']
+        source = Partner
         if res_model and res_id and res_model in self.env:
             record = self.env[res_model].sudo().browse(res_id).exists()
-            partners = Partner.browse(record._mail_get_partners()[record.id].ids) if record else Partner
-            if partners:
-                holders = partners & Partner._search_partners_by_number(number)
-                return (holders or partners)[:1]
+            if res_model == 'res.partner':
+                if record:
+                    return record
+            elif record:
+                source = record._mail_get_partners()[record.id]
+                holders = (source | source.child_ids) & Partner._search_partners_by_number(number)
+                if len(holders) == 1:
+                    return holders
         if reply_to and reply_to.partner:
             return reply_to.partner
-        return Partner.get_partner_by_number(number)
+        return Partner.get_partner_by_number(number) or (source if len(source) == 1 else Partner)
 
     def get_receive_message_values(self, params):
         return {

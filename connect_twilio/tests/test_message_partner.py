@@ -24,11 +24,6 @@ class TestMessagePartner(TwilioTestCommon):
         cls.ann = Partner.create({'name': 'Ann Household', 'phone': cls.shared_phone})
         cls.bob = Partner.create({'name': 'Bob Household', 'phone': cls.shared_phone})
 
-    def setUp(self):
-        super().setUp()
-        license_model = type(self.env['oduist.license'])
-        self.startPatcher(patch.object(license_model, 'check_license', return_value=True))
-
     def _send_from(self, partner, sid='SMtwout1'):
         sent = SimpleNamespace(
             sid=sid, account_sid='AC', messaging_service_sid=None, num_media=0,

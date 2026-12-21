@@ -43,6 +43,15 @@ class TestMessagePartner(TwilioTestCommon):
                 res_model='res.partner', outgoing_callerid=self.line)
         return Message.sudo().search([('message_sid', '=', sid)])
 
+    def _send_earlier(self, partner, sid):
+        """A text sent from `partner` an hour before the next one."""
+        text = self._send_from(partner, sid=sid)
+        self.env.cr.execute(
+            "UPDATE connect_message SET create_date = create_date - interval '1 hour' "
+            "WHERE id = %s", [text.id])
+        text.invalidate_recordset(['create_date'])
+        return text
+
     def _reply(self, body='hi back', sid='SMtwin1'):
         Message = self.env['connect.message']
         Message.with_user(self.webhook_user).receive({
@@ -71,6 +80,7 @@ class TestMessagePartner(TwilioTestCommon):
 
     def test_reply_to_contactless_text_sent_from_a_contact_gets_that_contact(self):
         """An older text with no contact still names the contact it was sent from."""
+        self._send_earlier(self.bob, sid='SMtwout0')
         old = self._send_from(self.ann)
         old.partner = False
         reply = self._reply()
@@ -82,6 +92,7 @@ class TestMessagePartner(TwilioTestCommon):
         count = self.env['res.partner'].search_count([])
         reply = self._reply(sid='SMtwin2')
         self.assertFalse(reply.partner)
+        self.assertFalse(reply.res_model)
         self.assertEqual(self.env['res.partner'].search_count([]), count)
 
     def test_whatsapp_send_from_contact_keeps_contact_when_number_shared(self):

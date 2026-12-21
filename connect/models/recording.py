@@ -179,7 +179,7 @@ class Recording(models.Model):
                 continue
             try:
                 redacted = silence_wav_spans(payload, spans)
-            except wave.Error as error:
+            except (wave.Error, EOFError) as error:
                 rec.with_context(recording_redaction=True).write({
                     'redaction_note': 'Could not read wav: {}'.format(error)[:200],
                 })

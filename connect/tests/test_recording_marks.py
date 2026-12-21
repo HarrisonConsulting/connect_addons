@@ -77,6 +77,19 @@ class TestRecordingMarks(TransactionCase):
         self.assertTrue(recording.redaction_note.startswith('Could not fetch audio'))
         self.assertNotIn('u:p', recording.redaction_note)
 
+    def test_truncated_wav_leaves_redaction_unsettled(self):
+        truncated = _tone()[:24]
+        recording = self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'status': 'completed',
+            'recording_attachment': base64.b64encode(truncated),
+        })
+        with patch.object(type(recording), '_redaction_spans', autospec=True,
+                          return_value=[(0, 500)]):
+            recording._redact_stored_audio()
+            self.assertFalse(recording._redaction_settled())
+        self.assertTrue(recording.redaction_note.startswith('Could not read wav'))
+        self.assertEqual(base64.b64decode(recording.recording_attachment), truncated)
+
     def test_record_all_calls_overrides_a_user_opt_out(self):
         settings = self.env['connect.settings'].sudo()
         odoo_user = new_test_user(

@@ -2,28 +2,26 @@
 
 {
     'name': 'Connect',
-    'version': '19.0.4.9.0',
+    'version': '19.0.4.9.1',
     'author': 'Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
     'maintainer': 'Oduist',
-    'license': 'OPL-1',
+    'license': 'Other proprietary',
     'category': 'Phone',
     'summary': 'Communication platform for Odoo',
     'depends': ['base', 'mail', 'contacts', 'sms'],
     'external_dependencies': {
-        'python': ['phonenumbers', 'jinja2', 'httpx', 'openai', 'PyJWT'],
+        'python': ['phonenumbers', 'jinja2', 'httpx', 'openai'],
     },
     'data': [
         'security/groups.xml',
         'security/access_rules.xml',
         'security/record_rules.xml',
-        'security/license.xml',
         'security/ir.model.access.csv',
         'security/contact_rules.xml',
         'data/res_users.xml',
         'data/functions.xml',
         'data/ir_cron.xml',
-        'data/license.xml',
         'data/contact_origin_data.xml',
         'data/contact_egress_register.xml',
         'data/contact_category_map_data.xml',
@@ -41,7 +39,6 @@
         'views/debug_views.xml',
         'views/contact_consent_views.xml',
         'views/res_partner_views.xml',
-        'views/license.xml',
         'views/favorite.xml',
         'wizard/transfer_views.xml',
         'wizard/sms_composer_views.xml',
@@ -52,7 +49,6 @@
             '/connect/static/src/js/idb_error_handler.js',
             '/connect/static/src/js/restored_view_fields.js',
             '/connect/static/src/services/audio_notification.js',
-            '/connect/static/src/components/license_banner/*',
             '/connect/static/src/services/active_calls/*',
             # Leaf modules before the components that import them, and those
             # before main.js. main.js is the only ConnectPhoneService.

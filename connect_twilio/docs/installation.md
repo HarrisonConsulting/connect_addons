@@ -29,10 +29,8 @@ command line:
 odoo -d <database> -i connect_twilio
 ```
 
-On install a `post_init_hook` runs, which stamps the module install date and
-refreshes the Oduist license status. Twilio is a **licensed** Oduist module —
-outbound origination checks the `connect` license before placing a call, so make
-sure your license is valid (see [Maintenance ▸ Licensing](maintenance.md#licensing)).
+Twilio carries the Business Source License 1.1 in its `LICENSE` file and needs
+no license key or activation.
 
 ## 3. What the install adds
 

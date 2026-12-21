@@ -12,9 +12,6 @@ import openai
 from odoo import fields, models, api, release
 from odoo.exceptions import AccessError, ValidationError, UserError
 
-from odoo.addons.connect.models.license import ODUIST_MODULES
-ODUIST_MODULES.append('connect')
-
 
 logger = logging.getLogger(__name__)
 
@@ -226,16 +223,6 @@ class Settings(models.Model):
                 self.env["ir.config_parameter"].sudo().get_param("web.base.url")
             )
             self.env["ir.config_parameter"].set_param("connect.api_url", web_base_url)
-        installation_date = (
-            self.env["ir.config_parameter"]
-            .sudo()
-            .get_param("connect.installation_date")
-        )
-        if not installation_date:
-            installation_date = fields.Datetime.now()
-            self.env["ir.config_parameter"].set_param(
-                "connect.installation_date", installation_date
-            )
 
     @api.model
     def _get_name(self):

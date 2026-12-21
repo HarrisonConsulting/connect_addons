@@ -9,13 +9,10 @@ from twilio.request_validator import RequestValidator
 from twilio.rest import Client
 
 from odoo.addons.connect.models.media_fetch import has_dot_segment, path_is_under
-from odoo.addons.connect.models.license import ODUIST_MODULES
 from odoo.addons.connect.models.settings import debug
 
 from . import s3_utils
 from ..tools.contact_http_client import ContactHttpClient
-
-ODUIST_MODULES.append('connect_twilio')
 
 
 logger = logging.getLogger(__name__)
@@ -318,7 +315,6 @@ class Settings(models.Model):
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user,
                 whatsapp_call=whatsapp_call, origin_nonce=origin_nonce, **kwargs)
-        self.env["oduist.license"].check_license("connect", silent=False)
         number = self.env['connect.user'].validate_dial_number(
             number, res_id if res_model == 'res.partner' else False)
         number = strip_number(number)

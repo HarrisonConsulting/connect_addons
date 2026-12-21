@@ -3,7 +3,6 @@ from . import controllers
 from . import wizard
 
 import logging
-from odoo import fields, tools
 
 _logger = logging.getLogger(__name__)
 
@@ -11,14 +10,6 @@ _logger = logging.getLogger(__name__)
 def post_init_hook(env):
     env['connect.contact.gate'].sudo()._ensure_install_state()
     try:
-        module = env['ir.module.module'].search([('name', '=', 'connect')], limit=1)
-        if module:
-            module.write({'create_date': fields.Datetime.now()})
-        # Test installation stays deterministic and makes no external request.
-        # Precedent: Odoo iap/models/iap_account.py guards remote setup with
-        # tools.config['test_enable']. Runtime entitlement checks remain active.
-        if not tools.config['test_enable']:
-            env['oduist.license'].update_license_status(raise_exc=False)
         _alias_legacy_xmlids(env)
     except Exception as e:
         _logger.error('Error in post_init_hook: %s', str(e))

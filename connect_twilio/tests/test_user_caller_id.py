@@ -267,8 +267,7 @@ class TestUserCallerId(TwilioTestCommon):
 
     def test_domain_rejects_forgery_before_routing_or_history(self):
         own, default, other = self._voice_choices()
-        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True), \
-                patch.object(type(self.env['connect.call']), 'on_call_status') as history:
+        with patch.object(type(self.env['connect.call']), 'on_call_status') as history:
             result = self.domain.route_call({
                 'Caller': 'client:' + self.identity, 'CallerId': other.number,
                 'To': '+15550006666',

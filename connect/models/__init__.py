@@ -3,8 +3,6 @@ from . import media_html
 from . import call
 from . import campaign
 from . import ir_http
-from . import ir_module_module
-from . import license
 from . import channel
 from . import debug
 from . import favorite

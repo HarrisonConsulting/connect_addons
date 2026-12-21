@@ -29,7 +29,6 @@ from . import test_elevenlabs_tool_auth
 from . import test_js_bus_listener_cleanup
 from . import test_ring_policy
 from . import test_neutralize
-from . import test_license_scope
 from . import test_settings_screen
 from . import test_core_assets
 from . import test_presence_base
@@ -59,3 +58,4 @@ from . import test_contact_revocation
 from . import test_contact_ledger
 from . import test_contact_register
 from . import test_ai_call_gate
+from . import test_licence_retired

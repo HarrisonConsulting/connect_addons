@@ -52,9 +52,7 @@ class TestByocOriginate(TwilioTestCommon):
         return request
 
     def _route_raw(self, request):
-        with patch.object(type(self.env['oduist.license']), 'check_license',
-                          return_value=True), \
-                patch.object(type(self.env['connect.call']), 'on_call_status'):
+        with patch.object(type(self.env['connect.call']), 'on_call_status'):
             return str(self.env['connect.twilio.domain'].sudo().route_call(request))
 
     def _route(self, request):

@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
 """The standard settings screen shows and keeps Connect's live switches."""
-from unittest.mock import patch
-
 from lxml import etree
 
 from odoo.tests import HttpCase, new_test_user, tagged
@@ -58,27 +56,13 @@ class TestConnectSettingsScreen(ConnectTestCase):
         self.assertEqual(opened['res_model'], 'connect.settings')
         self.assertEqual(opened['view_id'], self.env.ref('connect.connect_settings_form').id)
 
-    def test_textable_checkbox_sits_behind_the_gate(self):
+    def test_enterprise_checkboxes_are_editable(self):
+        """No Connect EE checkbox is read-only: nothing gates installing a module."""
         view = self.env.ref('connect.res_config_settings_view_form_connect')
-        field = etree.fromstring(view.arch_db).xpath(
-            "//block[@name='connect_ee_settings']//field[@name='module_connect_textable']")
-        self.assertEqual(len(field), 1)
-        self.assertEqual(field[0].get('readonly'), 'not connect_ee_entitled')
-
-    def test_locked_textable_checkbox_changes_nothing(self):
-        """Not entitled: ticking it installs nothing, and unticking it removes nothing."""
-        Screen = type(self.env['res.config.settings'])
-        modules = self.env['ir.module.module'].sudo().search([('name', '=', 'connect_textable')])
-        installed = modules.state in ('installed', 'to upgrade', 'to install')
-        for ticked in (True, False):
-            with self.subTest(ticked=ticked), patch.object(
-                    Screen, '_compute_connect_ee_entitled',
-                    lambda records: records.update({'connect_ee_entitled': False})):
-                screen = self.env['res.config.settings'].create({})
-                screen.module_connect_textable = ticked
-                self.assertFalse(screen.connect_ee_entitled)
-                screen.set_values()
-                self.assertEqual(screen.module_connect_textable, installed)
+        fields = etree.fromstring(view.arch_db).xpath(
+            "//block[@name='connect_ee_settings']//field")
+        self.assertTrue(fields)
+        self.assertFalse([f.get('name') for f in fields if f.get('readonly')])
 
 
 @tagged('post_install', '-at_install')

@@ -3,24 +3,9 @@
 
 The settings view uses priority 1000 so this app is last in the side
 panel. Community modules are module_* checkboxes: saving installs them.
-Enterprise modules use the same checkbox and stay read-only until the
-license lists a Connect EE product or connect_enterprise is installed.
+Enterprise modules use the same checkbox.
 """
 from odoo import api, fields, models
-
-# Names the license treats as Connect EE. A purchase of any one of them,
-# or an installed connect_enterprise, unlocks the EE checkboxes.
-CONNECT_EE_MODULES = (
-    'connect_enterprise',
-    'connect_enqueue',
-    'connect_callout',
-    'connect_portal',
-    'connect_ai',
-    'connect_stripe_enterprise',
-)
-# Checkboxes behind the same gate. A purchase of one of these alone does not
-# unlock the others, so they are not in CONNECT_EE_MODULES.
-CONNECT_EE_CHECKBOXES = CONNECT_EE_MODULES + ('connect_textable',)
 
 # Settings-screen checkboxes backed by connect.settings, the record the call
 # code reads. They are not config parameters: the screen must load the live
@@ -102,14 +87,7 @@ class ResConfigSettings(models.TransientModel):
     module_connect_stripe_enterprise = fields.Boolean(string='Stripe EE')
     module_connect_textable = fields.Boolean(
         string='Textable',
-        help='Text messages through Textable. Available with a Connect EE subscription.')
-
-    connect_ee_entitled = fields.Boolean(
-        string='Connect EE subscription',
-        compute='_compute_connect_ee_entitled',
-        help='Queues, callout, portal, and AI install when a Connect EE '
-             'product is on the license.',
-    )
+        help='Text messages through Textable.')
 
     connect_record_all_calls = fields.Boolean(
         string='Record all calls',
@@ -127,27 +105,7 @@ class ResConfigSettings(models.TransientModel):
         string='Debug logging',
     )
 
-    @api.depends_context('uid')
-    def _compute_connect_ee_entitled(self):
-        purchased = self.env['oduist.license'].purchased_module_names()
-        installed = bool(self.env['ir.module.module'].sudo().search_count([
-            ('name', '=', 'connect_enterprise'),
-            ('state', '=', 'installed'),
-        ]))
-        entitled = installed or bool(purchased.intersection(CONNECT_EE_MODULES))
-        for rec in self:
-            rec.connect_ee_entitled = entitled
-
     def set_values(self):
-        if not self.connect_ee_entitled:
-            installed = set(self.env['ir.module.module'].sudo().search([
-                ('name', 'in', list(CONNECT_EE_CHECKBOXES)),
-                ('state', 'in', ('installed', 'to upgrade', 'to install')),
-            ]).mapped('name'))
-            for name in CONNECT_EE_CHECKBOXES:
-                # A locked checkbox must not uninstall a module that is
-                # already there, and must not install one that is not.
-                self['module_%s' % name] = name in installed
         super().set_values()
         Settings = self.env['connect.settings'].sudo()
         for source, target in CONNECT_SETTINGS_FIELDS.items():

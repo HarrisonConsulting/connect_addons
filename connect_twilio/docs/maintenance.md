@@ -17,11 +17,8 @@ Actions** (developer mode).
 
 ## Licensing
 
-Twilio is a licensed Oduist module. Outbound origination calls
-`oduist.license.check_license("connect")` before placing a call, so an invalid or
-expired license blocks click-to-call. The `post_init_hook` refreshes the license
-status on install. If click-to-call fails with a license error, verify the
-`connect` license in the core settings.
+Twilio carries the Business Source License 1.1 in its `LICENSE` file. Placing a
+call needs no license check and no activation.
 
 ## Recordings & transcription
 

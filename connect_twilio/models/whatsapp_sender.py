@@ -280,7 +280,6 @@ class ConnectWhatsappSender(models.Model):
             if raise_on_error:
                 raise ValidationError('WhatsApp messaging is not available for this user and sender.')
             return False
-        self.env['oduist.license'].check_license('connect', silent=False)
         if not self.number:
             raise ValidationError('WhatsApp sender has no number configured.')
         # Check 24-hour window for WhatsApp - only if not using a content template

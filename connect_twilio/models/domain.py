@@ -514,8 +514,6 @@ class Domain(models.Model):
     @api.private
     @api.model
     def route_call(self, request, params={}):
-        if not self.env["oduist.license"].check_license('connect'):
-            return '<Response><Say>Service unavailable.</Say></Response>'
         if request.get('CallerId'):
             caller = self.env['connect.user'].get_user_by_uri(request.get('Caller'))
             try:

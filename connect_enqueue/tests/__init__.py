@@ -45,3 +45,4 @@ from . import test_callback_chain
 from . import test_lock_ordering
 from . import test_work_tab_row
 from . import test_call_filters
+from . import test_queue_parity_twiml

@@ -2,7 +2,7 @@
 
 import logging
 import traceback
-from odoo import _, fields, models
+from odoo import _, api, fields, models
 from odoo.exceptions import MissingError, AccessError
 from odoo.addons.connect.tools.contact_contract import CATEGORIES
 
@@ -109,7 +109,8 @@ class CallOut(models.Model):
     dial_timeout = fields.Integer(required=True, default=30, help="The temporal limit in seconds to wait for a ringing phone before aborting and moving to the next attempt.")
     tool_id = fields.Many2one(
         'connect.tool', string='Carrier', ondelete='restrict',
-        help="The carrier connection that places this campaign's calls. Empty uses the only carrier installed.")
+        default=lambda self: self._default_tool_id(),
+        help="The carrier connection that places this campaign's calls. A new campaign starts on the first carrier connection that can place them.")
     caller_id_number = fields.Char(
         'Caller ID',
         help="The number shown to each contact. Empty uses the carrier's default outgoing number.")
@@ -283,6 +284,12 @@ class CallOut(models.Model):
         self.sudo().create_log_message(
             'Number {} not called: {}'.format(number, decision.get('user_message') or decision.get('code')))
         return False
+
+    @api.model
+    def _default_tool_id(self):
+        providers = self.env['connect.carrier'].carrier_providers()
+        return self.env['connect.tool'].search(
+            [('adapter', 'in', providers)], order='id', limit=1)
 
     def _carrier_provider(self):
         """The carrier of this campaign: its tool's adapter, or the only

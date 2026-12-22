@@ -164,8 +164,11 @@ class ConnectConversationsController(http.Controller):
 
         try:
             now = fields.Datetime.now()
+            tool = request.env['connect.tool'].sudo().search(
+                [('adapter', '=', 'twilio')], order='id', limit=1)
             task = Task.create({
                 'queue_id': queue.id,
+                'tool_id': tool.id,
                 'caller_number': author,
                 'caller_sid': conv_sid,
                 'twilio_conversation_sid': conv_sid,

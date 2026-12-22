@@ -6,12 +6,12 @@
     'website': 'https://www.harrison.consulting',
     'license': 'Other proprietary',
     'category': 'Phone',
-    'summary': 'Outbound campaigns now live in Connect; this module only retires itself',
+    'summary': 'Outbound campaigns now live in Connect; connect retires this module',
     'description': """
 Outbound campaigns are part of Connect: the engine in ``connect``, the Twilio carrier in
-``connect_twilio`` and the prompts in ``connect_pbx``. Updating this module
-hands its records to them and marks it uninstalled once no installed module
-depends on it.
+``connect_twilio`` and the prompts in ``connect_pbx``. Updating connect hands
+this module's records to them and marks it uninstalled once no installed
+module depends on it.
     """,
     'depends': ['connect', 'connect_pbx', 'connect_twilio'],
     'data': [],

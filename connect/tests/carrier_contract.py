@@ -18,6 +18,8 @@ from odoo.addons.connect.tools import carrier as neutral
 
 
 class CarrierContractCase(TransactionCase):
+    # Each carrier's case runs the contract's tests as its own.
+    allow_inherited_tests_method = True
     PROVIDER = None
 
     # One program per verb, with the feature the verb needs, so every verb

@@ -42,7 +42,7 @@ class TestContactInstall(TransactionCase):
 
     def test_hook_and_migration_share_one_function(self):
         migration = load_script(
-            file_path('connect/migrations/19.0.4.7.0/post-migrate.py'), 'connect_contact_post_migrate')
+            file_path('connect/migrations/19.0.4.9.0/post-migrate.py'), 'connect_contact_post_migrate')
         Gate = type(self.env['connect.contact.gate'])
         with patch.object(Gate, '_ensure_install_state', autospec=True) as ensure, \
                 patch.object(type(self.env['oduist.license']), 'update_license_status'), \

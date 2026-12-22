@@ -296,3 +296,66 @@ class TestMigration(TransactionCase):
         self.assertEqual(self._icp('connect.rest_provider'), 'voicetel')
         self.env.invalidate_all()
         self.assertEqual(settings.get_param('rest_provider'), 'voicetel')
+
+
+@tagged('post_install', '-at_install')
+class TestEmptyLegacyTables(TransactionCase):
+    """19.0.4.3.0 drops the empty legacy tables and keeps the ones holding carrier identities."""
+
+    def setUp(self):
+        super().setUp()
+        self.env.flush_all()
+        _drop_legacy_tables(self.env.cr)
+        self.env.cr.execute("""
+            CREATE TABLE connect_voicetel_legacy_exten (id serial PRIMARY KEY);
+            CREATE TABLE connect_voicetel_legacy_callflow (
+                id serial PRIMARY KEY, exten integer REFERENCES connect_voicetel_legacy_exten(id));
+            CREATE TABLE connect_voicetel_legacy_application (id serial PRIMARY KEY, exten integer,
+                CONSTRAINT connect_voicetel_application_exten_fkey
+                    FOREIGN KEY (exten) REFERENCES connect_voicetel_legacy_exten(id));
+            INSERT INTO connect_voicetel_legacy_application DEFAULT VALUES;
+        """)
+
+    def _present(self):
+        self.env.cr.execute(
+            "SELECT relname FROM pg_class WHERE relkind = 'r' AND relname LIKE 'connect\\_voicetel\\_legacy\\_%%'")
+        return {name for (name,) in self.env.cr.fetchall()}
+
+    def test_drops_the_empty_and_keeps_the_identities(self):
+        dropped = hooks.drop_empty_legacy_tables(self.env.cr)
+        self.assertEqual(set(dropped), {'connect_voicetel_legacy_exten', 'connect_voicetel_legacy_callflow'})
+        self.assertEqual(self._present(), {'connect_voicetel_legacy_application'})
+        self.env.cr.execute("SELECT count(*) FROM connect_voicetel_legacy_application")
+        self.assertEqual(self.env.cr.fetchone()[0], 1)
+        self.assertEqual(hooks.drop_empty_legacy_tables(self.env.cr), [])
+
+    def test_a_table_holding_rows_stays_with_a_warning(self):
+        self.env.cr.execute("INSERT INTO connect_voicetel_legacy_exten DEFAULT VALUES")
+        with self.assertLogs('odoo.addons.connect_voicetel.hooks', level='WARNING') as logs:
+            dropped = hooks.drop_empty_legacy_tables(self.env.cr)
+        self.assertEqual(dropped, ['connect_voicetel_legacy_callflow'])
+        self.assertEqual(self._present(), {'connect_voicetel_legacy_application', 'connect_voicetel_legacy_exten'})
+        self.assertIn('connect_voicetel_legacy_exten holds rows', '\n'.join(logs.output))
+        self.env.cr.execute(
+            "SELECT 1 FROM pg_constraint WHERE conname = 'connect_voicetel_application_exten_fkey'")
+        self.assertTrue(self.env.cr.fetchone(), 'the key into a kept table stays')
+
+    def test_an_unlisted_key_from_a_kept_table_keeps_its_target(self):
+        self.env.cr.execute("""
+            CREATE TABLE connect_voicetel_legacy_keeper (
+                id serial PRIMARY KEY, callflow integer REFERENCES connect_voicetel_legacy_callflow(id))""")
+        with self.assertLogs('odoo.addons.connect_voicetel.hooks', level='WARNING') as logs:
+            dropped = hooks.drop_empty_legacy_tables(self.env.cr)
+        # callflow stays for the keeper, and exten stays for callflow
+        self.assertEqual(dropped, [])
+        output = '\n'.join(logs.output)
+        self.assertIn('connect_voicetel_legacy_callflow stays', output)
+        self.assertIn('connect_voicetel_legacy_exten stays', output)
+        self.assertLessEqual(
+            {'connect_voicetel_legacy_callflow', 'connect_voicetel_legacy_exten'}, self._present())
+
+    def test_the_list_names_only_the_empty_tables(self):
+        kept = {'connect_voicetel_legacy_application', 'connect_voicetel_settings_archive',
+                'connect_voicetel_user_archive'}
+        self.assertFalse(kept & set(hooks.EMPTY_LEGACY_TABLES))
+        self.assertEqual(len(hooks.EMPTY_LEGACY_TABLES), 8)

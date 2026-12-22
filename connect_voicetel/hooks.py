@@ -425,6 +425,81 @@ def drop_foreign_keys_to_legacy(cr):
             src, conname, dst)
 
 
+# Legacy tables that held no row on every database this module has met, named
+# exactly, in an order where each is dropped before what it points at.
+# connect_voicetel_legacy_application, _settings_archive and _user_archive
+# hold carrier identities that cannot be rebuilt, and are not listed.
+EMPTY_LEGACY_TABLES = (
+    'connect_voicetel_legacy_connect_user_connect_voicetel__d2a121ef',
+    'connect_voicetel_legacy_callflow_choice',
+    'connect_voicetel_legacy_number',
+    'connect_voicetel_legacy_callflow',
+    'connect_voicetel_legacy_browser_credential',
+    'connect_voicetel_legacy_outgoing_callerid',
+    'connect_voicetel_legacy_domain',
+    'connect_voicetel_legacy_exten',
+)
+# Foreign keys from a table that stays into one of the listed tables. When the
+# target is empty every value in the column is NULL, so the key constrains nothing.
+EMPTY_LEGACY_INBOUND_KEYS = (
+    ('connect_voicetel_legacy_application', 'connect_voicetel_application_exten_fkey'),
+)
+
+
+def _inbound_keys(cr, targets):
+    cr.execute(
+        "SELECT src.relname, con.conname, dst.relname FROM pg_constraint con"
+        " JOIN pg_class src ON src.oid = con.conrelid"
+        " JOIN pg_class dst ON dst.oid = con.confrelid"
+        " WHERE con.contype = 'f' AND dst.relname IN %s AND src.relname NOT IN %s",
+        (tuple(targets), tuple(targets)))
+    return cr.fetchall()
+
+
+def drop_empty_legacy_tables(cr):
+    """Drop the tables in EMPTY_LEGACY_TABLES that hold no row. Returns the names dropped.
+
+    A table holding a row stays, and so does one that a staying table points at
+    through a key EMPTY_LEGACY_INBOUND_KEYS does not name; each is logged as a
+    warning naming the table for a person to read. DROP has no CASCADE.
+    """
+    present = [t for t in EMPTY_LEGACY_TABLES if _table_exists(cr, t)]
+    doomed = []
+    for table in present:
+        cr.execute('SELECT EXISTS (SELECT 1 FROM {})'.format(_quoted(table)))
+        if cr.fetchone()[0]:
+            _logger.warning('connect_voicetel: legacy table %s holds rows and stays for a person to read', table)
+        else:
+            doomed.append(table)
+    inbound = []
+    while doomed:
+        inbound = _inbound_keys(cr, doomed)
+        held = {dst for src, conname, dst in inbound if (src, conname) not in EMPTY_LEGACY_INBOUND_KEYS}
+        if not held:
+            break
+        for table in sorted(held):
+            _logger.warning(
+                'connect_voicetel: legacy table %s stays because a table that stays points at it', table)
+        doomed = [t for t in doomed if t not in held]
+    if not doomed:
+        _logger.info('connect_voicetel: empty legacy tables: dropped 0')
+        return []
+    cr.execute(
+        "SELECT con.conname FROM pg_constraint con JOIN pg_class src ON src.oid = con.conrelid"
+        " WHERE src.relname IN %s", (tuple(doomed),))
+    constraints = [row[0] for row in cr.fetchall()] + [conname for _src, conname, _dst in inbound]
+    for src, conname, _dst in inbound:
+        cr.execute('ALTER TABLE {} DROP CONSTRAINT {}'.format(_quoted(src), _quoted(conname)))
+    for table in doomed:
+        cr.execute('DROP TABLE {}'.format(_quoted(table)))
+    cr.execute(
+        "DELETE FROM ir_model_constraint WHERE name IN %s"
+        " AND name NOT IN (SELECT conname FROM pg_constraint)", (tuple(constraints),))
+    cr.execute("DELETE FROM ir_model_relation WHERE name IN %s", (tuple(doomed),))
+    _logger.info('connect_voicetel: empty legacy tables: dropped %s (%s)', len(doomed), ', '.join(doomed))
+    return doomed
+
+
 # ------------------------------------------------ P3: connect_voiceml row
 
 def remove_voiceml_module(cr):

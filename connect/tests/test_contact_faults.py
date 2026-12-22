@@ -8,7 +8,7 @@ from odoo.tests import tagged
 from odoo.tools import mute_logger
 
 from ..models import contact_gate
-from ..tools.contact_contract import ENFORCED_BY_DEFAULT, ContactRefused, Hit
+from ..tools.contact_contract import AI_STAGES, ENFORCED_BY_DEFAULT, ContactRefused, Hit
 from .common_contact import ContactCommon
 from .test_contact_invariant import FakeIapApi
 
@@ -62,7 +62,7 @@ class TestContactFaults(ContactCommon):
         partner = self.env['res.partner'].create({'name': 'Before the gate'})
         sms = self._queued_sms()
         Map = type(self.env['connect.contact.category_map'])
-        observed = set(contact_gate.ACTIVE_STAGES) - ENFORCED_BY_DEFAULT
+        observed = set(contact_gate.ACTIVE_STAGES) - ENFORCED_BY_DEFAULT - set(AI_STAGES)
         with self._state_fault_in(*observed), \
                 patch.object(Map, '_resolve', side_effect=self._broken_sql), \
                 patch.object(self._gate_class(), '_sms_sender', side_effect=self._broken_sql), \

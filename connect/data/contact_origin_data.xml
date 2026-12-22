@@ -4,7 +4,7 @@
         <field name="key">twilio</field>
         <field name="name">Twilio</field>
         <field name="module">connect_twilio</field>
-        <field name="channels">sms,mms,whatsapp,call</field>
+        <field name="channels">sms,mms,whatsapp,call,ai_voice</field>
         <field name="inbound_intake" eval="True"/>
     </record>
     <record id="contact_origin_sms_twilio" model="connect.contact.origin">

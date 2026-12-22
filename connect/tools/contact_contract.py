@@ -41,6 +41,12 @@ STAGES = (
 )
 # A company with no enforcement row for these classes enforces them.
 ENFORCED_BY_DEFAULT = frozenset({'safety', 'fcc_revocation'})
+# Stages that decide only an ``ai_voice`` request, and always enforce it: an
+# AI call has no observe-only state.
+AI_STAGES = ('consent', 'schedule', 'agent')
+# The consent kinds that admit each category of AI call. Marketing needs
+# marketing consent; every other category takes either kind.
+CONSENT_KINDS = ('informational', 'marketing')
 
 PATHS = ('wrapper', 'fallback', 'dial_guard', 'operation')
 
@@ -118,6 +124,19 @@ register_codes('connect', *_codes([
      'The caller named a category outside the list.'),
     ('destination_invalid', 'deny', True, 'content', 'caller',
      'The destination is not a dialable number.'),
+    ('consent_missing', 'deny', False, 'consent', 'caller',
+     'No recorded consent to an AI call covers this person and number. Record their consent first.'),
+    ('consent_revoked', 'deny', False, 'consent', 'recipient',
+     'The person withdrew consent, opted out or is on the do-not-call list since consenting.'),
+    ('consent_kind', 'deny', False, 'consent', 'caller',
+     'The recorded consent is informational and this is a marketing call.'),
+    ('schedule_window', 'deny', False, 'schedule', 'caller',
+     "It is outside the company's AI calling hours where the person is."),
+    ('schedule_tz_unknown', 'deny', False, 'schedule', 'caller',
+     "The person's time zone is unknown. Set the time zone on the contact."),
+    ('agent_provider_dial', 'deny', True, 'agent', 'adapter',
+     'The voice agent provider would dial this call itself, so the AI disclosure '
+     'cannot be guaranteed to play first.'),
     ('ledger_unavailable', 'deny', False, None, 'ops',
      'The contact ledger could not be read.'),
     ('ledger_integrity', 'deny', False, None, 'ops',

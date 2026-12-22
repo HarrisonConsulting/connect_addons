@@ -5,13 +5,16 @@ import hashlib
 import logging
 import os
 import secrets
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from odoo import api, fields, models
+from markupsafe import Markup, escape
+
+from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 from odoo.tools import config
 
 from ..tools.contact_contract import (
-    ADMISSION_KEY_PARAM, CATEGORIES, COMMITMENT_KEY_PARAM, DEFAULT_CATEGORY, KILL_SWITCH_PARAM,
+    ADMISSION_KEY_PARAM, AI_STAGES, CATEGORIES, COMMITMENT_KEY_PARAM, DEFAULT_CATEGORY, KILL_SWITCH_PARAM,
     NEUTRALIZED_PARAM, STAGES, ContactRefused, ContactRequest, Hit,
     bound_cursor, bounded_stage, canonical_json, category_scope, commitment,
     get_code, honour_rows, normalize_destination, open_admission,
@@ -23,8 +26,11 @@ _logger = logging.getLogger(__name__)
 
 VOICE_CHANNELS = ('call', 'ai_voice')
 # Stages with work at this stage of the rollout. The others have no source to
-# read yet and decide nothing.
-ACTIVE_STAGES = ('safety', 'fcc_revocation', 'revocation_reach', 'coverage', 'category', 'content')
+# read yet and decide nothing. The AI stages run for ``ai_voice`` only.
+ACTIVE_STAGES = (
+    'safety', 'fcc_revocation', 'revocation_reach', 'coverage', 'category',
+    'consent', 'schedule', 'agent', 'content',
+)
 # Reads made before the stages whose value the honour readers take. A fault in
 # one is a fault before ``fcc_revocation`` on a path that honours a revocation.
 HONOUR_INPUTS = frozenset({'commitment_key', 'sms_source'})
@@ -126,6 +132,11 @@ class ContactGate(models.AbstractModel):
         refuses while the class is enforced. Every other such fault is observed.
         """
         detail = {'stage': where, 'error': error}
+        if request.channel == 'ai_voice':
+            return {
+                'code': 'gate_error', 'deny_class': 'consent',
+                'verdict': get_code('gate_error').verdict, 'enforced': True, 'detail': detail,
+            }
         if where in HONOUR_INPUTS and honour_rows(request.origin_key, request.channel):
             faults = []
             state = self._stage_state(request.company_id, 'fcc_revocation', faults)
@@ -194,11 +205,15 @@ class ContactGate(models.AbstractModel):
         for stage in ACTIVE_STAGES:
             if stage == 'fcc_revocation' and not honour_rows(request.origin_key, request.channel):
                 continue
-            state = self._default_state(stage)
+            ai_stage = stage in AI_STAGES
+            if ai_stage and request.channel != 'ai_voice':
+                continue
+            state = 'enforce' if ai_stage else self._default_state(stage)
             state_faults = []
             try:
                 with bounded_stage(cr, saved):
-                    state = self._stage_state(request.company_id, stage, state_faults)
+                    if not ai_stage:
+                        state = self._stage_state(request.company_id, stage, state_faults)
                     hits = self._run_stage(stage, request, subject, key, coverage_hits)
             except AssertionError:
                 raise
@@ -332,6 +347,146 @@ class ContactGate(models.AbstractModel):
         if request.category not in CATEGORIES:
             return [Hit('invalid_category', (('category', request.category),))]
         return []
+
+    @api.model
+    def _stage_consent(self, request, subject, key, coverage_hits):
+        detail = request.detail_dict()
+        partner_id = detail.get('partner_id') or 0
+        _consent, code = self.env['connect.contact.consent']._ai_call_consent(
+            request.company_id, partner_id, request.e164, request.category, subject)
+        if code:
+            return [Hit(code, (('partner_id', partner_id), ('category', request.category)))]
+        return []
+
+    @api.model
+    def _stage_schedule(self, request, subject, key, coverage_hits):
+        company = self.env['res.company'].sudo().browse(request.company_id)
+        partner = self.env['res.partner'].sudo().browse(request.detail_dict().get('partner_id') or [])
+        zones = self._callee_time_zones(partner, request.e164)
+        if not zones:
+            return [Hit('schedule_tz_unknown')]
+        now = self._now()
+        outside = [zone for zone in zones if not company._connect_ai_window_holds(now, zone)]
+        if outside:
+            return [Hit('schedule_window', (('zones', ','.join(outside)),))]
+        return []
+
+    @api.model
+    def _stage_agent(self, request, subject, key, coverage_hits):
+        if request.detail_dict().get('dial') == 'provider':
+            return [Hit('agent_provider_dial')]
+        return []
+
+    @api.model
+    def _now(self):
+        return fields.Datetime.now()
+
+    @api.model
+    def _callee_time_zones(self, partner, e164):
+        """The callee's zones: the partner's own, else every zone the number
+        maps to. Empty when neither is known; the company's zone is never a
+        stand-in for the callee's."""
+        if partner and partner.tz and _known_zone(partner.tz):
+            return [partner.tz]
+        return [zone for zone in self._number_time_zones(e164) if _known_zone(zone)]
+
+    @api.model
+    def _number_time_zones(self, e164):
+        if not e164 or not e164.startswith('+'):
+            return []
+        try:
+            import phonenumbers
+            from phonenumbers import timezone as number_timezone
+        except ImportError:
+            _logger.warning('phonenumbers has no time zone data here; AI calls need the partner time zone.')
+            return []
+        try:
+            number = phonenumbers.parse(e164, None)
+        except phonenumbers.NumberParseException:
+            return []
+        return list(number_timezone.time_zones_for_number(number))
+
+    # ------------------------------------------------------------------
+    # AI voice calls
+    # ------------------------------------------------------------------
+
+    @api.model
+    def _ai_call_request(self, to, partner=None, res_model=None, res_id=None, category=None,
+                         company=None, origin_key='ai_voice', dial='ours', moment='dial'):
+        return self._request(
+            origin_key, 'ai_voice', to, 'dial_guard', res_model, res_id, category=category,
+            company=company, detail=(
+                ('partner_id', partner.id if partner else 0), ('dial', dial), ('moment', moment)))
+
+    @api.model
+    def _admit_ai_call(self, to, partner=None, res_model=None, res_id=None, category=None,
+                       company=None, origin_key='ai_voice', dial='ours', moment='dial',
+                       raising=True):
+        """Decide one AI voice call before it is dialed or joined.
+
+        Returns the decision shape. An allowed call also carries
+        ``consent_id``, ``disclosure`` (the text to play first) and
+        ``request``, to open as the admission around the dial. A refusal is
+        recorded, noted in the chatter of the partner and of the record the
+        call came from, and raised as ``ContactRefused`` when ``raising``.
+        """
+        request = self._ai_call_request(
+            to, partner, res_model, res_id, category, company, origin_key, dial, moment)
+        try:
+            decision = self._decide(request, raising=raising)
+        except ContactRefused as refused:
+            self._note_ai_refusal(refused.decision, partner, res_model, res_id, to, separate=True)
+            raise
+        if decision['verdict'] != 'allow':
+            self._note_ai_refusal(decision, partner, res_model, res_id, to, separate=False)
+            return decision
+        company = self.env['res.company'].sudo().browse(request.company_id)
+        consent, _code = self.env['connect.contact.consent']._ai_call_consent(
+            request.company_id, partner.id if partner else 0, request.e164, request.category,
+            commitment(self._commitment_key(), request.e164))
+        return dict(decision, consent_id=consent.id, request=request,
+                    disclosure=company._connect_ai_disclosure())
+
+    @contextlib.contextmanager
+    def _ai_call_admission(self, to, **kwargs):
+        """``_admit_ai_call``, with the admission open for the carrier client
+        below it while the call is dialed. Yields the decision."""
+        decision = self._admit_ai_call(to, **kwargs)
+        if decision['verdict'] != 'allow':
+            yield decision
+            return
+        with open_admission(decision['request']):
+            yield decision
+
+    @api.model
+    def _note_ai_refusal(self, decision, partner, res_model, res_id, to, separate):
+        """A chatter note on the partner and the originating record. Never raises."""
+        body = Markup('%s<br/>%s') % (
+            _('AI call to %(number)s not placed (%(code)s).', number=to or '?', code=decision.get('code') or ''),
+            escape(decision.get('user_message') or ''))
+
+        def post(env):
+            targets = []
+            if partner:
+                targets.append(env['res.partner'].browse(partner.id))
+            if res_model and res_id and res_model in env and not (
+                    partner and res_model == 'res.partner' and res_id == partner.id):
+                record = env[res_model].browse(res_id).exists()
+                if record and hasattr(record, 'message_post'):
+                    targets.append(record)
+            for target in targets:
+                target.sudo().message_post(body=body, message_type='comment', subtype_xmlid='mail.mt_note')
+
+        try:
+            if separate:
+                with self.env.registry.cursor() as cr:
+                    post(api.Environment(cr, self.env.uid, dict(self.env.context)))
+            else:
+                with self.env.cr.savepoint():
+                    post(self.env)
+        except Exception:
+            _logger.error('AI call refusal note for decision %s could not be posted.',
+                          decision.get('decision_id'), exc_info=True)
 
     @api.model
     def _stage_content(self, request, subject, key, coverage_hits):
@@ -664,6 +819,14 @@ class ContactGate(models.AbstractModel):
             if numbers:
                 kept.append(dict(message, numbers=numbers))
         return kept, refused
+
+
+def _known_zone(name):
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        return False
+    return name != 'Etc/Unknown'
 
 
 def _category_wrapper(original, category, basis):

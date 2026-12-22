@@ -58,3 +58,4 @@ from . import test_contact_sms
 from . import test_contact_revocation
 from . import test_contact_ledger
 from . import test_contact_register
+from . import test_ai_call_gate

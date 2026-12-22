@@ -2,6 +2,7 @@
     'name': 'Oduist Connect FreeSWITCH',
     'version': '19.0.2.1.13',
     'author': 'Oduist',
+    'website': 'https://www.harrison.consulting',
     'category': 'Phone',
     'summary': 'FreeSWITCH integration for Oduist Connect',
     'depends': ['connect', 'web'],

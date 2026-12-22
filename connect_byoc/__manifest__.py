@@ -1,13 +1,9 @@
 # -*- encoding: utf-8 -*-
 {
     "name": "Twilio BYOC",
-    "version": "1.1.8",
+    "version": "19.0.1.1.8",
     "author": "Oduist",
-    "price": 499,
-    "currency": "EUR",
-    "maintainer": "Oduist",
-    "live_test_url": "https://connect-demo-18.oduist.com/",
-    "support": "support@oduist.com",
+    "website": "https://www.harrison.consulting",
     "license": "Other proprietary",
     "category": "Phone",
     "summary": "Twilio Bring Your Own Carrier",

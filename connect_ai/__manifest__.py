@@ -1,12 +1,9 @@
 
 # -*- encoding: utf-8 -*-
 {
-    'name': 'Connect AI module',
-    'version': '1.0.7',
+    'name': 'Connect AI',
+    'version': '19.0.1.0.7',
     'author': 'Oduist, Harrison Consulting, LLC',
-    'price': 0,
-    'currency': 'EUR',
-    'maintainer': 'Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
     'license': 'Other proprietary',
     'category': 'Phone',

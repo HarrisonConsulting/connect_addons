@@ -2,6 +2,7 @@
     'name': 'Oduist Connect FreeSWITCH Website',
     'version': '19.0.1.0.0',
     'author': 'Oduist',
+    'website': 'https://www.harrison.consulting',
     'category': 'Phone',
     'summary': 'Website widgets for phone schedules',
     'depends': ['connect_freeswitch', 'website'],

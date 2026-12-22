@@ -2,13 +2,9 @@
 
 {
     'name': 'Connect Elevenlabs Helpdesk',
-    'version': '1.0.3',
+    'version': '19.0.1.0.3',
     'author': 'Oduist, Harrison Consulting, LLC',
-    'maintainer': 'Oduist',
-    'live_test_url': 'https://connect-demo-18.oduist.com/',
-    'price': 999,
-    'currency': 'EUR',
-    'support': 'support@oduist.com',
+    'website': 'https://www.harrison.consulting',
     'license': 'Other proprietary',
     'category': 'Phone',
     'summary': 'AI Helpdesk Ticket Management',
@@ -24,5 +20,5 @@
     'installable': True,
     'application': False,
     'auto_install': False,
-    'images': ['static/description/logo.png'],
+    'images': ['static/description/icon.png'],
 }

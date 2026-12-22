@@ -2,12 +2,9 @@
 
 {
     'name': 'Connect ElevenLabs',
-    'version': '1.10.0',
+    'version': '19.0.1.10.0',
     'author': 'Oduist, Harrison Consulting, LLC',
-    'maintainer': 'Oduist',
-    'price': 0,
-    'currency': 'EUR',
-    'support': 'support@oduist.com',
+    'website': 'https://www.harrison.consulting',
     'license': 'Other proprietary',
     'category': 'Phone',
     'summary': 'Connect ElevenLabs Conversational AI Integration',

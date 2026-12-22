@@ -2,12 +2,9 @@
 # -*- encoding: utf-8 -*-
 {
     'name': 'Connect Odoo Helpdesk module',
-    'version': '1.0.8',
+    'version': '19.0.1.0.8',
     'author': 'Oduist, Harrison Consulting, LLC',
-    'price': 0,
-    'currency': 'EUR',
-    'maintainer': 'Oduist',
-    'support': 'support@oduist.com',
+    'website': 'https://www.harrison.consulting',
     'license': 'Other proprietary',
     'category': 'Phone',
     'summary': 'Connect Odoo Helpdesk module',

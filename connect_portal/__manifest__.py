@@ -2,7 +2,7 @@
 {
     'name': 'Connect Portal',
     'version': '19.0.1.2.15',
-    'category': 'Telephony',
+    'category': 'Phone',
     'summary': 'Third-party phone support: external portal agents on the Connect queue engine',
     'description': """
 Connect Portal
@@ -23,7 +23,7 @@ relocated connect_enqueue components; and an in-portal softphone for answering
 queue calls.
     """,
     'author': 'Harrison Consulting, LLC',
-    'website': 'https://harrison.consulting',
+    'website': 'https://www.harrison.consulting',
     'license': 'Other proprietary',
     'depends': ['connect', 'connect_pbx', 'connect_enqueue', 'portal', 'website'],
     'data': [

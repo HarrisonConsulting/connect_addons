@@ -38,6 +38,6 @@ class TestQueueOwnership(TransactionCase):
             self.skipTest('queue_job is not installed')
         self.assertFalse(self.env['queue.job.channel'].search(
             [('name', 'in', ('twilio_queue', 'twilio_queue_retry'))]))
-        channel = self.env.ref('connect.channel_connect_queue', raise_if_not_found=False)
-        if channel:
-            self.assertEqual(channel.complete_name, 'root.connect_queue')
+        for channel in self.env['queue.job.channel'].search(
+                [('name', 'in', ('connect_queue', 'connect_queue_retry'))]):
+            self.assertEqual(channel.complete_name, 'root.' + channel.name)

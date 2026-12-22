@@ -3,9 +3,12 @@
 to connect, connect_twilio and connect_pbx.
 
 retire_map.csv names every external id, constraint and relation the two
-modules hold, and the module (and name) that owns it now. Rows are moved by
-exact name; a row whose new home already holds that name is dropped, since
-the new owner already records it. Anything the map does not name stops the
+modules hold, and the module (and name) that owns it now. The queue job
+channels have no new owner: connect does not depend on queue_job, so they
+stay as runner configuration under their new names without an external id. Rows are moved by
+exact name; a row whose new home already holds that name for the same record
+is dropped, since the new owner already records it, and one naming a
+different record stops the upgrade. Anything the map does not name stops the
 upgrade, so no record is left to be deleted with a module it no longer
 belongs to.
 """
@@ -44,12 +47,32 @@ def _module_ids(cr, names):
 
 
 def _move_xmlids(cr, rows):
+    """Move each named external id. When the new owner already holds the
+    name, the old row is dropped only if both name the same record. A row
+    with no new owner loses its external id and the record stays, unowned,
+    so no module's update deletes it."""
     moved = dropped = 0
     for row in rows:
+        if not row['new_module']:
+            cr.execute(
+                'DELETE FROM ir_model_data WHERE module = %s AND name = %s',
+                [row['old_module'], row['old_name']])
+            dropped += cr.rowcount
+            continue
         cr.execute(
-            'SELECT 1 FROM ir_model_data WHERE module = %s AND name = %s',
+            'SELECT model, res_id FROM ir_model_data WHERE module = %s AND name = %s',
             [row['new_module'], row['new_name']])
-        if cr.fetchone():
+        held = cr.fetchone()
+        if held:
+            cr.execute(
+                'SELECT model, res_id FROM ir_model_data WHERE module = %s AND name = %s',
+                [row['old_module'], row['old_name']])
+            old = cr.fetchone()
+            if old and old != held:
+                raise RuntimeError(
+                    '%s.%s names %s(%s) but %s.%s already names %s(%s)' % (
+                        row['old_module'], row['old_name'], old[0], old[1],
+                        row['new_module'], row['new_name'], held[0], held[1]))
             cr.execute(
                 'DELETE FROM ir_model_data WHERE module = %s AND name = %s',
                 [row['old_module'], row['old_name']])
@@ -63,13 +86,27 @@ def _move_xmlids(cr, rows):
 
 
 def _move_owned(cr, table, rows, ids):
+    """Move each named constraint or relation. When the new owner already
+    holds the name, the old row is dropped only if both describe the same
+    model (and, for a constraint, the same kind)."""
+    columns = 'model, type' if table == 'ir_model_constraint' else 'model'
     moved = dropped = 0
     for row in rows:
         old_id, new_id = ids[row['old_module']], ids[row['new_module']]
         cr.execute(
-            'SELECT 1 FROM {} WHERE module = %s AND name = %s'.format(table),
+            'SELECT {} FROM {} WHERE module = %s AND name = %s'.format(columns, table),
             [new_id, row['new_name']])
-        if cr.fetchone():
+        held = cr.fetchone()
+        if held:
+            cr.execute(
+                'SELECT {} FROM {} WHERE module = %s AND name = %s'.format(columns, table),
+                [old_id, row['old_name']])
+            old = cr.fetchone()
+            if old and old != held:
+                raise RuntimeError(
+                    '%s %s of %s describes %s but %s already holds it as %s' % (
+                        table, row['old_name'], row['old_module'], old,
+                        row['new_module'], held))
             cr.execute(
                 'DELETE FROM {} WHERE module = %s AND name = %s'.format(table),
                 [old_id, row['old_name']])

@@ -49,9 +49,6 @@ export async function mountPhoneLines(orm, browserSessionNonce) {
         sysTrayRegistry.add('connectPhoneSysTray', {Component: PhoneSysTray, props: {bus}})
         mainComponents.add('connectPhone', {Component: Phone, props: {bus, lines, browserSessionNonce, mintError: error}})
     }
-    else if (!error) {
-        console.log('Web Phone is not enabled for user.')
-    }
 }
 
 export const phoneService = {
@@ -60,8 +57,6 @@ export const phoneService = {
         const pathname = document.location.pathname
         if (pathname.includes("/odoo")) {
             await mountPhoneLines(orm, getBrowserSessionNonce())
-        } else {
-            console.log(`[Phone] Doesn't work on path: ${pathname}`)
         }
     }
 }

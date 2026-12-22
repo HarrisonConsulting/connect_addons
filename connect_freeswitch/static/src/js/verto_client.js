@@ -125,7 +125,6 @@ export class VertoClient {
                 this.ws = new WebSocket(this.socketUrl);
                 
                 this.ws.onopen = async () => {
-                    console.log('[Verto] WebSocket connected');
                     this.reconnectAttempt = 0;
                     this._clearReconnectTimer();
                     
@@ -156,7 +155,6 @@ export class VertoClient {
                 };
                 
                 this.ws.onclose = (event) => {
-                    console.log('[Verto] WebSocket closed:', event.code, event.reason);
                     this._stopHeartbeat();
                     this._rejectPendingRequests('Connection closed');
                     
@@ -194,7 +192,6 @@ export class VertoClient {
     _scheduleReconnect() {
         if (this.intentionalDisconnect) return;
         if (this.reconnectAttempt >= this.maxReconnectAttempts) {
-            console.log('[Verto] Max reconnect attempts reached');
             this._setState('error');
             this.onError('Connection lost. Max reconnect attempts reached.');
             return;
@@ -205,7 +202,6 @@ export class VertoClient {
             this.maxReconnectDelay
         );
         
-        console.log(`[Verto] Reconnecting in ${Math.round(delay)}ms (attempt ${this.reconnectAttempt + 1})`);
         this._setState('reconnecting');
         
         this.reconnectTimer = setTimeout(async () => {
@@ -231,7 +227,6 @@ export class VertoClient {
         
         this.heartbeatTimer = setInterval(() => {
             if (Date.now() - this.lastPong > this.heartbeatInterval * 2) {
-                console.log('[Verto] Heartbeat timeout, reconnecting...');
                 this.ws?.close();
                 return;
             }
@@ -262,7 +257,6 @@ export class VertoClient {
     async _attemptCallRecovery() {
         if (!this.currentCall || !this.currentCall.callId) return;
         
-        console.log('[Verto] Attempting call recovery for:', this.currentCall.callId);
         
         try {
             await this._sendRpc('verto.attach', {
@@ -272,7 +266,6 @@ export class VertoClient {
                 }
             });
         } catch (error) {
-            console.log('[Verto] Call recovery failed, call may have ended:', error);
             this._cleanupCall();
         }
     }
@@ -303,7 +296,6 @@ export class VertoClient {
             params: params
         };
         
-        console.log('[Verto] Sending:', method, params);
         this.ws.send(JSON.stringify(message));
         
         return new Promise((resolve, reject) => {
@@ -340,7 +332,6 @@ export class VertoClient {
                 sessid: this.sessionId
             });
             
-            console.log('[Verto] Login successful');
             this._setState('registered');
             return result;
         } catch (error) {
@@ -352,7 +343,6 @@ export class VertoClient {
     }
 
     _handleMessage(msg) {
-        console.log('[Verto] Received:', msg);
         
         if (msg.id && this.pendingRequests.has(msg.id)) {
             const { resolve, reject } = this.pendingRequests.get(msg.id);
@@ -400,8 +390,6 @@ export class VertoClient {
             case 'verto.event':
                 this._handleVertoEvent(params);
                 break;
-            default:
-                console.log('[Verto] Unhandled event:', method);
         }
         
         if (msg.id) {
@@ -429,13 +417,11 @@ export class VertoClient {
     }
     
     async _handleAttach(params) {
-        console.log('[Verto] Received attach (call recovery):', params);
 
         const callId = params.callID || (params.dialogParams || {}).callID;
 
         // Only recover our active call, ignore stale sessions
         if (!this.currentCall || this.currentCall.callId !== callId) {
-            console.log('[Verto] Ignoring attach for unknown call:', callId);
             return;
         }
 
@@ -484,7 +470,6 @@ export class VertoClient {
     }
     
     _handlePunt(params) {
-        console.log('[Verto] Server punt received:', params);
         this.intentionalDisconnect = true;
         this._cleanupCall();
         this._setState('error');
@@ -499,7 +484,6 @@ export class VertoClient {
     }
     
     _handleDialogState(state) {
-        console.log('[Verto] Dialog state:', state);
         switch (state) {
             case 'trying':
             case 'early':
@@ -516,7 +500,6 @@ export class VertoClient {
     }
 
     async _handleAnswer(params) {
-        console.log('[Verto] Call answered');
         
         if (params.sdp && this.peerConnection) {
             try {
@@ -545,12 +528,10 @@ export class VertoClient {
     }
 
     _handleBye(params) {
-        console.log('[Verto] Call ended');
         this._cleanupCall();
     }
 
     async _handleInvite(params) {
-        console.log('[Verto] Incoming call:', params);
         const dp = params.dialogParams || {};
 
         const callerName = params.caller_id_name || dp.caller_id_name || '';
@@ -568,7 +549,6 @@ export class VertoClient {
         // mod_verto passes verto_h_* vars flat in params with prefix preserved
         const autoAnswer = params.verto_h_auto_answer;
         if (autoAnswer === 'true' || autoAnswer === true) {
-            console.log('[Verto] Auto-answering call (click-to-call)');
             try {
                 await this.answer();
                 return;
@@ -620,7 +600,6 @@ export class VertoClient {
         };
         
         pc.oniceconnectionstatechange = () => {
-            console.log('[Verto] ICE connection state:', pc.iceConnectionState);
             if (pc.iceConnectionState === 'failed') {
                 this.onError('Connection quality issues detected');
             }

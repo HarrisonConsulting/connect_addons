@@ -31,9 +31,6 @@ ACTIVE_STAGES = (
     'safety', 'fcc_revocation', 'revocation_reach', 'coverage', 'category',
     'consent', 'schedule', 'agent', 'content',
 )
-# Reads made before the stages whose value the honour readers take. A fault in
-# one is a fault before ``fcc_revocation`` on a path that honours a revocation.
-HONOUR_INPUTS = frozenset({'commitment_key', 'sms_source'})
 UNSEALED_ALERT_MINUTES = 10
 
 
@@ -125,31 +122,18 @@ class ContactGate(models.AbstractModel):
 
     @api.model
     def _fault_hit(self, request, where, error):
-        """The ``gate_error`` for a fault in a read made before the stages.
+        """The ``gate_error`` for a fault in a read made before the stages."""
+        return self._gate_error(request, False, {'stage': where, 'error': error})
 
-        A fault in an honour input, on a path that honours a revocation, is a
-        fault before ``fcc_revocation`` and takes that class's state, so it
-        refuses while the class is enforced. Every other such fault is observed.
-        """
-        detail = {'stage': where, 'error': error}
-        if request.channel == 'ai_voice':
-            return {
-                'code': 'gate_error', 'deny_class': 'consent',
-                'verdict': get_code('gate_error').verdict, 'enforced': True, 'detail': detail,
-            }
-        if where in HONOUR_INPUTS and honour_rows(request.origin_key, request.channel):
-            faults = []
-            state = self._stage_state(request.company_id, 'fcc_revocation', faults)
-            if faults:
-                detail['state_error'] = faults[0][1]
-            return {
-                'code': 'gate_error', 'deny_class': 'fcc_revocation',
-                'verdict': get_code('gate_error').verdict,
-                'enforced': state == 'enforce', 'detail': detail,
-            }
+    @api.model
+    def _gate_error(self, request, deny_class, detail):
+        """A fault of the gate itself. It refuses an AI call and is recorded
+        and admitted on every other channel: a human call or text still goes
+        out when the gate cannot decide it."""
+        ai = request.channel == 'ai_voice'
         return {
-            'code': 'gate_error', 'deny_class': False, 'verdict': get_code('gate_error').verdict,
-            'enforced': False, 'detail': detail,
+            'code': 'gate_error', 'deny_class': deny_class or ('consent' if ai else False),
+            'verdict': get_code('gate_error').verdict, 'enforced': ai, 'detail': detail,
         }
 
     @api.model
@@ -186,11 +170,11 @@ class ContactGate(models.AbstractModel):
 
         Every read runs in a savepoint, so a fault leaves the caller's
         transaction usable and becomes a ``gate_error`` hit of the stage it
-        happened in or feeds. A class whose enforcement state cannot be read
-        takes its default, so a fault in ``safety``, or in ``fcc_revocation``
-        on a path that honours a revocation, refuses. A fault in any other
-        stage is observed. ``fcc_revocation`` runs only where the path honours
-        a revocation; elsewhere it has nothing to read.
+        happened in or feeds. A ``gate_error`` refuses an AI call and is
+        recorded and admitted on every other channel; a hit a stage finds,
+        such as the kill switch or an opt-out, is enforced by its class.
+        ``fcc_revocation`` runs only where the path honours a revocation;
+        elsewhere it has nothing to read.
 
         With ``raising``, an enforced refusal is written on its own committed
         cursor and raised as ``ContactRefused``. Otherwise the decision is
@@ -261,14 +245,17 @@ class ContactGate(models.AbstractModel):
             name = 'gate_error'
         elif code.deny_class:
             deny_class = code.deny_class
+        if name == 'gate_error':
+            return self._gate_error(request, deny_class, detail)
         if deny_class != stage:
             faults = []
             state = self._stage_state(request.company_id, deny_class, faults)
             if faults:
                 detail.update(state_error=faults[0][1])
-        verdict = get_code(name).verdict
+                if request.channel == 'ai_voice':
+                    return self._gate_error(request, deny_class, detail)
         return {
-            'code': name, 'deny_class': deny_class, 'verdict': verdict,
+            'code': name, 'deny_class': deny_class, 'verdict': code.verdict,
             'enforced': state == 'enforce', 'detail': detail,
         }
 
@@ -530,6 +517,13 @@ class ContactGate(models.AbstractModel):
         }
         refused = verdict != 'allow'
         decision_id = self._write_decision(vals, separate=refused and raising)
+        if not decision_id and not refused and request.channel == 'ai_voice':
+            # An AI call goes out only on a recorded decision.
+            unrecorded = self._gate_error(request, 'consent', {'stage': 'ledger', 'error': 'unrecorded'})
+            vals.update(verdict=unrecorded['verdict'], code='gate_error', deny_class='consent', enforced=True)
+            verdict = vals['verdict']
+            enforced = [unrecorded]
+            refused = True
         code = get_code(vals['code']) if vals['code'] else None
         shape = {
             'verdict': verdict,
@@ -555,8 +549,8 @@ class ContactGate(models.AbstractModel):
     def _write_decision(self, vals, separate=False):
         """Append the decision. Returns its id, or 0 when the write failed.
 
-        A failed write never changes the verdict: an allow stays an allow and
-        a refusal stands.
+        A refusal stands whether or not it is written; ``_conclude`` refuses
+        an allowed AI call whose decision could not be written.
         """
         try:
             if separate:

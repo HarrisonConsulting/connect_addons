@@ -76,48 +76,52 @@ class TestContactFaults(ContactCommon):
         self._assert_caller_transaction_usable(partner)
 
     @mute_logger('odoo.sql_db')
-    def test_safety_state_read_fault_refuses_and_keeps_caller_transaction_usable(self):
+    def test_safety_state_read_fault_admits_the_sms_and_keeps_caller_transaction_usable(self):
         partner = self.env['res.partner'].create({'name': 'Before the gate'})
         sms = self._queued_sms()
         with self._state_fault_in('safety'), \
                 self.assertLogs('odoo.addons.connect.models.contact_gate', level='ERROR'):
             sms._send_with_api(FakeIapApi(self.env), unlink_sent=False)
-        self.assertEqual(FakeIapApi.sent, [])
+        self.assertEqual(FakeIapApi.sent, [sms.uuid])
         row = self.decisions(origin_key='iap')[-1]
-        self.assertEqual((row.verdict, row.code, row.deny_class, row.enforced),
-                         ('deny', 'gate_error', 'safety', True))
+        self.assertEqual((row.verdict, row.would_verdict, row.code, row.deny_class, row.enforced),
+                         ('allow', 'deny', 'gate_error', 'safety', False))
         self.assertIn('safety', self._gate_error_stages(row))
         self._assert_caller_transaction_usable(partner)
 
     @mute_logger('odoo.sql_db')
-    def test_fcc_revocation_state_read_fault_refuses_an_honoured_revocation_only(self):
+    def test_kill_switch_refuses_while_the_safety_state_is_unreadable(self):
+        sms = self._queued_sms()
+        with self.kill_switch(), self._state_fault_in('safety'), \
+                self.assertLogs('odoo.addons.connect.models.contact_gate', level='ERROR'):
+            sms._send_with_api(FakeIapApi(self.env), unlink_sent=False)
+        self.assertEqual(FakeIapApi.sent, [])
+        row = self.decisions(origin_key='iap')[-1]
+        self.assertEqual((row.verdict, row.code, row.enforced), ('deny', 'kill_switch', True))
+
+    @mute_logger('odoo.sql_db')
+    def test_fcc_revocation_state_read_fault_keeps_an_honoured_revocation(self):
         with self._honoured_revocation(), self._state_fault_in('fcc_revocation'), \
                 self.assertLogs('odoo.addons.connect.models.contact_gate', level='ERROR'):
             refused = self.refusal(
                 self.gate._decide, self.request(origin='honoured_origin', to=REVOKED), raising=True)
-            call = self.gate._decide(self.request(origin='honoured_origin', channel='call', to=REVOKED))
-            other = self.gate._decide(self.request(origin='iap', to=REVOKED))
+            admitted = self.gate._decide(self.request(origin='honoured_origin', to=NUMBER))
         self.assertEqual((refused['code'], refused['deny_class'], refused['enforced']),
-                         ('gate_error', 'fcc_revocation', True))
-        self.assertIn(('recipient_opted_out', 'fcc_revocation'), self.hits(refused))
-        row = self.decisions(id=refused['decision_id'])
-        self.assertIn('fcc_revocation', self._gate_error_stages(row))
-        for decision in (call, other):
-            self.assertEqual(decision['verdict'], 'allow')
-            self.assertNotIn(('gate_error', 'fcc_revocation'), self.hits(decision))
+                         ('recipient_opted_out', 'fcc_revocation', True))
+        self.assertIn(('gate_error', 'fcc_revocation'), self.hits(refused))
+        self.assertEqual((admitted['verdict'], admitted['enforced']), ('allow', False))
+        self.assertIn(('gate_error', 'fcc_revocation'), self.hits(admitted))
 
-    def test_honour_input_fault_refuses_only_on_honoured_paths(self):
+    def test_honour_input_fault_is_recorded_and_admits(self):
         with self._honoured_revocation(), \
                 patch.object(self._gate_class(), '_commitment_key', side_effect=RuntimeError('key unreadable')), \
                 self.assertLogs('odoo.addons.connect.models.contact_gate', level='ERROR'):
-            with self.assertRaises(ContactRefused) as caught:
-                self.gate._decide(self.request(origin='honoured_origin', to=NUMBER), raising=True)
+            honoured = self.gate._decide(self.request(origin='honoured_origin', to=NUMBER), raising=True)
             other = self.gate._decide(self.request(origin='iap', to=NUMBER))
-        refused = caught.exception.decision
-        self.assertEqual((refused['code'], refused['deny_class'], refused['enforced']),
-                         ('gate_error', 'fcc_revocation', True))
-        self.assertEqual((other['verdict'], other['enforced']), ('allow', False))
-        self.assertIn(('gate_error', False), self.hits(other))
+        for decision in (honoured, other):
+            self.assertEqual((decision['verdict'], decision['would_verdict'], decision['enforced']),
+                             ('allow', 'deny', False))
+            self.assertIn(('gate_error', False), self.hits(decision))
 
     def test_lock_timeout_read_fault_is_observed_and_the_sms_sends(self):
         sms = self._queued_sms()
@@ -190,21 +194,16 @@ class TestContactFaults(ContactCommon):
         cr.execute("SELECT current_setting('lock_timeout')")
         self.assertEqual(cr.fetchone()[0], '7s')
 
-    def test_fcc_revocation_fault_denies_only_on_honoured_paths(self):
+    def test_fcc_revocation_fault_is_recorded_and_admits(self):
         def reader(env, request, subject):
             raise RuntimeError('honour source unreadable')
 
         with self.honour('test_fault', ('honoured_origin',), ('sms',), reader), \
                 self.assertLogs('odoo.addons.connect.models.contact_gate', level='ERROR'):
-            with self.assertRaises(ContactRefused) as caught:
-                self.gate._decide(self.request(origin='honoured_origin'), raising=True)
-            other = self.gate._decide(self.request(origin='iap'))
+            honoured = self.gate._decide(self.request(origin='honoured_origin'), raising=True)
             call = self.gate._decide(self.request(origin='honoured_origin', channel='call'))
-        refused = caught.exception.decision
-        self.assertEqual((refused['code'], refused['deny_class']), ('gate_error', 'fcc_revocation'))
-        self.assertTrue(refused['enforced'])
-        self.assertEqual(other['verdict'], 'allow')
-        self.assertNotEqual(other['code'], 'gate_error')
+        self.assertEqual((honoured['verdict'], honoured['code'], honoured['deny_class'], honoured['enforced']),
+                         ('allow', 'gate_error', 'fcc_revocation', False))
         self.assertEqual(call['verdict'], 'allow')
 
     def test_unregistered_code_takes_its_stage_class(self):

@@ -4,7 +4,9 @@ from unittest.mock import patch
 
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests import new_test_user, tagged
+from odoo.tools import mute_logger
 
+from ..tools.contact_contract import Hit
 from .common_contact import ContactCommon
 
 NUMBER = '+12025550142'
@@ -165,9 +167,11 @@ class TestAiCallGate(ContactCommon):
         self.assertEqual(decision['verdict'], 'allow')
         self.assertEqual(decision['consent_id'], consent.id)
         self.assertEqual(decision['disclosure'], self.company._connect_ai_disclosure())
+        self.assertEqual(decision['category'], 'transactional')
         call = self.env['connect.call'].sudo().create({'called': NUMBER})
-        call._record_ai_disclosure(decision['disclosure'], consent)
+        call._record_ai_disclosure(decision['disclosure'], consent, decision['category'])
         self.assertEqual(call.ai_consent_id, consent)
+        self.assertEqual(call.ai_call_category, 'transactional')
         self.assertTrue(call.ai_disclosed_at)
         self.assertEqual(call.ai_disclosure_text, decision['disclosure'])
 
@@ -179,6 +183,40 @@ class TestAiCallGate(ContactCommon):
     def test_observe_state_does_not_relax_ai_calls(self):
         self.set_state('consent', 'observe')
         self.assert_refused(self.refused(), 'consent_missing')
+
+    # 11: a fault of the gate refuses an AI call in every stage
+    @mute_logger('odoo.addons.connect.models.contact_gate')
+    def test_gate_fault_in_any_stage_refuses(self):
+        self.grant()
+        for stage in ('revocation_reach', 'coverage', 'category', 'consent', 'schedule', 'content'):
+            with self.subTest(stage=stage), patch.object(
+                    type(self.Gate), '_stage_%s' % stage, side_effect=RuntimeError('boom')):
+                decision = self.admit(raising=False)
+                self.assertEqual((decision['verdict'], decision['code'], decision['enforced']),
+                                 ('deny', 'gate_error', True))
+
+    @mute_logger('odoo.addons.connect.models.contact_gate')
+    def test_state_read_fault_refuses(self):
+        self.grant()
+        with patch.object(type(self.Gate), '_state', side_effect=RuntimeError('unreadable')):
+            decision = self.admit(raising=False)
+        self.assertEqual((decision['verdict'], decision['code'], decision['enforced']),
+                         ('deny', 'gate_error', True))
+
+    def test_unregistered_code_refuses(self):
+        self.grant()
+        with self.no_unregistered_raise(), patch.object(
+                type(self.Gate), '_stage_category', return_value=[Hit('no_such_code')]):
+            decision = self.admit(raising=False)
+        self.assertEqual((decision['verdict'], decision['code']), ('deny', 'gate_error'))
+
+    @mute_logger('odoo.addons.connect.models.contact_gate')
+    def test_unrecorded_decision_refuses(self):
+        self.grant()
+        Decision = type(self.env['connect.contact.decision'])
+        with patch.object(Decision, '_append', side_effect=RuntimeError('ledger down')):
+            decision = self.admit(raising=False)
+        self.assertEqual((decision['verdict'], decision['code']), ('deny', 'gate_error'))
 
     # 12
     def test_human_call_takes_no_ai_decision(self):

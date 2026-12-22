@@ -142,8 +142,9 @@ class ContactHttpClient(HttpClient):
     def _admit_after_fault(self, resource, data, error):
         """Decide a request whose admission faulted, through every stage.
 
-        An honoured revocation, or a fault in an enforced stage, refuses it.
-        Otherwise it goes ahead as it would without the gate.
+        An honoured revocation or another enforced hit refuses it, and so
+        does the fault itself on an AI call. On every other channel the fault
+        is recorded and the request goes ahead.
         """
         env = self.env
         gate = env['connect.contact.gate']

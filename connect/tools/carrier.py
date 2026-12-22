@@ -11,12 +11,18 @@ from dataclasses import dataclass, field
 # What a leg ended as, whatever the carrier calls it.
 OUTCOMES = ('answered', 'completed', 'busy', 'no_answer', 'failed', 'canceled')
 
+# The outcomes after which the leg is gone.
+ENDED = frozenset(('completed', 'busy', 'no_answer', 'failed', 'canceled'))
+
+# Who answered an originated leg.
+ANSWERED_BY = ('human', 'machine', 'unknown')
+
 EVENT_KINDS = (
     'inbound', 'caller_left', 'caller_status',
     'agent_answered', 'agent_leg_ended',
     'room_started', 'room_ended', 'participant_joined', 'participant_left',
     'supervisor_left', 'gather_result', 'recording_ready', 'amd_result',
-    'callout_status', 'callout_action',
+    'callback_status', 'callout_status', 'callout_action',
 )
 
 
@@ -91,12 +97,21 @@ VERBS = (Say, Play, Pause, Gather, Record, Park, Dial, Redirect, Leave, Hangup)
 
 @dataclass(frozen=True)
 class CarrierEvent:
+    """What happened, on which leg and in which room.
+
+    `room_ref` is the carrier's own reference for the room and `room_name`
+    the name core gave it (connect.task.conference_name). `caller` is the
+    number or address the call came from.
+    """
     kind: str
     leg_ref: str = None
     parent_ref: str = None
     room_ref: str = None
+    room_name: str = None
+    caller: str = None
     outcome: str = None
     digits: str = None
+    answered_by: str = None
     params: dict = field(default_factory=dict, compare=False, hash=False)
 
     def __post_init__(self):
@@ -104,3 +119,9 @@ class CarrierEvent:
             raise ValueError('Unknown carrier event kind: %s' % self.kind)
         if self.outcome is not None and self.outcome not in OUTCOMES:
             raise ValueError('Unknown call outcome: %s' % self.outcome)
+        if self.answered_by is not None and self.answered_by not in ANSWERED_BY:
+            raise ValueError('Unknown answerer: %s' % self.answered_by)
+
+    @property
+    def ended(self):
+        return self.outcome in ENDED

@@ -84,54 +84,26 @@ class Queue(models.Model):
         """
         q = self.sudo().browse(q_id)
         debug(self, 'On queue action: %s' % json.dumps(request, indent=2))
-
-        # Update sid
-        q.write({
-            'sid': request.get('QueueSid'),
-        })
-
+        q.write({'sid': request.get('QueueSid')})
         caller_sid = request.get('CallSid')
         queue_result = request.get('QueueResult', '')
-
-        task = self.env['connect.task'].sudo().search([
-            ('caller_sid', '=', caller_sid),
-            ('queue_id', '=', q.id),
-            ('state', 'in', ('pending', 'offered')),
-        ], limit=1)
-
-        if task:
-            if queue_result == 'hangup':
-                # Caller hung up while waiting.
-                task.write({
-                    'state': 'abandoned',
-                    'ended_at': fields.Datetime.now(),
-                    'abandoned_at': fields.Datetime.now(),
-                })
-                logger.info('Task %s abandoned - caller hung up', task.id)
-            elif queue_result == 'error':
-                error_code = request.get('ErrorCode', 'Unknown')
-                error_msg = request.get('ErrorMessage', 'No message provided')
-                full_error = f'Queue error [{error_code}]: {error_msg}'
-                logger.error('Queue %s error for caller %s', q.name, caller_sid)
-                logger.error('Error details: %s', full_error)
-                logger.error(
-                    'Full request: %s',
-                    json.dumps(sanitize_payload(request), indent=2))
-                task.write({
-                    'state': 'failed',
-                    'ended_at': fields.Datetime.now(),
-                })
-        else:
-            if queue_result == 'error':
-                error_code = request.get('ErrorCode', 'Unknown')
-                error_msg = request.get('ErrorMessage', 'No message provided')
-                logger.error(
-                    'Queue %s error - no task found for caller %s',
-                    q.name, caller_sid)
-                logger.error('Error [%s]: %s', error_code, error_msg)
-                logger.error(
-                    'Full request: %s',
-                    json.dumps(sanitize_payload(request), indent=2))
+        Task = self.env['connect.task'].sudo()
+        if queue_result == 'hangup':
+            event = self.env['connect.carrier'].carrier_event(
+                'twilio', request, kind='caller_left')
+            Task.on_carrier_event('twilio', event)
+        elif queue_result == 'error':
+            logger.error(
+                'Queue %s error [%s] for caller %s: %s', q.name,
+                request.get('ErrorCode', 'Unknown'), caller_sid,
+                json.dumps(sanitize_payload(request), indent=2))
+            task = Task.search([
+                ('caller_sid', '=', caller_sid),
+                ('queue_id', '=', q.id),
+                ('state', 'in', ('pending', 'offered')),
+            ], limit=1)
+            if task:
+                task._fail_holding('queue_error')
 
         if q.disconnect_app:
             return q.disconnect_app.render(request)
@@ -147,9 +119,9 @@ class Queue(models.Model):
         re-requests while the caller waits for an agent. It returns only
         conference-waitUrl-legal verbs (``<Say>``/``<Play>``/``<Pause>``/
         ``<Redirect>``) — Twilio ignores ``<Gather>``/``<Record>``/
-        ``<Hangup>`` for a waiting participant, so overflow + callback-offer
-        are driven by REST-redirecting the caller leg out of the conference
-        (see :meth:`_render_conference_wait`).
+        ``<Hangup>`` for a waiting participant, so the queue's overflow and
+        callback offer (connect.queue.on_hold) REST-redirect the caller leg
+        out of the conference.
 
         connect.task is the single source of truth. The task is normally
         created in :meth:`render`; we resolve it here and create defensively
@@ -163,20 +135,15 @@ class Queue(models.Model):
             return pretty_xml(
                 '<?xml version="1.0" encoding="UTF-8"?>'
                 '<Response><Pause length="10"/></Response>')
-        return q._render_conference_wait(task, request)
+        return q.on_hold('twilio', task, request)
 
     def _get_or_create_inbound_task(self, request):
         """The task of the inbound caller on Twilio leg `request['CallSid']`."""
         self.ensure_one()
         request = request or {}
-        task = self._admit_inbound_task(
-            request.get('CallSid'), request.get('From'), request.get('From'))
-        if task and not task.tool_id:
-            tool = self.env['connect.tool'].sudo().search(
-                [('adapter', '=', 'twilio')], limit=1)
-            if tool:
-                task.tool_id = tool
-        return task
+        return self._admit_inbound_task(
+            request.get('CallSid'), request.get('From'), request.get('From'),
+            provider='twilio')
 
     def _conf_status_url(self):
         """Absolute URL of the standard-path conference statusCallback.
@@ -190,99 +157,41 @@ class Queue(models.Model):
         return urljoin(
             api_url, 'twilio/webhook/queue/task_conference_status')
 
-    def _caller_conference_twiml(self, task):
-        """Caller-leg TwiML: join the per-task conference and hold on the
-        waitUrl until an agent (``startConferenceOnEnter=true``) joins.
+    def _hold_twiml(self, task, decision, request=None):
+        """The hold markup for `task` once the queue decided `decision`.
 
-        Conference flags (caller leg):
-          startConferenceOnEnter=false — conference does NOT start (caller
-            hears the waitUrl hold loop) until an agent joins.
-          endConferenceOnExit=true     — caller hangup tears the room down,
-            releasing the agent leg.
-          beep=false                   — no join beep.
-
-        The conference ``statusCallback`` drives caller abandon detection +
-        Conference SID capture for supervisor monitor/coach/barge.
+        A rejoined caller holds in the bridge room; everyone else in the
+        task's room on the conference waitUrl, which honours only
+        ``<Say>``/``<Play>``/``<Pause>``/``<Redirect>``. A caller being moved
+        out (overflow, callback offer) gets the plain loop while the move
+        lands; a custom wait app replaces the loop for a caller who keeps
+        holding.
         """
         self.ensure_one()
-        conference_name = task._ensure_conference_name()
-        wait_url = self.wait_url
-        conf_status_url = self._conf_status_url()
-        # One-time entry greeting BEFORE the <Dial><Conference>: it plays once
-        # on entry, then the caller joins the conference and hears the hold
-        # loop. The conference XML below is left intact; we only prepend the
-        # greeting verb.
-        greeting_xml = self._greeting_verb_xml(task)
-        twiml = (
-            '<?xml version="1.0" encoding="UTF-8"?>'
-            '<Response>'
-            f'{greeting_xml}'
-            '<Dial>'
-            f'<Conference startConferenceOnEnter="false" '
-            f'endConferenceOnExit="true" beep="false" '
-            f'waitUrl="{wait_url}" waitMethod="POST" '
-            f'statusCallback="{conf_status_url}" '
-            f'statusCallbackEvent="start end join leave" '
-            f'statusCallbackMethod="POST">{conference_name}</Conference>'
-            '</Dial>'
-            '</Response>'
-        )
-        debug(self, 'Caller conference render: {}'.format(pretty_xml(twiml)))
-        return pretty_xml(twiml)
-
-    def _render_conference_wait(self, task, request):
-        """Conference waitUrl body: overflow / callback-offer / position+music.
-
-        Only ``<Say>``/``<Play>``/``<Pause>``/``<Redirect>`` are honored by
-        Twilio for a waiting conference participant. Overflow and the
-        callback-offer IVR (which need ``<Hangup>``/``<Record>``/``<Gather>``)
-        are therefore performed by REST-redirecting the caller leg OUT of the
-        conference; this handler returns the in-conference hold loop.
-        """
-        self.ensure_one()
-        caller_sid = (
-            (request.get('CallSid') if request else None) or task.caller_sid)
-
-        # Max-wait overflow — re-evaluated every waitUrl re-poll (the
-        # <Redirect/> loop), mirroring the old <Enqueue> wait loop. The
-        # state guard stops a re-poll AFTER overflow already fired (state is
-        # now timed_out / failed) from pushing a second overflow TwiML, which
-        # could interrupt an in-progress voicemail <Record>.
-        if (self.max_wait_time and self.max_wait_time > 0 and task.entered_at
-                and task.state in ('pending', 'offered')):
-            wait_duration = (
-                fields.Datetime.now() - task.entered_at).total_seconds()
-            if wait_duration >= self.max_wait_time:
-                logger.info(
-                    '[queue] event=conference_overflow task_id=%s queue_id=%s '
-                    'wait=%ss max=%ss', task.id, self.id, int(wait_duration),
-                    self.max_wait_time)
-                overflow_twiml = self._handle_queue_overflow(task)
-                self._push_twiml_to_call(caller_sid, overflow_twiml, task)
-                return self._wait_hold_twiml(task)
-
-        # Callback offer (set by an EWT workflow rule) — one-shot IVR.
-        # Clear callback_offer_eligible BEFORE pushing the offer so a waitUrl
-        # re-poll (the caller is REST-redirected out, then re-joins on no
-        # input) does not see the flag still True and extract the caller again
-        # — an infinite extraction loop that leaves a dialed agent in an empty
-        # room. callback_offer_eligible is a stored, writable Boolean on
-        # connect.task, so writing False is the correct one-shot guard.
-        if (task.callback_offer_eligible
-                and self._prompt_audio('callback_offer_audio_id')):
-            logger.info(
-                '[queue] event=conference_callback_offer task_id=%s '
-                'queue_id=%s', task.id, self.id)
-            task.sudo().write({'callback_offer_eligible': False})
-            offer_twiml = self._render_callback_offer_twiml(task)
-            self._push_twiml_to_call(caller_sid, offer_twiml, task)
+        if task.is_bridge:
+            return self._bridge_hold_twiml(task, decision)
+        if decision != 'hold':
             return self._wait_hold_twiml(task)
-
-        # Custom wait app overrides the default loop.
         if self.wait_app:
-            return self.wait_app.render(request)
-
+            return self.wait_app.render(request or {})
         return self._wait_hold_twiml(task, announce_position=True)
+
+    def _bridge_hold_twiml(self, task, decision):
+        """Hold markup in a rejoined caller's bridge room: the hold audio
+        once, then ``<Redirect/>`` so Twilio asks again and the queue can
+        re-decide."""
+        self.ensure_one()
+        if decision == 'overflow':
+            return ('<?xml version="1.0" encoding="UTF-8"?>'
+                    '<Response><Pause length="5"/></Response>')
+        audio = self._prompt_audio('bridge_hold_audio_id')
+        url = audio.get_play_url(record=task) if audio else None
+        if url:
+            return (f'<?xml version="1.0" encoding="UTF-8"?>'
+                    f'<Response><Play>{url}</Play>'
+                    f'<Redirect/></Response>')
+        return ('<?xml version="1.0" encoding="UTF-8"?>'
+                '<Response><Pause length="60"/><Redirect/></Response>')
 
     def _wait_hold_twiml(self, task, announce_position=False):
         """In-conference hold loop — conference-waitUrl-legal verbs only.
@@ -431,18 +340,6 @@ class Queue(models.Model):
                     'audio_id=%s', self.id, audio.id)
         return f'<Say>{_xml_escape(literal)}</Say>'
 
-    def _greeting_verb_xml(self, task):
-        """One-time entry greeting verb XML. Resolves the per-queue
-        greeting_audio_id, falling back to the seeded global record and then
-        to a literal. Returns '' only when nothing at all is configured AND no
-        seed exists (defensive — the seed ships with the module)."""
-        self.ensure_one()
-        literal = (
-            'Thank you for calling. All of our agents are currently busy. '
-            'Please hold and the next available agent will assist you.')
-        audio = self._prompt_audio('greeting_audio_id', 'audio_queue_greeting')
-        return self._audio_verb_xml(audio, task, literal)
-
     def _position_verb_xml(self, task, position):
         """Position-announcement verb XML for position > 1. {position} is a
         SYNTHETIC token (no connect.task field), so it is substituted via
@@ -509,9 +406,9 @@ class Queue(models.Model):
             literal, voice=self.env['connect.settings'].get_system_voice())
 
     def _handle_queue_overflow(self, holder):
-        """Handle caller who exceeded max wait time.
+        """The markup of the queue's overflow treatment for task `holder`.
 
-        `holder` is always a connect.task.
+        connect.task._overflow has already applied the treatment to the task.
         """
         from twilio.twiml.voice_response import VoiceResponse
         self.ensure_one()
@@ -536,23 +433,12 @@ class Queue(models.Model):
                 max_length=120, finish_on_key='#', play_beep=True,
                 recording_status_callback=vm_status_url,
                 recording_status_callback_method='POST')
-            holder.write({
-                'state': 'timed_out',
-                'ended_at': fields.Datetime.now(),
-            })
         elif self.overflow_action == 'callback':
             self._play_overflow_audio(
                 response, holder,
                 'All agents are unavailable right now.')
-            # Route through the same mint+deliver path as the
-            # caller-initiated callback offer, so the promise is real: the
-            # caller gets a PIN and rejoins at their saved position, rather
-            # than a callback that no live code makes
-            # (check_and_call_pending_callbacks is a documented no-op).
-            # Applies regardless of callback_mode — direct_connect
-            # outbound initiation is unwired, so PIN rejoin is the only
-            # callback mechanism that exists.
-            holder.request_callback(holder.caller_number)
+            # The caller holds a PIN minted by connect.task._overflow and
+            # rejoins at the saved position by redeeming it.
             self._play_queue_prompt(
                 response, self._prompt_audio('overflow_callback_audio_id'), holder,
                 'Your position in the queue has been saved. We will send '
@@ -565,46 +451,22 @@ class Queue(models.Model):
             self._play_overflow_audio(
                 response, holder, DEFAULT_OVERFLOW_MESSAGE)
             response.hangup()
-            holder.write({
-                'state': 'timed_out',
-                'ended_at': fields.Datetime.now(),
-            })
-
-        logger.info(
-            'Task %s overflow handled: action=%s, wait=%ss',
-            holder.id, self.overflow_action, self.max_wait_time)
         return str(response)
 
     def render(self, request=None, params=None):
-        """Standard inbound voice entry point.
-
-        Places the caller into the per-task Twilio CONFERENCE (NOT an
-        ``<Enqueue>`` Twilio Queue) so the caller and the agent — dialed into
-        the SAME room by the dispatcher — actually bridge. The caller holds
-        on the conference waitUrl until an agent joins. This replaces the
-        legacy split where the caller sat in an <Enqueue> queue while the
-        agent answered into an empty conference (dead air).
-        """
+        """Standard inbound voice entry point: admit the Twilio caller of
+        `request` and park them in the task's conference, where the
+        dispatcher dials the agents in."""
         self.ensure_one()
-        request = request or {}
-        # The inbound number webhook runs as the restricted
-        # ``connect.user_connect_webhook`` user, which cannot read
-        # connect.queue.required.skill or write connect.task. Operate on a
-        # sudo recordset for task creation + conference TwiML, mirroring
-        # render_wait_app (which already sudo-browses the queue).
-        queue = self.sudo()
-        task = queue._get_or_create_inbound_task(request)
-        if not task:
-            logger.warning(
-                '[webhooks] event=render_no_caller_sid queue_id=%s', queue.id)
-            hold_xml = queue._audio_verb_xml(
-                queue._prompt_audio(None, 'audio_sys_please_hold'),
-                None, 'Please hold.')
-            return pretty_xml(
-                '<?xml version="1.0" encoding="UTF-8"?>'
-                f'<Response>{hold_xml}'
-                '<Pause length="5"/></Response>')
-        return queue._caller_conference_twiml(task)
+        event = self.env['connect.carrier'].carrier_event(
+            'twilio', request or {}, kind='inbound')
+        return self._twilio_markup(self.admit('twilio', event))
+
+    @api.model
+    def _twilio_markup(self, program):
+        body, _mimetype = self.env['connect.carrier'].carrier_render(
+            'twilio', program)
+        return pretty_xml(body)
 
     def _call_customer_for_direct_connect(self, entry):
         """
@@ -719,12 +581,3 @@ class Queue(models.Model):
             })
             raise
 
-
-    def _prompt_audio(self, field_name, seed=None):
-        """The recording the queue plays for a prompt, or None to speak it.
-
-        `field_name` names the queue's own prompt setting and `seed` the
-        shipped default. Without an audio library there are neither, and
-        every prompt is spoken; connect_pbx supplies both.
-        """
-        return None

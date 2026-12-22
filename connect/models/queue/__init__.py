@@ -59,3 +59,4 @@ from . import channel_handler
 from . import channel_voice
 from . import channel_email
 from . import work_binding
+from . import carrier_events

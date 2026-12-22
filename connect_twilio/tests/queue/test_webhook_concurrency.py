@@ -104,8 +104,8 @@ class TestWebhookConcurrencyReraise(TransactionCase):
                           return_value=True), \
                 patch.object(QueueWebhookController, '_webhook_env',
                              return_value=self.env), \
-                patch.object(QueueWebhookController,
-                             '_handle_caller_conference_exit',
+                patch.object(type(self.env['connect.task']),
+                             '_on_caller_exit',
                              side_effect=psycopg2.errors.DeadlockDetected()):
             with self.assertRaises(psycopg2.errors.DeadlockDetected):
                 ctrl.task_conference_status(**kw)
@@ -126,8 +126,8 @@ class TestWebhookConcurrencyReraise(TransactionCase):
                           return_value=True), \
                 patch.object(QueueWebhookController, '_webhook_env',
                              return_value=self.env), \
-                patch.object(QueueWebhookController,
-                             '_handle_caller_conference_exit',
+                patch.object(type(self.env['connect.task']),
+                             '_on_caller_exit',
                              side_effect=ValueError('genuine bug')):
             resp = ctrl.task_conference_status(**kw)
         # The handler returns a bare '' but @route wraps it, so assert the
@@ -138,22 +138,20 @@ class TestWebhookConcurrencyReraise(TransactionCase):
         self.assertEqual(body, '')
 
     # ------------------------------------------------------------------
-    # _handle_caller_conference_exit — finalize path (reservation._close)
+    # _on_caller_exit — finalize path (reservation._close)
     # ------------------------------------------------------------------
     def test_conference_exit_finalize_reraises_from_close(self):
         """A concurrency error in res._close('completed') must propagate;
         swallowed, the connected task strands in 'assigned' forever."""
         task, res = self._task_with_reservation('CA_a08_close', 'accepted')
-        ctrl = QueueWebhookController()
         with patch.object(type(self.env['connect.task.reservation']),
                           '_close',
                           side_effect=psycopg2.errors.SerializationFailure()):
             with self.assertRaises(psycopg2.errors.SerializationFailure):
-                ctrl._handle_caller_conference_exit(
-                    self.env, task, 'CA_a08_close', 'participant-leave')
+                task._on_caller_exit('twilio', 'CA_a08_close', False)
 
     # ------------------------------------------------------------------
-    # _handle_agent_join — accept path (reservation._accept)
+    # _on_agent_joined — accept path (reservation._accept)
     # ------------------------------------------------------------------
     def test_agent_join_reraises_from_accept(self):
         """A concurrency error in _accept must NOT demote the winning leg
@@ -165,14 +163,11 @@ class TestWebhookConcurrencyReraise(TransactionCase):
             'queue_entry_id': task.id,
             'reservation_id': res.id,
         })
-        ctrl = QueueWebhookController()
         with patch.object(type(self.env['connect.task.reservation']),
                           '_accept',
                           side_effect=psycopg2.errors.DeadlockDetected()):
             with self.assertRaises(psycopg2.errors.DeadlockDetected):
-                ctrl._handle_agent_join(
-                    self.env, MagicMock(), 'CF_a08_acc', 'CA_a08_agentleg',
-                    task)
+                task._on_agent_joined('twilio', 'CA_a08_agentleg', 'CF_a08_acc')
 
     # ------------------------------------------------------------------
     # conversations_state_updated — handler.close (chat/sms close path)

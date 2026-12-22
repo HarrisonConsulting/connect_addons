@@ -4,8 +4,10 @@
 import os
 import re
 from contextlib import ExitStack
+from datetime import timedelta
 from unittest.mock import patch
 
+from odoo import fields
 from odoo.exceptions import UserError
 from odoo.tests import TransactionCase, tagged
 
@@ -18,7 +20,8 @@ _STATUS = {
     'up': 'answered', 'done': 'completed', 'engaged': 'busy',
     'unanswered': 'no_answer', 'broken': 'failed', 'withdrawn': 'canceled',
 }
-_OFFERED = ('park', 'hold_loop', 'offer_leg', 'gather')
+_ACTIONS = ('hold_loop', 'offer_leg', 'redirect_leg', 'leg_state')
+_FEATURES = ('park', 'gather')
 _NARROWED = ('gather',)
 
 
@@ -26,9 +29,9 @@ def _render(self, program):
     return ''.join(type(verb).__name__ for verb in program), 'text/plain'
 
 
-def _event(self, params):
+def _event(self, params, kind=None):
     return neutral.CarrierEvent(
-        kind='caller_status', leg_ref=params.get('leg'),
+        kind=kind or 'caller_status', leg_ref=params.get('leg'),
         outcome=_STATUS.get(params.get('status')), params=params)
 
 
@@ -53,9 +56,16 @@ class TestCarrierContract(CarrierContractCase):
             '_carrier_agent_targets_contract': lambda self, user: ('contract-agent',),
             '_carrier_capabilities_narrow': _narrow,
         }
+        methods['_carrier_features_contract'] = lambda self: _FEATURES
+        self.calls = []
+
+        def action(cap):
+            def run(carrier, *args):
+                self.calls.append((cap,) + args)
+                return cap
+            return run
         methods.update({
-            '_carrier_%s_contract' % cap: (lambda self, *a, cap=cap: cap)
-            for cap in _OFFERED
+            '_carrier_%s_contract' % cap: action(cap) for cap in _ACTIONS
         })
         for name, method in methods.items():
             stack.enter_context(patch.object(cls, name, method, create=True))
@@ -70,18 +80,58 @@ class TestCarrierContract(CarrierContractCase):
     def carrier_unsigned_request(self):
         return {'signed': False}
 
-    def carrier_event_sample(self):
-        return {'leg': 'L1', 'status': 'up'}
+    def carrier_caller_hangup_sample(self, leg_ref):
+        return {'leg': leg_ref, 'status': 'done'}
 
     def test_offered_capability_runs(self):
-        self.assertEqual(self.Carrier._carrier_call('park', 'contract'), 'park')
+        self.assertEqual(self.Carrier._carrier_call('hold_loop', 'contract'), 'hold_loop')
 
     def test_narrowed_capability_refused(self):
         caps = self.Carrier.carrier_capabilities('contract')
         self.assertFalse(caps['gather'])
         self.assertTrue(caps['park'])
         with self.assertRaisesRegex(UserError, 'does not offer gather'):
-            self.Carrier._carrier_call('gather', 'contract')
+            self.Carrier.carrier_require('gather', 'contract')
+        with self.assertRaisesRegex(UserError, 'not an action'):
+            self.Carrier._carrier_call('park', 'contract')
+
+    def test_overflow_is_decided_by_the_queue(self):
+        """A caller held past the queue's maximum wait times out, and the
+        carrier is only asked to move the leg and render the hold."""
+        queue = self.env['connect.queue'].create({
+            'name': 'Contract overflow', 'task_channel': 'voice',
+            'max_wait_time': 30, 'overflow_action': 'hangup'})
+        with patch.object(type(self.env['connect.dispatcher']),
+                          'dispatch_task', return_value=False):
+            task = self.env['connect.task'].sudo().create({
+                'queue_id': queue.id, 'caller_sid': 'contract-hold',
+                'state': 'pending',
+                'entered_at': fields.Datetime.now() - timedelta(seconds=60)})
+        with patch.object(type(task), '_carrier_provider', lambda self: 'contract'):
+            self.assertEqual(queue.on_hold('contract', task), 'hold_loop')
+        self.assertEqual(task.state, 'timed_out')
+        self.assertEqual(
+            [call[0] for call in self.calls], ['redirect_leg', 'hold_loop'])
+        self.assertEqual(self.calls[0][2], 'overflow')
+        self.assertEqual(self.calls[1][2], 'overflow')
+
+    def test_redirected_caller_with_a_live_leg_keeps_holding(self):
+        """Leaving the room right after the queue moved the caller out is not
+        an abandonment while the carrier says the leg is live."""
+        queue = self.env['connect.queue'].create({
+            'name': 'Contract redirect', 'task_channel': 'voice'})
+        with patch.object(type(self.env['connect.dispatcher']),
+                          'dispatch_task', return_value=False):
+            task = self.env['connect.task'].sudo().create({
+                'queue_id': queue.id, 'caller_sid': 'contract-moved',
+                'state': 'pending',
+                'caller_redirected_at': fields.Datetime.now()})
+        name = task._ensure_conference_name()
+        event = neutral.CarrierEvent(
+            kind='participant_left', leg_ref='contract-moved', room_name=name)
+        self.assertFalse(self.env['connect.task'].on_carrier_event('contract', event))
+        self.assertEqual(task.state, 'pending')
+        self.assertEqual(self.calls, [('leg_state', 'contract-moved')])
 
     def test_unknown_carrier_refused(self):
         with self.assertRaisesRegex(UserError, 'cannot carry'):

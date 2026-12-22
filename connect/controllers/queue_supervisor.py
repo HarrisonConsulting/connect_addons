@@ -70,7 +70,7 @@ class ConnectSupervisorController(http.Controller):
                 'Supervisor permission required for this action.'))
 
     def _rollback_participant(self, task, supervisor_call_sid):
-        """S5 — best-effort: drop the supervisor leg from the conference.
+        """Best effort: drop the supervisor leg from the conference.
 
         Used when the activity transition fails after participant create
         succeeded. Leaving the supervisor on the call without DB tracking

@@ -246,9 +246,12 @@ class TestCallbackChain(TransactionCase):
         self.queue.overflow_action = 'callback'
         task = self._task('CAcb_overflow')
         with patch.object(type(self.Task), '_deliver_callback_pin',
-                          return_value=None) as deliver:
-            twiml = self.queue._handle_queue_overflow(task)
+                          return_value=None) as deliver, \
+                patch.object(type(self.queue), '_push_twiml_to_call',
+                             return_value=True) as push:
+            task._overflow()
         deliver.assert_called_once()
+        twiml = push.call_args.args[1]
         self.assertTrue(task.callback_pin)
         self.assertTrue(task.callback_pin_expires_at)
         self.assertTrue(task.callback_requested)
@@ -266,7 +269,10 @@ class TestCallbackChain(TransactionCase):
     def test_overflow_voicemail_wires_recording_callback(self):
         self.queue.overflow_action = 'voicemail'
         task = self._task('CAcb_vm')
-        twiml = self.queue._handle_queue_overflow(task)
+        with patch.object(type(self.queue), '_push_twiml_to_call',
+                          return_value=True) as push:
+            task._overflow()
+        twiml = push.call_args.args[1]
         self.assertIn('recordingStatusCallback=', twiml)
         self.assertIn('twilio/webhook/vm_recordingstatus', twiml,
                       'recordings must reach the CE ingestion route')

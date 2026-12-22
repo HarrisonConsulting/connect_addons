@@ -28,5 +28,8 @@ class Number(models.Model):
         res = super().route_call(request)
         number = self.search([('phone_number', '=', request['Called'])])
         if number.destination == 'queue' and number.queue:
-            return number.queue.render(request)
+            event = self.env['connect.carrier'].carrier_event(
+                'twilio', request, kind='inbound')
+            return number.queue._twilio_markup(
+                number._route_to_queue('twilio', event))
         return res

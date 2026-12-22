@@ -6,11 +6,13 @@ the few fixtures only the carrier can build. The base class is not collected
 on its own: it carries no tag and PROVIDER is empty.
 """
 
+from unittest.mock import patch
+
 from odoo.exceptions import UserError
 from odoo.tests import TransactionCase
 
 from odoo.addons.connect.models.carrier import (
-    CARRIER_CAPABILITIES, CARRIER_REQUIRED,
+    CARRIER_ACTIONS, CARRIER_CAPABILITIES, CARRIER_REQUIRED,
 )
 from odoo.addons.connect.tools import carrier as neutral
 
@@ -18,19 +20,20 @@ from odoo.addons.connect.tools import carrier as neutral
 class CarrierContractCase(TransactionCase):
     PROVIDER = None
 
-    # One program per verb, so every verb is rendered at least once.
+    # One program per verb, with the feature the verb needs, so every verb
+    # a carrier offers is rendered at least once.
     PROGRAMS = (
-        (neutral.Say('Hello.'),),
-        (neutral.Play('https://example.com/hold.mp3'),),
-        (neutral.Pause(2),),
-        (neutral.Gather(event='gather', digits=1, timeout=5,
-                        prompts=(neutral.Say('Press 1.'),)),),
-        (neutral.Record(event='recording', max_seconds=60),),
-        (neutral.Park(room='task-contract-1', wait_event='wait'),),
-        (neutral.Dial(targets=('contract-agent',), timeout=30),),
-        (neutral.Redirect(event='wait'),),
-        (neutral.Leave(),),
-        (neutral.Hangup(),),
+        (None, (neutral.Say('Hello.'),)),
+        (None, (neutral.Play('https://example.com/hold.mp3'),)),
+        (None, (neutral.Pause(2),)),
+        ('gather', (neutral.Gather(event='gather', digits=1, timeout=5,
+                                   prompts=(neutral.Say('Press 1.'),)),)),
+        ('voicemail', (neutral.Record(event='recording', max_seconds=60),)),
+        ('park', (neutral.Park(room='task-contract-1', wait_event='wait'),)),
+        (None, (neutral.Dial(targets=('contract-agent',), timeout=30),)),
+        (None, (neutral.Redirect(event='wait'),)),
+        (None, (neutral.Leave(),)),
+        (None, (neutral.Hangup(),)),
     )
 
     @classmethod
@@ -52,8 +55,8 @@ class CarrierContractCase(TransactionCase):
         """An httprequest the carrier must refuse."""
         raise NotImplementedError
 
-    def carrier_event_sample(self):
-        """Webhook params of one event."""
+    def carrier_caller_hangup_sample(self, leg_ref):
+        """Webhook params of the caller on `leg_ref` hanging up."""
         raise NotImplementedError
 
     # ---- the contract ---------------------------------------------------
@@ -67,17 +70,23 @@ class CarrierContractCase(TransactionCase):
     def test_capabilities_match_methods(self):
         caps = self.Carrier.carrier_capabilities(self.PROVIDER)
         self.assertEqual(set(caps), set(CARRIER_CAPABILITIES))
+        features = self.Carrier._carrier_features(self.PROVIDER)
         for cap, offered in caps.items():
-            implemented = hasattr(
-                self.Carrier, '_carrier_{}_{}'.format(cap, self.PROVIDER))
-            if offered:
-                self.assertTrue(implemented, '%s offered but not implemented' % cap)
+            if offered and cap in CARRIER_ACTIONS:
+                self.assertTrue(
+                    hasattr(self.Carrier, '_carrier_{}_{}'.format(cap, self.PROVIDER)),
+                    '%s offered but not implemented' % cap)
+            elif offered:
+                self.assertIn(cap, features, '%s offered but not listed' % cap)
             else:
                 with self.assertRaisesRegex(UserError, 'does not offer'):
-                    self.Carrier._carrier_call(cap, self.PROVIDER)
+                    self.Carrier.carrier_require(cap, self.PROVIDER)
 
     def test_every_verb_renders(self):
-        for program in self.PROGRAMS:
+        caps = self.Carrier.carrier_capabilities(self.PROVIDER)
+        for feature, program in self.PROGRAMS:
+            if feature and not caps[feature]:
+                continue
             body, mimetype = self.Carrier.carrier_render(self.PROVIDER, program)
             self.assertTrue(body, 'empty rendering of %r' % (program,))
             self.assertIsInstance(body, str)
@@ -96,9 +105,25 @@ class CarrierContractCase(TransactionCase):
         self.assertFalse(self.Carrier.carrier_verify(
             self.PROVIDER, self.carrier_unsigned_request()))
 
-    def test_event_replay_is_stable(self):
-        params = self.carrier_event_sample()
-        first = self.Carrier.carrier_event(self.PROVIDER, dict(params))
-        second = self.Carrier.carrier_event(self.PROVIDER, dict(params))
-        self.assertIsInstance(first, neutral.CarrierEvent)
-        self.assertEqual(first, second)
+    def test_caller_hangup_replayed_abandons_once(self):
+        """The same hangup delivered twice abandons the holding task once."""
+        leg = 'contract-caller-leg'
+        queue = self.env['connect.queue'].create({
+            'name': 'Contract Q', 'task_channel': 'voice'})
+        with patch.object(type(self.env['connect.dispatcher']),
+                          'dispatch_task', return_value=False):
+            task = self.env['connect.task'].sudo().create({
+                'queue_id': queue.id, 'caller_sid': leg, 'state': 'pending'})
+        Task = self.env['connect.task']
+        params = self.carrier_caller_hangup_sample(leg)
+        first = Task.on_carrier_event(
+            self.PROVIDER, self.Carrier.carrier_event(self.PROVIDER, dict(params)))
+        self.assertEqual(first, 'abandoned')
+        abandoned_at = task.abandoned_at
+        self.assertTrue(abandoned_at)
+        second = Task.on_carrier_event(
+            self.PROVIDER, self.Carrier.carrier_event(self.PROVIDER, dict(params)))
+        self.assertFalse(second, 'a replayed hangup must change nothing')
+        task.invalidate_recordset()
+        self.assertEqual(task.state, 'abandoned')
+        self.assertEqual(task.abandoned_at, abandoned_at)

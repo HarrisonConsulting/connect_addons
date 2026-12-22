@@ -39,9 +39,8 @@ class TestTwilioCarrierContract(CarrierContractCase):
             method='POST', data={'CallSid': 'CA_contract', 'CallStatus': 'completed'})
         return Request(builder.get_environ())
 
-    def carrier_event_sample(self):
-        return {'CallSid': 'CA_contract', 'ParentCallSid': 'CA_parent',
-                'CallStatus': 'completed', 'Direction': 'outbound-api'}
+    def carrier_caller_hangup_sample(self, leg_ref):
+        return {'CallSid': leg_ref, 'CallStatus': 'completed'}
 
     def test_unsigned_request_refused(self):
         with self.assertLogs('odoo.addons.connect_twilio.models.settings', 'ERROR'):

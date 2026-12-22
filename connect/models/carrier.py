@@ -2,23 +2,40 @@
 """The seam between the queue and campaign engines and a carrier.
 
 Core owns the entry points. A carrier implements them by name:
-`_carrier_<capability>_<provider>` for each capability it offers, and the
-four required methods `_carrier_<required>_<provider>` that every carrier
-has. What a carrier can do is read from the methods it implements and then
-narrowed by `_carrier_capabilities_narrow`, the way the softphone seam on
-connect.channel works.
+`_carrier_<action>_<provider>` for each action it offers, and the four
+required methods `_carrier_<required>_<provider>` that every carrier has.
+Features are what a carrier's markup and transport can carry rather than
+methods core calls; a carrier lists them in `_carrier_features_<provider>`.
+What a carrier can do is read from both and then narrowed by
+`_carrier_capabilities_narrow`, the way the softphone seam on connect.channel
+works.
 """
 
 from odoo import api, models
 from odoo.exceptions import UserError
 
-CARRIER_CAPABILITIES = (
-    'park', 'hold_loop', 'offer_leg', 'cancel_leg', 'bridge_winner',
-    'drop_loser', 'redirect_leg', 'leg_state',
+# Methods core calls on a carrier.
+CARRIER_ACTIONS = (
+    'hold_loop', 'offer_leg', 'cancel_leg', 'bridge_winner', 'drop_loser',
+    'redirect_leg', 'leg_state',
     'supervise_listen', 'supervise_whisper', 'supervise_barge', 'unsupervise',
-    'record_bridge', 'gather', 'voicemail', 'originate_callback', 'amd', 'chat',
-    'campaign_originate', 'campaign_gather',
+    'originate_callback', 'campaign_originate',
 )
+
+# What a carrier's programs and transport carry:
+#   park            the Park verb holds a leg in a room
+#   gather          the Gather verb collects digits
+#   voicemail       the Record verb files a message
+#   record_bridge   a bridged call is recorded
+#   amd             an originated leg reports human or machine
+#   chat            chat and SMS conversations reach the queue
+#   campaign_gather a campaign call collects a choice
+CARRIER_FEATURES = (
+    'park', 'gather', 'voicemail', 'record_bridge', 'amd', 'chat',
+    'campaign_gather',
+)
+
+CARRIER_CAPABILITIES = CARRIER_ACTIONS + CARRIER_FEATURES
 
 # Every carrier has these, so they are not capabilities:
 #   verify(httprequest) -> bool, refusing when in doubt
@@ -39,10 +56,21 @@ class ConnectCarrier(models.AbstractModel):
     @api.model
     def carrier_capabilities(self, provider):
         """What `provider` offers the queue and campaign engines, as {capability: bool}."""
-        return self._carrier_capabilities_narrow(provider, {
+        caps = {
             cap: hasattr(self, self._carrier_method(cap, provider))
-            for cap in CARRIER_CAPABILITIES
-        })
+            for cap in CARRIER_ACTIONS
+        }
+        features = self._carrier_features(provider)
+        caps.update({cap: cap in features for cap in CARRIER_FEATURES})
+        return self._carrier_capabilities_narrow(provider, caps)
+
+    @api.model
+    def _carrier_features(self, provider):
+        """The CARRIER_FEATURES `provider` lists as carried."""
+        method = self._carrier_method('features', provider)
+        if not provider or not hasattr(self, method):
+            return frozenset()
+        return frozenset(getattr(self, method)())
 
     @api.model
     def _carrier_capabilities_narrow(self, provider, caps):
@@ -60,8 +88,8 @@ class ConnectCarrier(models.AbstractModel):
         ]
 
     @api.model
-    def _carrier_call(self, capability, provider, *args, **kwargs):
-        """Run `capability` on `provider`, refusing in words when it is not offered."""
+    def carrier_require(self, capability, provider):
+        """Refuse in words when `provider` does not offer `capability`."""
         if capability not in CARRIER_CAPABILITIES:
             raise UserError('Unknown carrier capability: %s.' % capability)
         if not provider:
@@ -72,6 +100,13 @@ class ConnectCarrier(models.AbstractModel):
                     'provider': provider,
                     'capability': capability.replace('_', ' '),
                 })
+
+    @api.model
+    def _carrier_call(self, capability, provider, *args, **kwargs):
+        """Run action `capability` on `provider`, refusing in words when it is not offered."""
+        if capability in CARRIER_FEATURES:
+            raise UserError('%s is a carrier feature, not an action.' % capability)
+        self.carrier_require(capability, provider)
         return getattr(self, self._carrier_method(capability, provider))(*args, **kwargs)
 
     @api.model
@@ -89,8 +124,10 @@ class ConnectCarrier(models.AbstractModel):
         return bool(self._carrier_required('verify', provider, httprequest))
 
     @api.model
-    def carrier_event(self, provider, params):
-        return self._carrier_required('event', provider, params)
+    def carrier_event(self, provider, params, kind=None):
+        """`params` of a `provider` webhook as a CarrierEvent. `kind` names
+        the event when the webhook it came in on already says what it is."""
+        return self._carrier_required('event', provider, params, kind=kind)
 
     @api.model
     def carrier_render(self, provider, program):

@@ -598,8 +598,8 @@ class ConnectTask(models.Model):
     def request_callback(self, caller_number=None):
         """The caller opted into callback-in-queue: mint the PIN, then
         deliver it. Single live entry point for BOTH the callback-offer
-        IVR (controllers/webhooks.py::queue_request_callback) and the
-        `callback` overflow action (queue._handle_queue_overflow)."""
+        IVR (accept_callback_offer) and the `callback` overflow action
+        (_overflow)."""
         self.ensure_one()
         self._mint_callback_pin(caller_number)
         self._deliver_callback_pin()
@@ -830,7 +830,7 @@ class ConnectTask(models.Model):
         self.ensure_one()
         # Concurrency guard. On call-end TWO abandon signals fire as separate
         # HTTP requests near-simultaneously: the conference participant-leave
-        # webhook (_handle_caller_conference_exit) and the caller-leg terminal
+        # webhook (_on_caller_exit) and the caller-leg terminal
         # callstatus (channel.on_call_status backup). Both UPDATE the same
         # connect.task + connect.task.reservation rows under REPEATABLE READ ->
         # Postgres SerializationFailure -> 500. Take a transaction-scoped
@@ -1069,8 +1069,7 @@ class ConnectTask(models.Model):
             # overflow treatment (hangup message / voicemail / callback)
             # rather than silently dropping them.
             try:
-                self.env['connect.carrier']._carrier_call(
-                    'redirect_leg', self._carrier_provider(), self, 'overflow')
+                self._overflow()
             except Exception:
                 _logger.exception(
                     '[dispatcher] event=hunt_exhausted_overflow_failed '

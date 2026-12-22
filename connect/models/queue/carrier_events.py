@@ -1,0 +1,440 @@
+# -*- coding: utf-8 -*-
+"""How the queue reads what a carrier says happened to a call.
+
+A carrier's webhook checks the request, turns it into a CarrierEvent and hands
+it to `connect.task.on_carrier_event`. Everything the queue decides about a
+caller's life is decided here: who wins the call when an agent joins, when a
+caller has abandoned, when a hold overflows or turns into a callback offer,
+and how a failed callback counts. The carrier is then asked, through the seam,
+to move its legs. An event that arrives twice finds the task already moved on
+and changes nothing.
+"""
+
+import logging
+
+from odoo import api, fields, models
+
+from odoo.addons.connect.tools import carrier as neutral
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
+
+_logger = logging.getLogger(__name__)
+
+HOLDING = ('pending', 'offered')
+
+# How long a caller's own leg may sit outside the room after the queue moved
+# it there (overflow, callback offer) before leaving the room reads as a hangup.
+REDIRECT_GRACE_SECONDS = 180
+
+
+class ConnectTask(models.Model):
+    _inherit = 'connect.task'
+
+    # ------------------------------------------------------------------
+    # Entry point
+    # ------------------------------------------------------------------
+
+    @api.model
+    def on_carrier_event(self, provider, event, task=None):
+        """Apply `event` from `provider` to its task.
+
+        `task` is given when the webhook's own address names the task.
+        Returns a word for what changed, or False when nothing did.
+        """
+        if event.kind == 'supervisor_left':
+            return self._on_supervisor_left(event)
+        task = task or self._task_for_event(event)
+        if not task:
+            return False
+        task = task.sudo()
+        if event.kind in ('room_started', 'room_ended',
+                          'participant_joined', 'participant_left'):
+            return task._on_room_event(provider, event)
+        if event.kind in ('caller_status', 'caller_left'):
+            return task._on_caller_leg_status(event)
+        if event.kind == 'callback_status':
+            return task._on_callback_leg_status(event)
+        if event.kind == 'amd_result':
+            return task._on_callback_answered(event)
+        return False
+
+    @api.model
+    def _task_for_event(self, event):
+        Task = self.sudo()
+        if event.room_name:
+            return Task.search(
+                [('conference_name', '=', event.room_name)], limit=1)
+        if not event.leg_ref:
+            return Task
+        if event.kind in ('callback_status', 'amd_result'):
+            return Task.search(
+                [('outbound_call_sid', '=', event.leg_ref)], limit=1)
+        return Task.search([
+            ('caller_sid', '=', event.leg_ref),
+            ('state', 'in', HOLDING),
+        ], limit=1)
+
+    # ------------------------------------------------------------------
+    # The room
+    # ------------------------------------------------------------------
+
+    def _agent_leg(self, leg_ref):
+        """The agent dial leg `leg_ref`, or an empty recordset."""
+        channel = self.env['connect.channel'].sudo().search(
+            [('sid', '=', leg_ref)], limit=1) if leg_ref else None
+        if channel and channel.is_queue_agent_dial:
+            return channel
+        return self.env['connect.channel']
+
+    def _on_room_event(self, provider, event):
+        self.ensure_one()
+        if event.room_ref and not self.conference_sid:
+            self.write({'conference_sid': event.room_ref})
+            _logger.info(
+                '[supervisor] event=task_conference_sid_captured '
+                'task_id=%s conference_sid=%s', self.id, event.room_ref)
+        if event.kind == 'participant_joined' and event.leg_ref:
+            if self._agent_leg(event.leg_ref):
+                return self._on_agent_joined(
+                    provider, event.leg_ref, event.room_ref)
+            # The caller (or a supervisor) joined. A caller back in the
+            # room ends the grace a deliberate move out of it bought.
+            if self.caller_redirected_at:
+                self.write({'caller_redirected_at': False})
+            _logger.info(
+                '[webhooks] event=caller_conference_join task_id=%s sid=%s',
+                self.id, event.leg_ref)
+            return 'joined'
+        if event.kind in ('participant_left', 'room_ended'):
+            return self._on_caller_exit(
+                provider, event.leg_ref, event.kind == 'room_ended')
+        return False
+
+    def _on_agent_joined(self, provider, leg_ref, room_ref):
+        """An agent's leg joined the room: the first to accept wins.
+
+        ``reservation._accept()`` is one atomic claim on the task. The leg
+        that makes it first wins the call and is made audible, and the
+        winner's other endpoints stop ringing. Every later join (another
+        agent under ring-all, or the winner's own second endpoint) finds the
+        reservation no longer offered and is dropped from the room.
+        """
+        self.ensure_one()
+        channel = self._agent_leg(leg_ref)
+        if not channel:
+            return False
+        Carrier = self.env['connect.carrier']
+        res = channel.reservation_id
+        won = False
+        if res and res.state == 'offered':
+            try:
+                won = res._accept()
+            except Exception as exc:
+                # A concurrency conflict must replay the request rather than
+                # demote the winning leg to a loser and drop it.
+                reraise_if_concurrency_retry(exc)
+                _logger.exception(
+                    '[reservation] event=accept_on_join_failed '
+                    'reservation_id=%s call_sid=%s', res.id, leg_ref)
+                won = False
+        if won:
+            # The answered leg is the connected leg, so the close path acts
+            # on its hangup only.
+            if res.agent_call_sid != leg_ref:
+                res.sudo().write({'agent_call_sid': leg_ref})
+            try:
+                Carrier._carrier_call(
+                    'bridge_winner', provider, self, leg_ref, room_ref)
+            except Exception:
+                _logger.exception(
+                    '[reservation] event=bridge_winner_failed task_id=%s '
+                    'sid=%s', self.id, leg_ref)
+            try:
+                res._cancel_dial_legs(except_sid=leg_ref)
+            except Exception:
+                _logger.warning(
+                    'Failed to cancel redundant legs for reservation %s',
+                    res.id)
+            return 'agent_won'
+        try:
+            Carrier._carrier_call(
+                'drop_loser', provider, self, leg_ref, room_ref)
+        except Exception:
+            _logger.warning(
+                '[reservation] event=drop_loser_failed task_id=%s sid=%s',
+                self.id, leg_ref)
+        return 'agent_dropped'
+
+    def _on_caller_exit(self, provider, leg_ref, room_ended):
+        """A leg left the room, or the room ended.
+
+        - An agent's leg leaving is never an abandonment (a ring-all loser
+          dropped, or a normal end after the bridge).
+        - On a connected task the caller leaving, or the room ending,
+          finishes the call by closing the accepted reservation. That close
+          is idempotent, so this signal and the caller leg's own end
+          signal never double-finish.
+        - A holding caller leaving abandons, unless the queue moved the
+          caller out of the room itself within the grace and the leg is
+          still live.
+        """
+        self.ensure_one()
+        if leg_ref and self._agent_leg(leg_ref):
+            _logger.info(
+                '[webhooks] event=agent_conference_leave task_id=%s sid=%s',
+                self.id, leg_ref)
+            return False
+        if self.state == 'assigned':
+            if room_ended or not leg_ref or leg_ref == self.caller_sid:
+                res = self.current_reservation_id
+                if res and res.state == 'accepted':
+                    try:
+                        res._close('completed')
+                    except Exception as exc:
+                        reraise_if_concurrency_retry(exc)
+                        _logger.exception(
+                            '[webhooks] event=conference_exit_finalize_failed '
+                            'task_id=%s sid=%s', self.id, leg_ref)
+                    else:
+                        _logger.info(
+                            '[webhooks] event=conference_exit_finalized '
+                            'task_id=%s sid=%s', self.id, leg_ref)
+                        return 'finished'
+            return False
+        if self.state not in HOLDING:
+            return False
+        if self.caller_redirected_at:
+            age = (fields.Datetime.now()
+                   - self.caller_redirected_at).total_seconds()
+            if (age < REDIRECT_GRACE_SECONDS and not self._caller_leg_ended(
+                    provider, leg_ref or self.caller_sid)):
+                _logger.info(
+                    '[webhooks] event=caller_exit_redirect_ignored '
+                    'task_id=%s room_ended=%s', self.id, room_ended)
+                return False
+        return self._abandon_while_holding('caller_left_conference') and 'abandoned'
+
+    def _caller_leg_ended(self, provider, leg_ref):
+        """True when the carrier says leg `leg_ref` is gone.
+
+        Fails toward True: a stranded holding task is worse than a rare
+        abandonment of a caller who was only being moved.
+        """
+        if not leg_ref:
+            return True
+        try:
+            outcome = self.env['connect.carrier']._carrier_call(
+                'leg_state', provider, leg_ref)
+        except Exception:
+            _logger.exception(
+                '[webhooks] event=caller_leg_fetch_failed sid=%s', leg_ref)
+            return True
+        return outcome in neutral.ENDED
+
+    # ------------------------------------------------------------------
+    # The caller's own leg
+    # ------------------------------------------------------------------
+
+    def _on_caller_leg_status(self, event):
+        """The caller's leg ended while holding: an abandonment."""
+        self.ensure_one()
+        if event.kind != 'caller_left' and not event.ended:
+            return False
+        return self._abandon_while_holding('caller_leg_ended') and 'abandoned'
+
+    def _fail_holding(self, reason):
+        """The carrier could not keep the caller holding."""
+        self.ensure_one()
+        if self.state not in HOLDING:
+            return False
+        self.write({'state': 'failed', 'ended_at': fields.Datetime.now()})
+        _logger.info(
+            '[webhooks] event=holding_failed task_id=%s reason=%s',
+            self.id, reason)
+        return 'failed'
+
+    # ------------------------------------------------------------------
+    # Holding: overflow and the callback offer
+    # ------------------------------------------------------------------
+
+    def _held_since(self):
+        """When the caller's current hold began: the original entry, or the
+        PIN redemption that started a rejoined caller's hold."""
+        self.ensure_one()
+        return self.callback_pin_redeemed_at if self.is_bridge else self.entered_at
+
+    def _overflow(self):
+        """Give the holding caller the queue's overflow treatment.
+
+        `callback` keeps the task open with a PIN the caller redeems to
+        rejoin at the saved position; `voicemail` and `hangup` end the task
+        as timed out. The carrier then moves the caller's leg to the
+        treatment.
+        """
+        self.ensure_one()
+        queue = self.queue_id
+        if queue.overflow_action == 'callback':
+            self.request_callback(self.caller_number)
+        else:
+            self.write({
+                'state': 'timed_out',
+                'ended_at': fields.Datetime.now(),
+            })
+        _logger.info(
+            'Task %s overflow handled: action=%s, wait=%ss',
+            self.id, queue.overflow_action, queue.max_wait_time)
+        return self.env['connect.carrier']._carrier_call(
+            'redirect_leg', self._carrier_provider(), self, 'overflow')
+
+    @api.model
+    def accept_callback_offer(self, leg_ref, caller_number=None):
+        """The holding caller on `leg_ref` took the callback offer.
+
+        Returns the task, or an empty recordset when no holding task is on
+        that leg.
+        """
+        task = self.sudo().search([
+            ('caller_sid', '=', leg_ref),
+            ('state', 'in', HOLDING),
+        ], limit=1) if leg_ref else self.sudo()
+        if task:
+            task.request_callback(caller_number)
+            _logger.info('Callback requested for task %s', task.id)
+        return task
+
+    @api.model
+    def rejoin_by_pin(self, pin, caller_number, leg_ref=None):
+        """Redeem `pin` for the caller on `leg_ref` and offer the task again.
+
+        Returns what `verify_pin_and_rejoin` returns: the task, 'expired' or
+        False.
+        """
+        result = self.verify_pin_and_rejoin(pin, caller_number, call_sid=leg_ref)
+        if isinstance(result, models.BaseModel) and result:
+            try:
+                self.env['connect.dispatcher'].dispatch_task(result)
+            except Exception as exc:
+                reraise_if_concurrency_retry(exc)
+                _logger.exception(
+                    'Bridge wiring failed for task %s', result.id)
+        return result
+
+    # ------------------------------------------------------------------
+    # A callback placed to the caller
+    # ------------------------------------------------------------------
+
+    def _on_callback_leg_status(self, event):
+        self.ensure_one()
+        if event.outcome not in ('no_answer', 'busy', 'failed', 'canceled'):
+            return False
+        return self._count_failed_callback()
+
+    def _on_callback_answered(self, event):
+        """A machine answering is a failed attempt; a person, or a carrier
+        that cannot tell, is connected."""
+        self.ensure_one()
+        if event.answered_by == 'machine':
+            return self._count_failed_callback()
+        try:
+            self.env['connect.dispatcher'].dispatch_task(self)
+        except Exception as exc:
+            reraise_if_concurrency_retry(exc)
+            _logger.exception(
+                'Failed to redispatch task %s after AMD result', self.id)
+        return 'dispatched'
+
+    def _count_failed_callback(self):
+        self.ensure_one()
+        attempts = (self.callback_attempts or 0) + 1
+        max_attempts = self.queue_id.retry_callback_max_attempts or 0
+        if max_attempts and attempts >= max_attempts:
+            self.write({
+                'state': 'failed',
+                'callback_attempts': attempts,
+                'ended_at': fields.Datetime.now(),
+            })
+            return 'failed'
+        self.write({'callback_attempts': attempts})
+        return 'retry'
+
+    # ------------------------------------------------------------------
+    # Supervisors
+    # ------------------------------------------------------------------
+
+    @api.model
+    def _on_supervisor_left(self, event):
+        """A supervisor's leg ended: close the audit row and make the
+        supervisor Ready again."""
+        if not event.leg_ref or not event.ended:
+            return False
+        audit = self.env['connect.supervisor.audit'].sudo().close_open_audit(
+            event.leg_ref)
+        if not audit:
+            return False
+        ready = self.env.ref('connect.activity_ready', raise_if_not_found=False)
+        if ready:
+            try:
+                audit.supervisor_id.set_activity(ready.id)
+            except Exception as exc:
+                reraise_if_concurrency_retry(exc)
+                _logger.exception(
+                    '[supervisor] event=supervisor_ready_restore_failed '
+                    'audit_id=%s supervisor_id=%s',
+                    audit.id, audit.supervisor_id.id)
+        return 'audit_closed'
+
+
+class ConnectQueue(models.Model):
+    _inherit = 'connect.queue'
+
+    def on_hold(self, provider, task, params=None):
+        """The program for a caller holding in this queue's room.
+
+        Each time the carrier asks how the hold goes on, the queue decides
+        whether the caller overflows, is offered a callback once, or keeps
+        holding; the carrier moves the leg for the first two and renders the
+        hold for all three.
+        """
+        self.ensure_one()
+        decision = self._hold_decision(task)
+        Carrier = self.env['connect.carrier']
+        if decision == 'overflow':
+            task._overflow()
+        elif decision == 'callback_offer':
+            # Clear the flag before moving the caller, so the next hold
+            # request does not offer again.
+            task.sudo().write({'callback_offer_eligible': False})
+            Carrier._carrier_call('redirect_leg', provider, task, 'callback_offer')
+        return Carrier._carrier_call('hold_loop', provider, task, decision, params or {})
+
+    def _hold_decision(self, task):
+        """'overflow', 'callback_offer' or 'hold' for `task` right now."""
+        self.ensure_one()
+        held_since = task._held_since()
+        if (self.max_wait_time and self.max_wait_time > 0 and held_since
+                and task.state in HOLDING):
+            held = (fields.Datetime.now() - held_since).total_seconds()
+            if held >= self.max_wait_time:
+                _logger.info(
+                    '[queue] event=conference_overflow task_id=%s queue_id=%s '
+                    'wait=%ss max=%ss', task.id, self.id, int(held),
+                    self.max_wait_time)
+                return 'overflow'
+        if (not task.is_bridge and task.callback_offer_eligible
+                and self._prompt_audio('callback_offer_audio_id')):
+            _logger.info(
+                '[queue] event=conference_callback_offer task_id=%s '
+                'queue_id=%s', task.id, self.id)
+            return 'callback_offer'
+        return 'hold'
+
+    @api.model
+    def _rejoin_queue(self, caller_number):
+        """The queue a caller whose PIN failed may rejoin: the queue of
+        their latest callback, else the first queue."""
+        if caller_number:
+            recent = self.env['connect.task'].sudo().search([
+                ('callback_number', '=', caller_number),
+            ], order='entered_at desc', limit=1)
+            if recent and recent.queue_id:
+                return recent.queue_id
+        return self.sudo().search([], limit=1)

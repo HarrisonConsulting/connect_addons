@@ -2,6 +2,7 @@
 """Twilio's implementation of the queue and campaign carrier seam."""
 
 import logging
+from xml.etree import ElementTree as ET
 
 from odoo import api, models
 
@@ -29,6 +30,29 @@ TWILIO_CONFERENCE_EVENTS = {
 }
 
 
+# Twilio AnsweredBy to the neutral answerer.
+def _answered_by(raw):
+    if not raw:
+        return None
+    if raw.startswith('machine_') or raw == 'fax':
+        return 'machine'
+    return 'human' if raw == 'human' else 'unknown'
+
+
+def _el(parent, tag, text=None, **attrs):
+    """Append `tag` to `parent`, keeping the attributes in the order given."""
+    element = ET.SubElement(parent, tag)
+    for name, value in attrs.items():
+        if value is None:
+            continue
+        if isinstance(value, bool):
+            value = 'true' if value else 'false'
+        element.set(name, str(value))
+    if text is not None:
+        element.text = str(text)
+    return element
+
+
 class ConnectCarrier(models.AbstractModel):
     _inherit = 'connect.carrier'
 
@@ -47,11 +71,13 @@ class ConnectCarrier(models.AbstractModel):
             return False
 
     @api.model
-    def _carrier_event_twilio(self, params):
+    def _carrier_event_twilio(self, params, kind=None):
         params = dict(params or {})
         status = params.get('CallStatus')
         conference_event = params.get('StatusCallbackEvent')
-        if conference_event in TWILIO_CONFERENCE_EVENTS:
+        if kind:
+            pass
+        elif conference_event in TWILIO_CONFERENCE_EVENTS:
             kind = TWILIO_CONFERENCE_EVENTS[conference_event]
         elif params.get('AnsweredBy'):
             kind = 'amd_result'
@@ -65,88 +91,91 @@ class ConnectCarrier(models.AbstractModel):
             kind = 'caller_status'
         return neutral.CarrierEvent(
             kind=kind,
-            leg_ref=params.get('CallSid'),
-            parent_ref=params.get('ParentCallSid'),
-            room_ref=params.get('ConferenceSid'),
+            leg_ref=params.get('CallSid') or None,
+            parent_ref=params.get('ParentCallSid') or None,
+            room_ref=params.get('ConferenceSid') or None,
+            room_name=params.get('FriendlyName') or None,
+            caller=params.get('From') or None,
             outcome=TWILIO_OUTCOMES.get(status),
             digits=params.get('Digits'),
+            answered_by=_answered_by(params.get('AnsweredBy')),
             params=params,
         )
 
     @api.model
     def _carrier_render_twilio(self, program):
-        from twilio.twiml.voice_response import VoiceResponse
-        response = VoiceResponse()
+        response = ET.Element('Response')
         for verb in program:
             self._twilio_render_verb(response, verb)
-        return str(response), 'text/xml'
+        return ('<?xml version="1.0" encoding="UTF-8"?>'
+                + ET.tostring(response, encoding='unicode')), 'text/xml'
+
+    @api.model
+    def _twilio_event_url(self, event):
+        """The webhook a neutral event name reaches on Twilio. `hold:<id>` is
+        queue <id>'s conference waitUrl; every other name is a route under
+        the queue webhook surface."""
+        queue = self.env['connect.queue']
+        name, _sep, arg = event.partition(':')
+        if name == 'hold' and arg:
+            return queue._bridge_url('%s/render_wait_app' % arg)
+        return queue._bridge_url(event)
 
     @api.model
     def _twilio_render_verb(self, target, verb):
         queue = self.env['connect.queue']
         if isinstance(verb, neutral.Say):
-            kwargs = {}
-            if verb.voice:
-                kwargs['voice'] = verb.voice
-            if verb.lang:
-                kwargs['language'] = verb.lang
-            target.say(verb.text, **kwargs)
+            _el(target, 'Say', verb.text, voice=verb.voice, language=verb.lang)
         elif isinstance(verb, neutral.Play):
-            target.play(verb.url)
+            _el(target, 'Play', verb.url)
         elif isinstance(verb, neutral.Pause):
-            target.pause(length=verb.seconds)
+            _el(target, 'Pause', length=verb.seconds)
         elif isinstance(verb, neutral.Gather):
-            gather = target.gather(
-                num_digits=verb.digits, timeout=verb.timeout, method='POST',
-                action=queue._bridge_url(verb.event))
+            gather = _el(target, 'Gather', action=self._twilio_event_url(verb.event),
+                         method='POST', numDigits=verb.digits, timeout=verb.timeout)
             for prompt in verb.prompts:
                 self._twilio_render_verb(gather, prompt)
         elif isinstance(verb, neutral.Record):
-            target.record(
-                max_length=verb.max_seconds, finish_on_key='#', play_beep=True,
-                recording_status_callback=queue._bridge_url(verb.event),
-                recording_status_callback_method='POST')
+            _el(target, 'Record', finishOnKey='#', maxLength=verb.max_seconds,
+                playBeep=True,
+                recordingStatusCallback=self._twilio_event_url(verb.event),
+                recordingStatusCallbackMethod='POST')
         elif isinstance(verb, neutral.Park):
-            dial = target.dial()
-            kwargs = dict(
-                start_conference_on_enter=False,
-                end_conference_on_exit=verb.end_on_exit,
+            dial = _el(target, 'Dial')
+            wait_url = self._twilio_event_url(verb.wait_event) if verb.wait_event else None
+            _el(dial, 'Conference', verb.room,
+                startConferenceOnEnter=False,
+                endConferenceOnExit=verb.end_on_exit,
                 beep=False,
-                status_callback=queue._bridge_url('task_conference_status'),
-                status_callback_event='start end join leave',
-                status_callback_method='POST',
-            )
-            if verb.wait_event:
-                kwargs.update(wait_url=queue._bridge_url(verb.wait_event),
-                              wait_method='POST')
-            if verb.record:
-                kwargs['record'] = 'record-from-start'
-            dial.conference(verb.room, **kwargs)
+                waitUrl=wait_url,
+                waitMethod='POST' if wait_url else None,
+                statusCallback=queue._conf_status_url(),
+                statusCallbackEvent='start end join leave',
+                statusCallbackMethod='POST',
+                record='record-from-start' if verb.record else None)
         elif isinstance(verb, neutral.Dial):
-            kwargs = {'timeout': verb.timeout}
-            if verb.caller_id:
-                kwargs['caller_id'] = verb.caller_id
-            if verb.record:
-                kwargs['record'] = 'record-from-answer'
-            if verb.on_end:
-                kwargs.update(action=queue._bridge_url(verb.on_end), method='POST')
-            dial = target.dial(**kwargs)
+            dial = _el(target, 'Dial',
+                       action=self._twilio_event_url(verb.on_end) if verb.on_end else None,
+                       callerId=verb.caller_id,
+                       method='POST' if verb.on_end else None,
+                       record='record-from-answer' if verb.record else None,
+                       timeout=verb.timeout)
             for endpoint in verb.targets:
                 if endpoint.startswith('client:'):
-                    dial.client(endpoint.split(':', 1)[1])
+                    _el(dial, 'Client', endpoint.split(':', 1)[1])
                 elif endpoint.startswith('sip:'):
-                    dial.sip(endpoint)
+                    _el(dial, 'Sip', endpoint)
                 else:
-                    dial.number(endpoint)
+                    _el(dial, 'Number', endpoint)
         elif isinstance(verb, neutral.Redirect):
             if verb.event:
-                target.redirect(queue._bridge_url(verb.event), method='POST')
+                _el(target, 'Redirect', self._twilio_event_url(verb.event), method='POST')
             else:
-                target.redirect('')
+                _el(target, 'Redirect')
         elif isinstance(verb, neutral.Leave):
-            target.leave()
+            _el(target, 'Leave')
         elif isinstance(verb, neutral.Hangup):
-            target.hangup()
+            _el(target, 'Hangup')
         else:
             raise ValueError('Twilio cannot render %r' % (verb,))
 
@@ -161,16 +190,17 @@ class ConnectCarrier(models.AbstractModel):
         return targets
 
     # ------------------------------------------------------------------
-    # Capabilities
+    # Features and actions
     # ------------------------------------------------------------------
 
     @api.model
-    def _carrier_park_twilio(self, task):
-        return task.queue_id.sudo()._caller_conference_twiml(task)
+    def _carrier_features_twilio(self):
+        return ('park', 'gather', 'voicemail', 'record_bridge', 'amd', 'chat',
+                'campaign_gather')
 
     @api.model
-    def _carrier_hold_loop_twilio(self, task, request=None):
-        return task.queue_id.sudo()._render_conference_wait(task, request or {})
+    def _carrier_hold_loop_twilio(self, task, decision, params):
+        return task.queue_id.sudo()._hold_twiml(task, decision, params)
 
     @api.model
     def _carrier_offer_leg_twilio(self, reservation):
@@ -200,6 +230,38 @@ class ConnectCarrier(models.AbstractModel):
                     _logger.warning(
                         '[reservation] event=cancel_leg_failed '
                         'reservation_id=%s sid=%s', reservation.id, ch.sid)
+
+    @api.model
+    def _carrier_bridge_winner_twilio(self, task, leg_ref, room_ref):
+        """Make the winning agent's leg audible in the conference."""
+        client = self.env['connect.settings'].get_client()
+        client.conferences(room_ref or task.conference_sid).participants(
+            leg_ref).update(muted=False)
+
+    @api.model
+    def _carrier_drop_loser_twilio(self, task, leg_ref, room_ref):
+        """Remove a losing agent's leg from the conference.
+
+        endConferenceOnExit is cleared first: a ring-all loser that joined
+        before its ringing leg was canceled carries it, and removing it
+        would end the room the caller and the winner are bridged in.
+        """
+        client = self.env['connect.settings'].get_client()
+        participant = client.conferences(
+            room_ref or task.conference_sid).participants(leg_ref)
+        try:
+            participant.update(end_conference_on_exit=False)
+        except Exception:
+            _logger.info(
+                'Could not clear endConferenceOnExit for non-winner %s '
+                '(likely already gone)', leg_ref)
+        participant.delete()
+
+    @api.model
+    def _carrier_leg_state_twilio(self, leg_ref):
+        """The neutral outcome of leg `leg_ref`, or None while it is live."""
+        client = self.env['connect.settings'].get_client()
+        return TWILIO_OUTCOMES.get(client.calls(leg_ref).fetch().status)
 
     @api.model
     def _carrier_redirect_leg_twilio(self, task, purpose):

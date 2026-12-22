@@ -3,8 +3,7 @@
 import json
 import logging
 from datetime import timedelta
-from odoo import fields, models, api, release, _
-from odoo.exceptions import ValidationError
+from odoo import fields, models, api, _
 
 from odoo.addons.connect.tools import carrier as neutral
 
@@ -1016,9 +1015,10 @@ class Queue(models.Model):
     # Carrier-neutral admission and prompts
     # ------------------------------------------------------------------
 
-    def _admit_inbound_task(self, leg_ref, caller_number=None, from_uri=None):
+    def _admit_inbound_task(self, leg_ref, caller_number=None, from_uri=None,
+                            provider=None):
         """Idempotently resolve (or create) the task for an inbound voice
-        caller on leg `leg_ref`, and establish its room name.
+        caller on leg `leg_ref` of `provider`, and establish its room name.
 
         Returns the task, or an empty recordset when there is no live leg:
         an extension preview, a click-to-call dry run or a health probe has
@@ -1060,6 +1060,11 @@ class Queue(models.Model):
             logger.info(
                 '[dispatcher] event=task_created task_id=%s queue_id=%s',
                 task.id, self.id)
+        if provider and not task.tool_id:
+            tool = self.env['connect.tool'].sudo().search(
+                [('adapter', '=', provider)], limit=1)
+            if tool:
+                task.tool_id = tool
         task._ensure_conference_name()
         return task
 
@@ -1067,26 +1072,37 @@ class Queue(models.Model):
         """Admit the inbound caller of `event` on `provider` and return the
         program that parks the caller in the task's room.
 
-        Each carrier's number or extension routed to this queue calls this
-        through `connect.queue.routable._route_to_queue`.
+        A carrier's number or extension routed to this queue reaches it
+        through `connect.queue.routable._route_to_queue`, and the carrier's
+        own queue entry point calls it directly.
         """
         self.ensure_one()
+        # A carrier that cannot hold the caller in a room or ring an agent
+        # into it is refused here, before a task exists that no agent could
+        # ever be offered.
+        Carrier = self.env['connect.carrier']
+        Carrier.carrier_require('park', provider)
+        Carrier.carrier_require('offer_leg', provider)
         queue = self.sudo()
         task = queue._admit_inbound_task(
-            event.leg_ref, event.params.get('caller_number'),
-            event.params.get('from_uri'))
+            event.leg_ref, event.caller, event.caller, provider=provider)
         if not task:
-            return (queue._queue_prompt('please_hold'), neutral.Pause(5))
-        if provider and not task.tool_id:
-            tool = self.env['connect.tool'].sudo().search(
-                [('adapter', '=', provider)], limit=1)
-            if tool:
-                task.tool_id = tool
+            return tuple(p for p in (
+                queue._queue_prompt('please_hold'), neutral.Pause(5)) if p)
         program = [queue._queue_prompt('greeting', {'task': task})]
         program.append(neutral.Park(
-            room=task._ensure_conference_name(), wait_event='wait',
-            record=queue.record_calls))
+            room=task._ensure_conference_name(),
+            wait_event='hold:%d' % queue.id))
         return tuple(p for p in program if p)
+
+    def _prompt_audio(self, field_name, seed=None):
+        """The recording the queue plays for a prompt, or None to speak it.
+
+        `field_name` names the queue's own prompt setting and `seed` the
+        shipped default. Without an audio library there are neither, and
+        every prompt is spoken; connect_pbx supplies both.
+        """
+        return None
 
     def _queue_prompt(self, kind, ctx=None):
         """The verb that speaks prompt `kind` (a QUEUE_PROMPTS key)."""

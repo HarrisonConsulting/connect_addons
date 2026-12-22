@@ -20,10 +20,6 @@ from unittest.mock import patch
 from odoo import fields
 from odoo.tests import TransactionCase, tagged
 
-from odoo.addons.connect_twilio.controllers.queue_webhooks import (
-    QueueWebhookController,
-)
-
 
 @tagged('post_install', '-at_install')
 class TestCallerConference(TransactionCase):
@@ -234,10 +230,8 @@ class TestCallerConference(TransactionCase):
         request = {'CallSid': 'CA_cc_exit', 'From': '+15551115555'}
         self.queue.render(request)
         task = self.Task.search([('caller_sid', '=', 'CA_cc_exit')], limit=1)
-        ctrl = QueueWebhookController()
         # caller leg (no connect.channel with is_queue_agent_dial) leaving.
-        ctrl._handle_caller_conference_exit(
-            self.env, task, 'CA_cc_exit', 'participant-leave')
+        task._on_caller_exit('twilio', 'CA_cc_exit', False)
         self.assertEqual(task.state, 'abandoned')
 
     def test_conference_exit_ignores_agent_leg(self):
@@ -252,9 +246,7 @@ class TestCallerConference(TransactionCase):
             'sid': 'CA_agent_x', 'is_queue_agent_dial': True,
             'queue_entry_id': task.id,
         })
-        ctrl = QueueWebhookController()
-        ctrl._handle_caller_conference_exit(
-            self.env, task, 'CA_agent_x', 'participant-leave')
+        task._on_caller_exit('twilio', 'CA_agent_x', False)
         self.assertEqual(task.state, 'pending',
                          'agent leg leaving must not abandon the task')
 
@@ -289,11 +281,9 @@ class TestCallerConference(TransactionCase):
         self.queue.render(request)
         task = self.Task.search([('caller_sid', '=', 'CA_cc_redir')], limit=1)
         task.write({'caller_redirected_at': fields.Datetime.now()})
-        ctrl = QueueWebhookController()
-        with patch.object(QueueWebhookController, '_caller_leg_terminal',
+        with patch.object(type(task), '_caller_leg_ended',
                           return_value=False):
-            ctrl._handle_caller_conference_exit(
-                self.env, task, 'CA_cc_redir', 'participant-leave')
+            task._on_caller_exit('twilio', 'CA_cc_redir', False)
         self.assertEqual(
             task.state, 'pending',
             'a deliberate redirect with a live caller leg must not abandon')
@@ -305,11 +295,9 @@ class TestCallerConference(TransactionCase):
         self.queue.render(request)
         task = self.Task.search([('caller_sid', '=', 'CA_cc_redir2')], limit=1)
         task.write({'caller_redirected_at': fields.Datetime.now()})
-        ctrl = QueueWebhookController()
-        with patch.object(QueueWebhookController, '_caller_leg_terminal',
+        with patch.object(type(task), '_caller_leg_ended',
                           return_value=True):
-            ctrl._handle_caller_conference_exit(
-                self.env, task, 'CA_cc_redir2', 'participant-leave')
+            task._on_caller_exit('twilio', 'CA_cc_redir2', False)
         self.assertEqual(
             task.state, 'abandoned',
             'a terminal caller leg is a real hangup → abandon')
@@ -337,7 +325,7 @@ class TestCallerConference(TransactionCase):
         with patch.object(QueueCls, '_render_callback_offer_twiml',
                           return_value='<Response/>'), \
              patch.object(QueueCls, '_push_twiml_to_call') as push:
-            queue._render_conference_wait(task, request)
+            queue.on_hold('twilio', task, request)
             # The guard flag flipped, so the offer fired exactly once.
             task.invalidate_recordset(['callback_offer_eligible'])
             self.assertFalse(
@@ -345,7 +333,7 @@ class TestCallerConference(TransactionCase):
                 'offer branch must clear callback_offer_eligible')
             self.assertEqual(push.call_count, 1)
             # A second re-poll must NOT re-push the offer.
-            queue._render_conference_wait(task, request)
+            queue.on_hold('twilio', task, request)
             self.assertEqual(
                 push.call_count, 1,
                 'offer must be one-shot — no second extraction on re-poll')

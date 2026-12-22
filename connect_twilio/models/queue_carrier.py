@@ -481,16 +481,16 @@ class Queue(models.Model):
         response.say(fallback_text, voice=self.env['connect.settings'].get_system_voice())
 
     def _play_queue_prompt(self, response, audio, record, literal,
-                           seed_xmlid=None):
+                           seed=None):
         """Render a caller prompt onto a VoiceResponse/Gather via connect.audio
         with an always-present literal say-fallback. ``audio`` may be an empty
-        per-queue field; when empty and ``seed_xmlid`` is given, the seeded
+        per-queue field; when empty and ``seed`` is given, the seeded
         global record is tried before the literal. Mirrors the established
         _play_overflow_audio idiom. Never raises."""
         self.ensure_one()
         rec = audio
-        if not rec and seed_xmlid:
-            rec = self._prompt_audio(None, seed_xmlid)
+        if not rec and seed:
+            rec = self._prompt_audio(None, seed)
         if rec:
             try:
                 rec.sudo().play_on(response, record=record)
@@ -504,7 +504,7 @@ class Queue(models.Model):
                 reraise_if_concurrency_retry(exc)
                 logger.exception(
                     '[queue] event=caller_prompt_failed queue_id=%s '
-                    'seed=%s', self.id, seed_xmlid)
+                    'seed=%s', self.id, seed)
         response.say(
             literal, voice=self.env['connect.settings'].get_system_voice())
 
@@ -559,7 +559,7 @@ class Queue(models.Model):
                 'you a message with your P. I. N. Call back and enter '
                 'your P. I. N. to rejoin at your saved position. '
                 'Goodbye.',
-                seed_xmlid='audio_callback_pin_saved')
+                seed='audio_callback_pin_saved')
             response.hangup()
         else:  # hangup
             self._play_overflow_audio(

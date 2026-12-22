@@ -71,7 +71,27 @@ from . import test_bridge_upgrade
 from . import test_call_outcome
 from . import test_voicemail_recording_link
 from . import test_carrier_contract
-from . import queue
-from . import campaign
+from .queue import (
+    test_activity_icon,
+    test_phase2_health,
+    test_phase3_workflow,
+    test_phase3_migration,
+    test_phase3_observability,
+    test_phase4_ewt,
+    test_phase4_sl,
+    test_phase4_callback_offer,
+    test_phase4_schedule,
+    test_phase4_last_agent,
+    test_phase4_observability,
+    test_phase5_email,
+    test_phase5_migration,
+    test_phase5_isolation,
+    test_171_smes,
+    test_call_filters,
+)
+from .campaign import (
+    test_callout_contact,
+    test_wizard,
+)
 from . import test_queue_ownership
 from . import test_concurrency_retry

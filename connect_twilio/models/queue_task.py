@@ -40,7 +40,7 @@ class ConnectTask(models.Model):
             self.queue_id._prompt_audio('pin_delivery_voice_audio_id'), self,
             f'Your P. I. N. is {pin_spoken}. '
             f'This P. I. N. expires in {ttl} minutes.',
-            seed_xmlid='audio_pin_delivery_voice')
+            seed='audio_pin_delivery_voice')
         client.calls.create(
             to=self.callback_number,
             from_=from_number,

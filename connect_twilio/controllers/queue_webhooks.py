@@ -160,7 +160,7 @@ class QueueWebhookController(Controller):
                     'you a message with your P. I. N. Call back and enter your '
                     'P. I. N. to rejoin at your saved position. Thank you.',
                     env=env,
-                    seed_xmlid='audio_callback_pin_saved')
+                    seed='audio_callback_pin_saved')
             else:
                 # direct_connect mode
                 self._play_prompt(
@@ -168,7 +168,7 @@ class QueueWebhookController(Controller):
                     'Your position in the queue has been saved. We will call '
                     'you back when an agent is available. Thank you.',
                     env=env,
-                    seed_xmlid='audio_callback_saved')
+                    seed='audio_callback_saved')
             voice.hangup()
             logger.info('Callback requested for task %s', task.id)
             return str(voice)
@@ -583,12 +583,12 @@ class QueueWebhookController(Controller):
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _play_prompt(target, audio, record, literal, env=None, seed_xmlid=None):
+    def _play_prompt(target, audio, record, literal, env=None, seed=None):
         """Render a caller prompt onto a VoiceResponse/Gather via connect.audio
         with an always-present literal say-fallback.
 
-        ``audio`` may be an empty per-queue field; when empty and ``seed_xmlid``
-        is given, the seeded global record (resolved via env.ref) is tried
+        ``audio`` may be an empty per-queue field; when empty and ``seed``
+        is given, the prompt seeded under that name (via _prompt_audio) is tried
         before the literal. Reads run under sudo because the webhook user
         cannot create connect.audio.utterance rows. Never raises — a missing or
         mis-rendered audio degrades to the literal, never to a dropped prompt.
@@ -600,27 +600,27 @@ class QueueWebhookController(Controller):
         the framework replay re-renders the prompt cleanly.
         """
         rec = audio
-        if not rec and env is not None and seed_xmlid:
-            rec = env['connect.queue']._prompt_audio(None, seed_xmlid)
+        if not rec and env is not None and seed:
+            rec = env['connect.queue']._prompt_audio(None, seed)
         if rec:
             try:
                 rec.sudo().play_on(target, record=record)
                 return
             except Exception as exc:
                 reraise_if_concurrency_retry(exc)
-                logger.exception('caller prompt play_on failed xmlid=%s',
-                                 seed_xmlid)
+                logger.exception('caller prompt play_on failed seed=%s',
+                                 seed)
         target.say(literal)
 
     @staticmethod
-    def _global_prompt_response(env, seed_xmlid, literal, *,
+    def _global_prompt_response(env, seed, literal, *,
                                 hangup=False, pause=None):
         """Full ``<Response>`` for a GLOBAL (not queue-specific) system prompt,
         rendered from a seeded connect.audio by xmlid with literal fallback."""
         from twilio.twiml.voice_response import VoiceResponse
         response = VoiceResponse()
         QueueWebhookController._play_prompt(
-            response, None, None, literal, env=env, seed_xmlid=seed_xmlid)
+            response, None, None, literal, env=env, seed=seed)
         if pause is not None:
             response.pause(length=pause)
         if hangup:
@@ -640,7 +640,7 @@ class QueueWebhookController(Controller):
             response, entry.queue_id._prompt_audio('welcome_back_audio_id'), entry,
             'Welcome back. We are connecting you to an agent.',
             env=entry.env,
-            seed_xmlid='audio_welcome_back')
+            seed='audio_welcome_back')
 
         bridge_status_url = entry.queue_id._bridge_url('bridge_status')
         bridge_wait_url = entry.queue_id._bridge_url(f'bridge_wait/{entry.id}')
@@ -676,7 +676,7 @@ class QueueWebhookController(Controller):
         self._play_prompt(
             gather, queue._prompt_audio('pin_entry_prompt_audio_id') if queue else None, None,
             'Welcome back. Please enter your six digit P. I. N.',
-            env=env, seed_xmlid='audio_pin_entry_prompt')
+            env=env, seed='audio_pin_entry_prompt')
         # Timeout / no input — offer rejoin via Gather (B6).
         self._append_rejoin_gather(env, response, queue=queue, entry=None)
         return str(response)
@@ -694,7 +694,7 @@ class QueueWebhookController(Controller):
         self._play_prompt(
             response, queue._prompt_audio('pin_invalid_audio_id') if queue else None, None,
             'Sorry, that P. I. N. did not match.',
-            env=env, seed_xmlid='audio_pin_invalid')
+            env=env, seed='audio_pin_invalid')
         self._append_rejoin_gather(env, response, queue=queue, entry=None)
         return str(response)
 
@@ -708,7 +708,7 @@ class QueueWebhookController(Controller):
             response, queue._prompt_audio('pin_expired_audio_id') if queue else None, entry,
             f'Sorry, that P. I. N. has expired. '
             f'It was valid for {ttl} minutes.',
-            env=env, seed_xmlid='audio_pin_expired')
+            env=env, seed='audio_pin_expired')
         self._append_rejoin_gather(env, response, queue=queue, entry=entry)
         return str(response)
 
@@ -722,7 +722,7 @@ class QueueWebhookController(Controller):
         self._play_prompt(
             gather, queue._prompt_audio('rejoin_offer_audio_id') if queue else None, entry,
             'Press 1 to rejoin the main queue, or hang up to end the call.',
-            env=env, seed_xmlid='audio_rejoin_offer')
+            env=env, seed='audio_rejoin_offer')
         # If gather times out, hang up.
         response.hangup()
 

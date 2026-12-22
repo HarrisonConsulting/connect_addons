@@ -106,7 +106,7 @@ class TestCarrierNeutralCore(TransactionCase):
     ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     NEUTRAL_PATHS = (
         'models/carrier.py', 'tools/carrier.py',
-        'models/queue', 'models/campaign',
+        'models/queue', 'models/callout',
         'controllers/queue_agent.py', 'controllers/queue_email.py',
         'controllers/queue_health.py', 'controllers/queue_supervisor.py',
         'controllers/queue_work.py', 'wizard/manage_partner_callout.py',

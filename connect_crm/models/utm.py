@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 class CallSource(models.Model):
     _inherit = 'utm.source'
 
-    phone = fields.Char()
+    phone = fields.Char(help='Phone number whose calls are credited to this source.')
 
     _phone_uniq = Constraint('UNIQUE(phone)', 'This phone number is already used!')
 

@@ -18,17 +18,21 @@ class User(models.Model):
     )
     freeswitch_exten = fields.Many2one(
         'connect.freeswitch.exten', ondelete='set null', readonly=True,
-        string='FreeSWITCH Extension')
+        string='FreeSWITCH Extension', help='FreeSWITCH extension that rings this user.')
     freeswitch_exten_number = fields.Char(
         related='freeswitch_exten.number', store=True,
         string='FreeSWITCH Extension Number')
     freeswitch_outgoing_callerid = fields.Many2one(
         'connect.freeswitch.outgoing_callerid', ondelete='set null',
-        string='FreeSWITCH Outgoing CallerID')
+        string='FreeSWITCH Outgoing CallerID',
+        help="Caller ID shown on this user's outgoing FreeSWITCH calls.")
     freeswitch_endpoint_ids = fields.One2many(
-        'connect.freeswitch.endpoint', 'connect_user_id', string='FreeSWITCH Endpoints')
-    freeswitch_endpoint_count = fields.Integer(compute='_compute_freeswitch_endpoint_count')
-    webrtc_enabled = fields.Boolean(string='WebRTC Enabled', default=False)
+        'connect.freeswitch.endpoint', 'connect_user_id', string='FreeSWITCH Endpoints',
+        help='Desk phones and soft phones registered for this user.')
+    freeswitch_endpoint_count = fields.Integer(compute='_compute_freeswitch_endpoint_count',
+        help='Number of endpoints registered for this user.')
+    webrtc_enabled = fields.Boolean(string='WebRTC Enabled', default=False,
+        help='Let this user place and take calls in the browser.')
 
     def _compute_freeswitch_endpoint_count(self):
         for rec in self:
@@ -48,6 +52,7 @@ class User(models.Model):
         [('dropdown', 'Dropdown'), ('float', 'Floating Panel')],
         string='Phone Display',
         default='dropdown',
+        help='Whether the browser phone opens from the menu bar or floats on the page.',
     )
     # Field-level groups keep the webhook identity (which has model read
     # on connect.user for the FS directory render) from pulling WebRTC
@@ -56,7 +61,8 @@ class User(models.Model):
     # their own credential for the softphone.
     webrtc_password = fields.Char(
         string='WebRTC Password', readonly=True,
-        groups="connect.group_admin,connect.group_user")
+        groups="connect.group_admin,connect.group_user",
+        help='Password the browser phone registers with; it changes each time the phone starts.')
 
     @api.model_create_multi
     def create(self, vals_list):

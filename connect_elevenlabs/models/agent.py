@@ -133,7 +133,7 @@ class ElevenlabsAgent(models.Model):
 
     # === Identity ===
     name = fields.Char(required=True, tracking=True, help="Agent display name")
-    active = fields.Boolean(default=True, tracking=True)
+    active = fields.Boolean(default=True, tracking=True, help='Clear to archive the agent.')
     agent_uid = fields.Char(
         string="ElevenLabs Agent ID",
         readonly=True,
@@ -178,11 +178,13 @@ class ElevenlabsAgent(models.Model):
         "connect.elevenlabs_agent_prompt",
         "agent",
         string="Prompt Versions",
+        help="Saved versions of the agent's prompt.",
     )
     active_prompt_version = fields.Many2one(
         "connect.elevenlabs_agent_prompt",
         string="Prompt Version",
         domain="[('agent', '=', id)]",
+        help='Prompt version the agent uses now.',
     )
 
     # === Voice & Language ===
@@ -314,17 +316,21 @@ class ElevenlabsAgent(models.Model):
     )
 
     # === Telephony Integration ===
-    exten = fields.Many2one("connect.twilio.exten", ondelete="set null", readonly=True)
+    exten = fields.Many2one("connect.twilio.exten", ondelete="set null", readonly=True,
+        help='Extension callers dial to reach the agent.')
     exten_number = fields.Char(related="exten.number", string="Extension")
 
     # === Template & Transfer (upstream architecture) ===
     template = fields.Many2one(
-        "connect.elevenlabs_agent_template", ondelete="set null"
+        "connect.elevenlabs_agent_template", ondelete="set null",
+        help='Template the agent was created from.',
     )
     transfer_to_agent = fields.One2many(
-        "connect.elevenlabs_agent_transfer", "agent"
+        "connect.elevenlabs_agent_transfer", "agent",
+        help='Agents this agent can hand a conversation to.',
     )
-    has_transfer_tool = fields.Boolean(compute="_compute_has_transfer_tool")
+    has_transfer_tool = fields.Boolean(compute="_compute_has_transfer_tool",
+        help='Whether the agent can transfer calls.')
 
     # === Computed Fields ===
     elevenlabs_url = fields.Char(
@@ -335,6 +341,7 @@ class ElevenlabsAgent(models.Model):
     conversation_count = fields.Integer(
         compute="_compute_conversation_count",
         string="Conversations",
+        help='Number of conversations the agent has held.',
     )
 
     @api.depends("agent_uid")

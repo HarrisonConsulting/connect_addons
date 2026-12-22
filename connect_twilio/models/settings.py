@@ -63,28 +63,31 @@ def strip_number(number):
 class Settings(models.Model):
     _inherit = "connect.settings"
 
-    account_sid = fields.Char(string="Account SID")
+    account_sid = fields.Char(string="Account SID", help='Twilio account Connect works in.')
     # Never grant this to connect.group_webhook: the webhook user is the
     # identity of all public webhook controllers, and get_param() returns
     # groups-restricted fields to group members. Signature validation in
     # the controllers reads the token via sudo() and is not affected.
-    auth_token = fields.Char(groups="base.group_erp_manager")
-    display_auth_token = fields.Char()
-    twilio_api_key = fields.Char()
-    twilio_api_secret = fields.Char(groups="base.group_erp_manager")
-    display_twilio_api_secret = fields.Char()
-    twilio_balance = fields.Char(readonly=True)
+    auth_token = fields.Char(groups="base.group_erp_manager", help='Auth token of the Twilio account.')
+    display_auth_token = fields.Char(help='Masked auth token shown in settings.')
+    twilio_api_key = fields.Char(help='API key Connect signs Twilio requests with.')
+    twilio_api_secret = fields.Char(groups="base.group_erp_manager", help='Secret of the API key.')
+    display_twilio_api_secret = fields.Char(help='Masked API secret shown in settings.')
+    twilio_balance = fields.Char(readonly=True, help='Account balance Twilio last reported.')
     twilio_region = fields.Selection([
         ('us1', 'US East (Virginia)'),
         ('ie1', 'Ireland (Dublin)'),
         ('au1', 'Australia (Sydney)'),
-    ], default='us1', required=True)
+    ], default='us1', required=True, help="Twilio region the account's data lives in.")
     twilio_edge = fields.Selection(
-        selection=TWILIO_EDGES, required=True, default='ashburn'
+        selection=TWILIO_EDGES, required=True, default='ashburn',
+        help='Twilio edge location calls connect through.',
     )
-    twilio_auto_sync = fields.Boolean(default=True)
+    twilio_auto_sync = fields.Boolean(default=True,
+        help='Keep numbers, applications and domains in step with Twilio by themselves.')
     twilio_verify_requests = fields.Boolean(
-        default=True, string="Verify Twilio Requests"
+        default=True, string="Verify Twilio Requests",
+        help='Check that every webhook request really comes from Twilio.',
     )
     fetch_call_prices = fields.Boolean(
         default=False,

@@ -13,26 +13,27 @@ class FreeSwitchGateway(models.Model):
     _description = 'SIP Gateway'
     _order = 'name'
 
-    name = fields.Char(required=True)
+    name = fields.Char(required=True, help='Name FreeSWITCH knows the gateway by.')
     proxy = fields.Char(required=True, help='SIP proxy address (e.g. sip.provider.com)')
-    username = fields.Char()
+    username = fields.Char(help='User name the gateway signs in to the carrier with.')
     # Upstream SIP trunk secret. Admin-only at the field level so the
     # Connect User group and the public-webhook identity (both have model
     # read on gateways) cannot pull it over RPC — a toll-fraud vector.
     # The sofia config render reads it via sudo() (freeswitch_xml.py).
-    password = fields.Char(groups="connect.group_admin")
-    register = fields.Boolean(default=True)
-    realm = fields.Char()
-    from_domain = fields.Char()
+    password = fields.Char(groups="connect.group_admin",
+        help='Password the gateway signs in to the carrier with.')
+    register = fields.Boolean(default=True, help='Register with the carrier so it sends incoming calls here.')
+    realm = fields.Char(help='Carrier address the gateway registers with.')
+    from_domain = fields.Char(help='Domain shown in the From header of outgoing calls.')
     caller_id_in_from = fields.Boolean(help='Use caller ID in From header')
-    expire_seconds = fields.Integer(default=3600)
-    retry_seconds = fields.Integer(default=30)
+    expire_seconds = fields.Integer(default=3600, help='Seconds a registration lasts before it is renewed.')
+    retry_seconds = fields.Integer(default=30, help='Seconds to wait before retrying a failed registration.')
     inbound_ips = fields.Text(
         string='Inbound IPs',
         help='IP addresses or CIDR ranges (one per line) allowed to send '
              'inbound calls without SIP authentication. '
              'Example: 185.3.68.0/24')
-    active = fields.Boolean(default=True)
+    active = fields.Boolean(default=True, help='Clear to stop using the gateway.')
 
     _name_uniq = Constraint('UNIQUE(name)', 'Gateway name must be unique!')
 

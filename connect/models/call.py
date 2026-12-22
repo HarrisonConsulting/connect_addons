@@ -16,23 +16,28 @@ class Call(models.Model):
     _description = 'Call'
     _order = 'id desc'
 
-    name = fields.Char(compute='_get_name')
-    channels = fields.One2many('connect.channel', 'call', readonly=True)
-    recording = fields.Many2one('connect.recording', compute='_get_recording_data')
+    name = fields.Char(compute='_get_name', help='Call label built from its parties and time.')
+    channels = fields.One2many('connect.channel', 'call', readonly=True,
+        help='Legs of the call, one per party the carrier connected.')
+    recording = fields.Many2one('connect.recording', compute='_get_recording_data',
+        help='Latest recording of this call.')
     recording_ids = fields.One2many(
         'connect.recording', 'call', string='Recordings', readonly=True,
         help='Recordings captured for this call.')
     recording_transcription_error = fields.Char(
         compute='_compute_recording_transcription_error', string='Transcript failed',
         help='Why the latest recording could not be transcribed.')
-    transcript = fields.Text(default='')
-    recording_widget = fields.Html(compute='_get_recording_data', sanitize=False)
-    recording_icon = fields.Html(compute='_get_recording_data', string='R')
-    summary = fields.Html()
-    called = fields.Char(readonly=True)
-    caller = fields.Char(readonly=True)
-    parent_call = fields.Many2one('connect.call', ondelete='cascade', readonly=True)
-    partner = fields.Many2one('res.partner', ondelete='set null')
+    transcript = fields.Text(default='', help='Text transcript of the call recording.')
+    recording_widget = fields.Html(compute='_get_recording_data', sanitize=False,
+        help='Player for the latest recording.')
+    recording_icon = fields.Html(compute='_get_recording_data', string='R',
+        help='Icon shown in lists when the call has a recording.')
+    summary = fields.Html(help='Summary of the conversation, written after the call.')
+    called = fields.Char(readonly=True, help='Number or extension that was dialled.')
+    caller = fields.Char(readonly=True, help='Number or extension the call came from.')
+    parent_call = fields.Many2one('connect.call', ondelete='cascade', readonly=True,
+        help='Call this call was transferred or forwarded from.')
+    partner = fields.Many2one('res.partner', ondelete='set null', help='Contact the call is linked to.')
     tool_id = fields.Many2one(
         'connect.tool', ondelete='set null', string='System',
         help='The system that carried this call.',
@@ -48,40 +53,51 @@ class Call(models.Model):
              'cannot be known.',
     )
     partner_img = fields.Binary(related='partner.image_1920', string='Partner Image')
-    direction = fields.Char(index=True, readonly=True)
+    direction = fields.Char(index=True, readonly=True, help='Whether the call came in or went out.')
     call_type = fields.Selection([
         ('phone', 'Phone'),
         ('whatsapp', 'WhatsApp')
-    ], default='phone', index=True)
-    status = fields.Char(readonly=True)
-    duration = fields.Integer(string='Seconds', readonly=True)
-    duration_minutes = fields.Float(string='Minutes', compute='_get_duration_human', store=True)
-    duration_human = fields.Char(compute='_get_duration_human', string='Duration', store=True)
-    caller_pbx_user = fields.Many2one('connect.user', ondelete='set null', string='Caller PBX User', readonly=True)
-    answered_pbx_user = fields.Many2one('connect.user', ondelete='set null', string='Answered PBX User', readonly=True)
-    called_pbx_users = fields.Many2many('connect.user', readonly=True)
-    caller_user = fields.Many2one('res.users', string='Caller User', ondelete='set null', readonly=True)
+    ], default='phone', index=True, help='Whether the call ran over the phone network or WhatsApp.')
+    status = fields.Char(readonly=True, help='Final status the carrier reported for the call.')
+    duration = fields.Integer(string='Seconds', readonly=True, help='Length of the call in seconds.')
+    duration_minutes = fields.Float(string='Minutes', compute='_get_duration_human', store=True,
+        help='Length of the call in minutes.')
+    duration_human = fields.Char(compute='_get_duration_human', string='Duration', store=True,
+        help='Length of the call, written as minutes and seconds.')
+    caller_pbx_user = fields.Many2one('connect.user', ondelete='set null', string='Caller PBX User', readonly=True,
+        help='Phone user who placed the call.')
+    answered_pbx_user = fields.Many2one('connect.user', ondelete='set null', string='Answered PBX User', readonly=True,
+        help='Phone user who answered the call.')
+    called_pbx_users = fields.Many2many('connect.user', readonly=True, help='Phone users the call rang.')
+    caller_user = fields.Many2one('res.users', string='Caller User', ondelete='set null', readonly=True,
+        help='Odoo user who placed the call.')
     caller_user_img = fields.Binary(related='caller_user.image_1920')
-    called_users = fields.Many2many('res.users', readonly=True)
-    answered_user = fields.Many2one('res.users', ondelete='set null', string='Answered User', readonly=True)
+    called_users = fields.Many2many('res.users', readonly=True, help='Odoo users the call rang.')
+    answered_user = fields.Many2one('res.users', ondelete='set null', string='Answered User', readonly=True,
+        help='Odoo user who answered the call.')
     answered_user_img = fields.Binary(related='answered_user.image_1920', string='Answered User Avatar')
-    scheduled_datetime = fields.Datetime()
-    voicemail_url = fields.Char(readonly=True)
-    voicemail_duration = fields.Integer(readonly=True)
-    voicemail_icon = fields.Html(compute='_get_voicemail_icon', string='V', store=True)
-    voicemail_widget = fields.Html(compute='_get_voicemail_widget', string='VoiceMail', sanitize=False)
-    ref = fields.Reference(selection=[('res.partner', 'Partner')], compute='_get_ref')
+    scheduled_datetime = fields.Datetime(help='Date and time the call is scheduled for.')
+    voicemail_url = fields.Char(readonly=True, help='Address of the voicemail the caller left.')
+    voicemail_duration = fields.Integer(readonly=True, help='Length of the voicemail in seconds.')
+    voicemail_icon = fields.Html(compute='_get_voicemail_icon', string='V', store=True,
+        help='Icon shown in lists when the caller left a voicemail.')
+    voicemail_widget = fields.Html(compute='_get_voicemail_widget', string='VoiceMail', sanitize=False,
+        help='Player for the voicemail.')
+    ref = fields.Reference(selection=[('res.partner', 'Partner')], compute='_get_ref',
+        help='Contact record the call is linked to.')
     # The record a click-to-call was started from (any mail.thread model).
     # Its chatter, and its contact's, receive the call log and the summary.
-    origin_model = fields.Char(string='Origin Model', readonly=True, index=True)
+    origin_model = fields.Char(string='Origin Model', readonly=True, index=True,
+        help='Model of the record a click-to-call was started from.')
     origin_res_id = fields.Many2oneReference(
-        string='Origin Record ID', model_field='origin_model', readonly=True)
+        string='Origin Record ID', model_field='origin_model', readonly=True,
+        help='Id of the record a click-to-call was started from.')
     origin_ref = fields.Reference(
         string='Called From', selection='_selection_origin_models',
-        compute='_compute_origin_ref')
-    has_error = fields.Boolean(index=True)
-    error_code = fields.Char(readonly=True)
-    error_message = fields.Text(readonly=True)
+        compute='_compute_origin_ref', help='Record a click-to-call was started from.')
+    has_error = fields.Boolean(index=True, help='Set when the carrier reported an error for this call.')
+    error_code = fields.Char(readonly=True, help='Error code the carrier reported.')
+    error_message = fields.Text(readonly=True, help='Error message the carrier reported.')
     ai_disclosure_text = fields.Text(
         string='AI disclosure', readonly=True,
         help='The disclosure said first on this AI call, as it was said.')

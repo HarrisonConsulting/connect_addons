@@ -80,38 +80,48 @@ class Intent(models.Model):
     _description = 'Durable non-retryable APIdaze originate intent'
     _order = 'id desc'
 
-    key = fields.Char(required=True, index=True)
-    endpoint_id = fields.Many2one('connect.apidaze.endpoint', required=True, ondelete='restrict')
-    company_id = fields.Many2one('res.company', required=True, ondelete='restrict')
-    user_id = fields.Many2one('res.users', required=True, ondelete='restrict')
-    config_id = fields.Many2one('connect.apidaze.config', required=True, ondelete='restrict')
+    key = fields.Char(required=True, index=True,
+        help='Unique key that keeps the same call from being placed twice.')
+    endpoint_id = fields.Many2one('connect.apidaze.endpoint', required=True, ondelete='restrict',
+        help='Phone the call rang first.')
+    company_id = fields.Many2one('res.company', required=True, ondelete='restrict',
+        help='Company the call was placed for.')
+    user_id = fields.Many2one('res.users', required=True, ondelete='restrict',
+        help='Person who placed the call.')
+    config_id = fields.Many2one('connect.apidaze.config', required=True, ondelete='restrict',
+        help='Application the call was placed on.')
     tool_id = fields.Many2one('connect.tool', readonly=True, ondelete='restrict',
                               help='The line this call was placed on. Empty on calls placed before calls recorded it.')
     endpoint = fields.Char(string='Endpoint Identity', required=True,
                            help='Identity of the endpoint when the intent was created; the call is verified against it.')
-    profile_binding = fields.Char()
+    profile_binding = fields.Char(help='Retired. Kept untouched on older records and never read.')
     duration_limit = fields.Integer(required=True, default=60,
         help='How long this call may run, in seconds, as set when it was placed. A lower limit set since then still applies.')
-    res_model = fields.Char()
-    res_id = fields.Integer()
-    cleanup_receipts = fields.Json(default=lambda self: {})
-    ledger_done = fields.Boolean(default=False)
+    res_model = fields.Char(help='Model of the record the call was started from.')
+    res_id = fields.Integer(help='Id of the record the call was started from.')
+    cleanup_receipts = fields.Json(default=lambda self: {},
+        help='What the phone service confirmed when the call was cleaned up.')
+    ledger_done = fields.Boolean(default=False, help='Whether the call history holds this call.')
     ledger_waiting = fields.Boolean(
         default=False, readonly=True,
         help='Whether the call history has not taken this call yet, because a write failed. '
              'The hourly replay writes it.')
-    caller = fields.Char(required=True)
-    destination = fields.Char(required=True)
-    nonce_hash = fields.Char(required=True, copy=False)
-    expires = fields.Datetime(required=True)
+    caller = fields.Char(required=True, help='Number the call was placed from.')
+    destination = fields.Char(required=True, help='Number the call was placed to.')
+    nonce_hash = fields.Char(required=True, copy=False,
+        help='SHA256 of the one-time value that shows a script fetch belongs to this call.')
+    expires = fields.Datetime(required=True, help='When an unanswered call stops being connectable.')
     state = fields.Selection([(v, v) for v in (
         'unknown', 'accepted', 'dialing', 'cancel_pending', 'completed')],
-        required=True, default='unknown')
-    sid = fields.Char(index=True)
-    children = fields.Json(default=lambda self: [])
-    consumed = fields.Boolean(default=False)
-    verification_attempts = fields.Integer(default=0)
-    stop = fields.Boolean(default=False)
+        required=True, default='unknown',
+        help='Where the call stands: unknown, accepted, dialing, being cancelled or completed.')
+    sid = fields.Char(index=True, help='Identifier the phone service gave the call.')
+    children = fields.Json(default=lambda self: [],
+        help='Identifiers of the call legs the phone service confirmed.')
+    consumed = fields.Boolean(default=False, help='Whether the one-time value has been used.')
+    verification_attempts = fields.Integer(default=0,
+        help='How many times the call was checked with the phone service.')
+    stop = fields.Boolean(default=False, help='Set when the call must not be continued.')
     stage_fetches = fields.Json(default=lambda self: {},
         help='How many script fetches asked the carrier about this call at each stage of its life.')
     post_outcome = fields.Selection(

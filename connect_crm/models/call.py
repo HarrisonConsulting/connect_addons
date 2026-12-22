@@ -11,8 +11,10 @@ logger = logging.getLogger(__name__)
 class CrmCall(models.Model):
     _inherit = 'connect.call'
 
-    lead = fields.Many2one('crm.lead', ondelete='set null', tracking=True)
-    source = fields.Many2one('utm.source', ondelete='set null', tracking=True)
+    lead = fields.Many2one('crm.lead', ondelete='set null', tracking=True,
+        help='Lead or opportunity the call is linked to.')
+    source = fields.Many2one('utm.source', ondelete='set null', tracking=True,
+        help='Marketing source the call came from.')
     ref = fields.Reference(selection_add=[('crm.lead', 'Lead')])
 
     # Override ref

@@ -11,8 +11,8 @@ logger = logging.getLogger(__name__)
 class Call(models.Model):
     _inherit = 'connect.call'
 
-    voicemail_transcript = fields.Text()
-    voicemail_transcription_error = fields.Char()
+    voicemail_transcript = fields.Text(help='Text transcript of the voicemail.')
+    voicemail_transcription_error = fields.Char(help='Why the voicemail could not be transcribed.')
 
     @api.constrains('voicemail_url')
     def _auto_transcribe_voicemail(self):

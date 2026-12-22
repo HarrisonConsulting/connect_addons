@@ -8,17 +8,18 @@ class VoicemailBox(models.Model):
     _order = 'name'
     _inherit = ['mail.thread']
 
-    name = fields.Char(required=True, tracking=True)
-    description = fields.Text()
-    active = fields.Boolean(default=True)
-    color = fields.Integer()
+    name = fields.Char(required=True, tracking=True, help='Name the voicemail box is listed under.')
+    description = fields.Text(help='Note on what the voicemail box is for.')
+    active = fields.Boolean(default=True, help='Clear to archive the voicemail box.')
+    color = fields.Integer(help='Colour of the voicemail box in kanban views.')
     member_ids = fields.Many2many(
         'res.users', 'connect_voicemail_box_member_rel',
         'box_id', 'user_id', string='Members',
         domain="[('share', '=', False)]",
         help='Users with access to voicemails and call records belonging to this box.')
-    member_count = fields.Integer(compute='_compute_counts')
-    voicemail_count = fields.Integer(compute='_compute_counts')
+    member_count = fields.Integer(compute='_compute_counts',
+        help='Number of people who share this voicemail box.')
+    voicemail_count = fields.Integer(compute='_compute_counts', help='Number of voicemails in this box.')
     voicemail_audio_id = fields.Many2one(
         'connect.audio', ondelete='set null',
         domain=[('state', 'in', SELECTABLE_AUDIO_STATES)],

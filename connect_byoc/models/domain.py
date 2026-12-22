@@ -26,7 +26,7 @@ def have_same_country_code(num1: str, num2: str) -> bool:
 class Domain(models.Model):
     _inherit = "connect.twilio.domain"
 
-    byoc = fields.Many2one('connect.byoc', string='BYOC', readonly=True)
+    byoc = fields.Many2one('connect.byoc', string='BYOC', readonly=True, help='Trunk this SIP domain serves.')
 
     def _should_reconcile_credentials(self):
         # A BYOC domain's credential list holds the carrier's SIP account

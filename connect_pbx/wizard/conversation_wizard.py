@@ -7,13 +7,15 @@ class ConversationWizard(models.TransientModel):
     _name = 'connect.conversation_wizard'
     _description = 'New Conversation'
 
-    partner_id = fields.Many2one('res.partner', string='Contact')
-    phone = fields.Char(string='Phone Number')
+    partner_id = fields.Many2one('res.partner', string='Contact',
+        help='Contact to start the conversation with.')
+    phone = fields.Char(string='Phone Number', help='Number to send the first message to.')
     channel_type = fields.Selection([
         ('sms', 'SMS'),
         ('whatsapp', 'WhatsApp'),
-    ], required=True, default='sms')
-    phone_a = fields.Char(string='Our Number', compute='_compute_phone_a')
+    ], required=True, default='sms', help='Whether the conversation runs over SMS or WhatsApp.')
+    phone_a = fields.Char(string='Our Number', compute='_compute_phone_a',
+        help='Our number the conversation is sent from.')
 
     @api.model
     def _sender_number(self, channel):

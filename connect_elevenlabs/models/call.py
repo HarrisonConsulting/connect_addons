@@ -4,11 +4,15 @@ from odoo import models, fields, api
 class Call(models.Model):
     _inherit = 'connect.call'
 
-    elevenlabs_agent = fields.Many2one('connect.elevenlabs_agent', string='Agent', readonly=True)
-    elevenlabs_summary = fields.Html(readonly=True)
-    elevenlabs_transcript = fields.Text(compute='_get_elevenlabs_recording_data')
-    elevenlabs_conversation_id = fields.Char(readonly=True)
-    elevenlabs_recording_widget = fields.Html(compute='_get_elevenlabs_recording_data', sanitize=False, string='Agent Recording')
+    elevenlabs_agent = fields.Many2one('connect.elevenlabs_agent', string='Agent', readonly=True,
+        help='AI agent that took part in the call.')
+    elevenlabs_summary = fields.Html(readonly=True, help='Summary ElevenLabs wrote of the conversation.')
+    elevenlabs_transcript = fields.Text(compute='_get_elevenlabs_recording_data',
+        help='Transcript of the conversation with the agent.')
+    elevenlabs_conversation_id = fields.Char(readonly=True,
+        help='Identifier ElevenLabs gave the conversation.')
+    elevenlabs_recording_widget = fields.Html(compute='_get_elevenlabs_recording_data', sanitize=False, string='Agent Recording',
+        help='Player for the recording of the conversation with the agent.')
 
 
     def _get_recording_data(self):

@@ -16,19 +16,22 @@ class Query(models.Model):
     _description = 'Query'
     _rec_name = 'id'
 
-    prompt = fields.Text()
-    sources = fields.Many2many('connect.query_source')
-    result = fields.Text(readonly=True)
+    prompt = fields.Text(
+        help='Question sent to the AI model, together with the data from the chosen sources.')
+    sources = fields.Many2many('connect.query_source',
+        help='Data sources whose records are sent with the prompt.')
+    result = fields.Text(readonly=True, help='Answer returned by the AI model.')
     status = fields.Selection(default='draft', readonly=True, selection=[
         ('draft', 'draft'),
         ('process', 'process'),
         ('done', 'done'),
         ('error', 'error'),
-    ])
-    price = fields.Float(default=0, digits=(16, 3), readonly=True)
-    error = fields.Char(readonly=True)
-    token = fields.Char()
-    query_prompt = fields.Many2one('connect.query_prompt')
+    ], help='Where the query stands: draft, being processed, done or failed.')
+    price = fields.Float(default=0, digits=(16, 3), readonly=True,
+        help='Cost the AI provider reported for this query.')
+    error = fields.Char(readonly=True, help='Why the query failed, when it did.')
+    token = fields.Char(help='Reference token stored with the query.')
+    query_prompt = fields.Many2one('connect.query_prompt', help='Template the prompt was taken from.')
 
     def get_ai_client(self):
         """Get OpenAI client from connect.settings (supports custom base_url for LiteLLM)"""

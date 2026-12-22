@@ -28,11 +28,11 @@ class TwiML(models.Model):
     _description = 'TwiML app'
     _order = 'name'
 
-    sid = fields.Char('SID', readonly=True)
+    sid = fields.Char('SID', readonly=True, help='Identifier Twilio gave the application.')
     old_sid = fields.Char('Old SID', readonly=True,
         help="Previous SID value, used during region migration to reuse existing apps")
-    name = fields.Char(required=True)
-    description = fields.Text()
+    name = fields.Char(required=True, help='Name the application is listed under.')
+    description = fields.Text(help='Note on what the application does.')
     code_type = fields.Selection([
         ('twiml', 'TwiML'),
         ('twipy', 'TwiPy'),
@@ -40,14 +40,19 @@ class TwiML(models.Model):
     ], help='Type of the language. To call mymodel.render() set mymodel.render as model.method',
         required=True, default='twiml')
     twiml = fields.Text(required=True, string='TwiML',
-        default=pretty_xml('<?xml version="1.0" encoding="UTF-8"?><Response><Say>Hello</Say></Response>'))
-    twipy = fields.Text('TwiPy')
-    model = fields.Char()
-    method = fields.Char()
-    voice_url = fields.Char(compute='_get_twilio_urls', compute_sudo=True)
-    voice_fallback_url = fields.Char(compute='_get_twilio_urls', compute_sudo=True)
-    voice_status_url = fields.Char(compute='_get_twilio_urls', compute_sudo=True)
-    exten = fields.Many2one('connect.twilio.exten', ondelete='set null', readonly=True)
+        default=pretty_xml('<?xml version="1.0" encoding="UTF-8"?><Response><Say>Hello</Say></Response>'),
+        help='TwiML document returned to Twilio when the application answers.')
+    twipy = fields.Text('TwiPy', help='Python code that builds the response when the application answers.')
+    model = fields.Char(help='Model whose method builds the response.')
+    method = fields.Char(help='Method that builds the response.')
+    voice_url = fields.Char(compute='_get_twilio_urls', compute_sudo=True,
+        help='Address Twilio asks for instructions when the application answers.')
+    voice_fallback_url = fields.Char(compute='_get_twilio_urls', compute_sudo=True,
+        help='Address Twilio asks when the voice address fails.')
+    voice_status_url = fields.Char(compute='_get_twilio_urls', compute_sudo=True,
+        help='Address Twilio reports call status to.')
+    exten = fields.Many2one('connect.twilio.exten', ondelete='set null', readonly=True,
+        help='Extension that reaches this application.')
     exten_number = fields.Char(related='exten.number')
 
     def _find_twilio_app_by_old_sid(self, client):

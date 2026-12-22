@@ -31,7 +31,7 @@ class Call(models.Model):
     fs_parked_slot = fields.Many2one(
         'connect.freeswitch.parking.slot',
         compute='_compute_fs_parked_slot', store=False,
-        string='Parked On')
+        string='Parked On', help='Parking slot the call is parked on.')
 
     def _compute_fs_parked_slot(self):
         Slot = self.env['connect.freeswitch.parking.slot']

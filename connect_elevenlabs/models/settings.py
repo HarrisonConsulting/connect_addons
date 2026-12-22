@@ -19,13 +19,15 @@ PROTECTED_FIELDS.append('display_elevenlabs_post_call_webhook_secret')
 class Elevenlabsettings(models.Model):
     _inherit = 'connect.settings'
 
-    elevenlabs_api_key = fields.Char(groups="base.group_erp_manager")
+    elevenlabs_api_key = fields.Char(groups="base.group_erp_manager",
+        help='API key Connect uses to reach ElevenLabs.')
     elevenlabs_agent_token = fields.Char(required=True, groups="base.group_erp_manager",
-                                        default=lambda x: str(uuid.uuid4()))
-    display_elevenlabs_api_key = fields.Char()
+                                        default=lambda x: str(uuid.uuid4()),
+        help="Token ElevenLabs agents send to call this database's tools.")
+    display_elevenlabs_api_key = fields.Char(help='Masked API key shown in settings.')
     elevenlabs_voice = fields.Many2one('connect.voice', ondelete='set null', string='Selected Voice',
-        domain=[('provider', '=', 'elevenlabs')])
-    elevenlabs_enabled = fields.Boolean()
+        domain=[('provider', '=', 'elevenlabs')], help='ElevenLabs voice used for generated speech.')
+    elevenlabs_enabled = fields.Boolean(help='Whether ElevenLabs agents are in use.')
     elevenlabs_model_id = fields.Char(string='Model', default='eleven_flash_v2_5',
         help='ElevenLabs TTS model. flash_v2_5 = fastest / IVR-appropriate, '
              'turbo_v2_5 = balanced, multilingual_v2 = highest quality but slower. '
@@ -39,11 +41,16 @@ class Elevenlabsettings(models.Model):
         help='Style exaggeration. 0.0 is recommended for IVR; higher increases latency.')
     elevenlabs_speaker_boost = fields.Boolean(string='Speaker Boost', default=True,
         help='Boost similarity to the original speaker at a small compute cost.')
-    elevenlabs_agent_url = fields.Char(string='Agent URL', required=True, default='https://elevenlabs-agent.ngrok.io')
-    elevenlabs_agent_parameters = fields.Text(string='Agent Parameters')
-    elevenlabs_post_call_webhook_url = fields.Char(compute='_get_post_call_webhook_url')
-    display_elevenlabs_post_call_webhook_secret = fields.Char()
-    elevenlabs_post_call_webhook_secret = fields.Char(groups="base.group_erp_manager")
+    elevenlabs_agent_url = fields.Char(string='Agent URL', required=True, default='https://elevenlabs-agent.ngrok.io',
+        help='Address of the agent service calls are bridged to.')
+    elevenlabs_agent_parameters = fields.Text(string='Agent Parameters',
+        help='Extra parameters passed to the agent service.')
+    elevenlabs_post_call_webhook_url = fields.Char(compute='_get_post_call_webhook_url',
+        help='Address to enter in ElevenLabs for post-call reports.')
+    display_elevenlabs_post_call_webhook_secret = fields.Char(
+        help='Masked post-call webhook secret shown in settings.')
+    elevenlabs_post_call_webhook_secret = fields.Char(groups="base.group_erp_manager",
+        help='Secret ElevenLabs signs post-call reports with.')
     # Transcript elevenlabs webhook
     transcript_provider = fields.Selection(
         selection_add=[('elevenlabs', 'Elevenlabs')], ondelete={'elevenlabs': 'set default'})

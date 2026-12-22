@@ -11,7 +11,8 @@ logger = logging.getLogger(__name__)
 class HelpdeskCall(models.Model):
     _inherit = 'connect.call'
 
-    ticket = fields.Many2one('helpdesk.ticket', ondelete='set null', tracking=True)
+    ticket = fields.Many2one('helpdesk.ticket', ondelete='set null', tracking=True,
+        help='Helpdesk ticket the call is linked to.')
 
     @api.model
     def on_call_status(self, params):

@@ -72,12 +72,14 @@ class Configuration(models.Model):
     _name = 'connect.apidaze.config'
     _description = 'APIdaze company application (no stored secrets)'
 
-    name = fields.Char(required=True)
-    company_id = fields.Many2one('res.company', required=True, ondelete='restrict')
-    tool_id = fields.Many2one('connect.tool', required=True, ondelete='restrict')
+    name = fields.Char(required=True, help='Name the application is listed under.')
+    company_id = fields.Many2one('res.company', required=True, ondelete='restrict',
+        help='Company this application places calls for.')
+    tool_id = fields.Many2one('connect.tool', required=True, ondelete='restrict',
+        help='Connect line this application provides.')
     application_hash = fields.Char(groups='base.group_system', copy=False,
         help='SHA256 of the API key entered in Settings. One application can be configured only once.')
-    enabled = fields.Boolean(default=False)
+    enabled = fields.Boolean(default=False, help='Whether this application is in use.')
     dial_enabled = fields.Boolean(
         string='Calling turned on', default=False, readonly=True, copy=False,
         help='Whether people can place calls on this application. Only the last step of Set up '
@@ -85,7 +87,8 @@ class Configuration(models.Model):
              'Turned off, it stops new calls. Ending and cleaning up calls already placed do not use it.')
     profile_binding = fields.Char(groups='base.group_system',
         help='Retired. Kept untouched on older records and never read.')
-    customer_identity = fields.Char(required=True, default=lambda self: str(uuid.uuid4()), copy=False)
+    customer_identity = fields.Char(required=True, default=lambda self: str(uuid.uuid4()), copy=False,
+        help='Random identifier this application gives itself towards the phone service.')
     duration_limit = fields.Integer(default=60, required=True,
         help='Retired. Kept untouched on older records and never read; the talk limit replaces it.')
     ring_limit = fields.Integer(
@@ -129,7 +132,7 @@ class Configuration(models.Model):
         help='Whether the SHA256 of a callback bearer is stored. The bearer and its hash are never shown.')
     region = fields.Selection([(x, x) for x in (
         'US-EAST', 'US-WEST', 'EU-CENTRAL', 'EU-WEST', 'AP-SOUTHEAST')],
-        required=True, default='US-EAST')
+        required=True, default='US-EAST', help='Region of the phone service the application lives in.')
     script_get_minute = fields.Integer(groups='base.group_system', copy=False,
         help='The minute the script fetch count below belongs to.')
     script_get_count = fields.Integer(groups='base.group_system', copy=False,
@@ -781,9 +784,11 @@ class Endpoint(models.Model):
     _description = 'The phone or browser seat that rings first for one person on one APIdaze application'
     _rec_name = 'identity'
 
-    config_id = fields.Many2one('connect.apidaze.config', required=True, ondelete='restrict')
+    config_id = fields.Many2one('connect.apidaze.config', required=True, ondelete='restrict',
+        help='Application this phone belongs to.')
     company_id = fields.Many2one(related='config_id.company_id', store=True)
-    user_id = fields.Many2one('res.users', required=True, ondelete='restrict')
+    user_id = fields.Many2one('res.users', required=True, ondelete='restrict',
+        help='Person whose calls ring this phone first.')
     active = fields.Boolean(
         default=True,
         help='An archived phone is never rung and never used for a new call. A phone is archived when its '
@@ -795,7 +800,7 @@ class Endpoint(models.Model):
     identity = fields.Char(required=True, string='Phone',
         help="The SIP address the phone service shows for this phone, like name@domain. A browser seat's "
              'address is made from its person and cannot be changed.')
-    caller_id = fields.Char(required=True)
+    caller_id = fields.Char(required=True, help='Number shown to the people this phone calls.')
     approved = fields.Boolean(default=False,
         help="Lets this SIP phone or browser seat ring first for this person's calls and ring for calls to "
              'their numbers. Only a system administrator sets it, and can switch it off at any time. '

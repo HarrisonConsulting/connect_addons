@@ -31,14 +31,17 @@ class Lead(models.Model):
             data.update(default_values)
         return self.create(data)
 
-    connect_calls = fields.One2many('connect.call', 'lead')
-    mobile = fields.Char()
+    connect_calls = fields.One2many('connect.call', 'lead', help='Calls linked to this lead.')
+    mobile = fields.Char(help='Mobile number of the lead.')
     connect_calls_count = fields.Integer(
-        compute='_get_connect_calls_count', string='Calls', store=True)
+        compute='_get_connect_calls_count', string='Calls', store=True,
+        help='Number of calls linked to this lead.')
     phone_normalized = fields.Char(compute='_get_phone_normalized',
-                                   index=True, store=True)
+                                   index=True, store=True,
+        help='Phone number in a single format, used to match calls to the lead.')
     mobile_normalized = fields.Char(compute='_get_phone_normalized',
-                                    index=True, store=True)
+                                    index=True, store=True,
+        help='Mobile number in a single format, used to match calls to the lead.')
 
     def write(self, values):
         res = super(Lead, self).write(values)

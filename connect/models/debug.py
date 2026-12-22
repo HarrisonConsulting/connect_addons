@@ -8,8 +8,8 @@ class Debug(models.Model):
     _order = 'id desc'
     _rec_name = 'id'
 
-    model = fields.Char()
-    message = fields.Text()
+    model = fields.Char(help='Model the debug entry was written for.')
+    message = fields.Text(help='Debug output recorded for troubleshooting.')
 
     @api.model
     def vacuum(self, hours=24):

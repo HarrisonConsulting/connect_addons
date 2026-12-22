@@ -17,12 +17,14 @@ AUTO_ANSWER_HEADERS = [
 class ConnectUser(models.Model):
     _inherit = 'connect.user'
 
-    auto_answer_header = fields.Selection(AUTO_ANSWER_HEADERS)
+    auto_answer_header = fields.Selection(AUTO_ANSWER_HEADERS,
+        help="SIP header that tells this user's desk phone to answer by itself.")
     fallback_destination = fields.Selection([
         ('mobile', 'Mobile'),
         # ('exten', 'Extension')
-    ])
-    fallback_destination_mobile = fields.Char('Mobile Phone')
+    ], help='Where calls go when this user does not answer.')
+    fallback_destination_mobile = fields.Char('Mobile Phone',
+        help='Mobile number calls go to when this user does not answer.')
     fallback_destination_exten = fields.Many2one(
         'connect.twilio.exten',
         help='Extension to dial when this user is unreachable on their primary destination.',

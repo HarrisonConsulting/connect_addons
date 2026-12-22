@@ -27,7 +27,7 @@ class AudioReference(models.Model):
     _rec_name = 'referrer_name'
 
     audio_id = fields.Many2one('connect.audio', required=True, ondelete='cascade',
-        index=True)
+        index=True, help='Audio file that is referenced.')
     referrer_model = fields.Char(required=True, index=True,
         help='Technical model name of the record that references this audio '
              '(e.g. connect.callout).')

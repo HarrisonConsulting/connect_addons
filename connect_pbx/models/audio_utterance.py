@@ -21,8 +21,10 @@ class AudioUtterance(models.Model):
     _description = 'Audio Utterance'
     _order = 'generated_on desc'
 
-    audio_id = fields.Many2one('connect.audio', required=True, ondelete='cascade', index=True)
-    voice_id = fields.Many2one('connect.voice', ondelete='restrict')
+    audio_id = fields.Many2one('connect.audio', required=True, ondelete='cascade', index=True,
+        help='Audio file the generated speech belongs to.')
+    voice_id = fields.Many2one('connect.voice', ondelete='restrict',
+        help='Voice the speech was generated with.')
     rendered_text = fields.Text(help='The fully resolved text after dynamic substitution.')
     text_hash = fields.Char(required=True, index=True,
         help='sha256 of rendered_text. Used for cache lookup.')
@@ -40,7 +42,8 @@ class AudioUtterance(models.Model):
         help='MIME type of the rendered payload, served verbatim by the '
              'signed-URL controller. Must be a Twilio-playable type.')
     source_used = fields.Char(help='Audit: which renderer produced this utterance.')
-    generated_on = fields.Datetime(default=fields.Datetime.now, readonly=True)
+    generated_on = fields.Datetime(default=fields.Datetime.now, readonly=True,
+        help='When the speech was generated.')
     served_on = fields.Datetime(readonly=True,
         help='When this utterance was most recently fetched by Twilio from '
              'the signed-URL endpoint. Best-effort (a cache hit on the '
@@ -50,7 +53,7 @@ class AudioUtterance(models.Model):
         help='Number of times the signed-URL endpoint has served this '
              'utterance. Cheap popularity metric.')
     preview_audio = fields.Html(compute='_compute_preview_audio',
-        string='Preview', sanitize=False)
+        string='Preview', sanitize=False, help='Player for the generated speech.')
 
     # Two partial indexes rather than one UNIQUE(...): voice_id is NULL for
     # every record-source utterance, and PostgreSQL lets NULLs collide freely

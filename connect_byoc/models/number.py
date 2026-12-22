@@ -16,7 +16,8 @@ logger = logging.getLogger(__name__)
 class ByocNumber(models.Model):
     _inherit = "connect.twilio.number"
 
-    byoc = fields.Many2one('connect.byoc', string='BYOC', ondelete='cascade')
+    byoc = fields.Many2one('connect.byoc', string='BYOC', ondelete='cascade',
+        help='Trunk this number arrives on.')
 
     def write(self, vals):
         # We don't support updating multiple records.

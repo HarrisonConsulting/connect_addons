@@ -15,9 +15,11 @@ class Ticket(models.Model):
     _inherit = 'helpdesk.ticket'
 
     connect_calls_count = fields.Integer(
-        compute='_get_connect_calls_count', string='Calls', store=True)
-    connect_calls = fields.One2many('connect.call', 'ticket')
-    phone_normalized = fields.Char(compute='_get_phone_normalized', index=True, store=True)
+        compute='_get_connect_calls_count', string='Calls', store=True,
+        help='Number of calls linked to this ticket.')
+    connect_calls = fields.One2many('connect.call', 'ticket', help='Calls linked to this ticket.')
+    phone_normalized = fields.Char(compute='_get_phone_normalized', index=True, store=True,
+        help='Customer phone number in a single format, used to match calls to the ticket.')
 
     @api.depends('connect_calls')
     def _get_connect_calls_count(self):

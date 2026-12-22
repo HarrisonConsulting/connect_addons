@@ -17,25 +17,31 @@ class ElevenlabsAgentTool(models.Model):
     _description = 'Elevenlabs Agent Tool'
     _order = 'name ASC'
 
-    name = fields.Char(required=True)
-    tool_id = fields.Char()
-    synced = fields.Boolean(default=False, string='Synced to ElevenLabs')
-    description = fields.Text(required=True)
+    name = fields.Char(required=True, help='Name the agent uses for the tool.')
+    tool_id = fields.Char(help='Identifier ElevenLabs gave the tool.')
+    synced = fields.Boolean(default=False, string='Synced to ElevenLabs',
+        help='Whether ElevenLabs holds the latest version of the tool.')
+    description = fields.Text(required=True,
+        help='What the tool does, written for the agent so it knows when to use it.')
     tool_type = fields.Selection(
-        [('client', 'Client'), ('webhook', 'Webhook'), ('system', 'System')], default='webhook', required=True)
-    path = fields.Char()
-    url = fields.Char(string='URL')
+        [('client', 'Client'), ('webhook', 'Webhook'), ('system', 'System')], default='webhook', required=True,
+        help="Whether the tool runs in the caller's client, calls a webhook or is built into ElevenLabs.")
+    path = fields.Char(help='Path on this database the webhook calls; used when no URL is set.')
+    url = fields.Char(string='URL', help='Full address the webhook calls.')
     method = fields.Selection(
         [('GET', 'GET'), ('POST', 'POST'), ('PATCH', 'PATCH'), ('PUT', 'PUT'), ('DELETE', 'DELETE')],
-        default='POST', required=True)
-    params = fields.One2many('connect.agent_tool_params', 'tool', string='Parameters')
-    body_params_description = fields.Text(string='Parameters Description')
-    response_timeout_secs = fields.Integer(required=True, default=20, string='Response Timeout')
+        default='POST', required=True, help='HTTP method the webhook uses.')
+    params = fields.One2many('connect.agent_tool_params', 'tool', string='Parameters',
+        help='Parameters the agent sends with the webhook.')
+    body_params_description = fields.Text(string='Parameters Description',
+        help='Description of the request body, written for the agent.')
+    response_timeout_secs = fields.Integer(required=True, default=20, string='Response Timeout',
+        help='Seconds the agent waits for the webhook to answer.')
     param_type = fields.Selection([
         # ('query', 'Query'),
         # ('path', 'Path'),
         ('body', 'Body')  # Only JSON is implemented for now.
-    ], default='body', required=True)
+    ], default='body', required=True, help='Where the parameters are sent; only the JSON body is supported.')
     client_expects_response = fields.Boolean(string='Expects Response',
                                              help='If true, calling this tool should block the conversation until the client responds with some response which is passed to the llm. If false then we will continue the conversation without waiting for the client to respond, this is useful to show content to a user but not block the conversation')
     disable_interruptions = fields.Boolean(default=False,
@@ -314,17 +320,19 @@ class ElevenlabsAgentToolparams(models.Model):
     _name = 'connect.agent_tool_params'
     _description = 'Elevenlabs Agent Tool Parameters'
 
-    name = fields.Char(string='Identifier')
+    name = fields.Char(string='Identifier', help='Name of the parameter in the request.')
     data_type = fields.Selection(
-        [('string', 'String'), ('boolean', 'Boolean'), ('integer', 'Integer')], default='string', required=True)
-    required = fields.Boolean()
+        [('string', 'String'), ('boolean', 'Boolean'), ('integer', 'Integer')], default='string', required=True,
+        help='Type of value the parameter carries.')
+    required = fields.Boolean(help='Whether the agent must always send the parameter.')
     value_type = fields.Selection(
         [('dynamic_variable', 'Dynamic Variable'), ('constant_value', 'Constant Value'), ('description', 'LLM Prompt')],
-        default='description', required=True)
-    constant_value = fields.Char()
-    dynamic_variable = fields.Char()
-    description = fields.Text()
-    tool = fields.Many2one('connect.elevenlabs_agent_tool')
+        default='description', required=True,
+        help="Where the value comes from: a conversation variable, a fixed value, or the agent's own judgement.")
+    constant_value = fields.Char(help='Fixed value sent for the parameter.')
+    dynamic_variable = fields.Char(help='Conversation variable whose value is sent.')
+    description = fields.Text(help='What the parameter means, written for the agent.')
+    tool = fields.Many2one('connect.elevenlabs_agent_tool', help='Tool this parameter belongs to.')
 
     @api.onchange('name')
     def _set_dynamic_variable(self):

@@ -10,8 +10,9 @@ class FsFifo(models.Model):
     _description = 'FS Queue'
     _order = 'name'
 
-    name = fields.Char(required=True)
-    exten = fields.Many2one('connect.freeswitch.exten', ondelete='set null', readonly=True)
+    name = fields.Char(required=True, help='Name the queue is listed under.')
+    exten = fields.Many2one('connect.freeswitch.exten', ondelete='set null', readonly=True,
+        help='Extension that reaches this queue.')
     exten_number = fields.Char(related='exten.number', store=True)
     max_wait_time = fields.Integer(
         default=60,
@@ -27,16 +28,19 @@ class FsFifo(models.Model):
     member_user_ids = fields.Many2many(
         'connect.user', 'fs_fifo_user_rel', 'fifo_id', 'user_id',
         string='User Agents',
+        help='Phone users who answer calls from this queue.',
     )
     member_endpoint_ids = fields.Many2many(
         'connect.freeswitch.endpoint', 'fs_fifo_endpoint_rel', 'fifo_id', 'endpoint_id',
         string='Endpoint Agents',
+        help='Endpoints that answer calls from this queue.',
     )
     timeout_action = fields.Selection(
         [('hangup', 'Hangup'),
          ('voicemail', 'Voicemail'),
          ('transfer', 'Transfer to Extension')],
         default='hangup', required=True,
+        help='What happens to a call nobody answers in time.',
     )
     voicemail_user_id = fields.Many2one(
         'connect.user', ondelete='set null',
@@ -48,7 +52,7 @@ class FsFifo(models.Model):
         help='Extension to transfer the caller after queue timeout '
              '(required when timeout_action = transfer).',
     )
-    record_calls = fields.Boolean(default=False)
+    record_calls = fields.Boolean(default=False, help='Record calls answered from this queue.')
 
     # Fields whose change alters the generated fifo.conf (mod_fifo consumers),
     # so FreeSWITCH must re-read it for the change to take effect.

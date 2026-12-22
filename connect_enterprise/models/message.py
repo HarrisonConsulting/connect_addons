@@ -21,7 +21,7 @@ def _is_transient(error):
 class ConnectMessage(models.Model):
     _inherit = 'connect.message'
 
-    transcription_error = fields.Char()
+    transcription_error = fields.Char(help='Why the voice message could not be transcribed.')
 
     def transcribe_voice_message(self, media):
         """Transcribe one audio media item of an inbound message.

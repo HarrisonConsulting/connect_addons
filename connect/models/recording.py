@@ -81,29 +81,36 @@ class Recording(models.Model):
     _TRANSCRIPTION_PRICE_PER_MINUTE = Decimal('0.006')
     _TRANSCRIPTION_PRICE_QUANTUM = Decimal('0.000001')
 
-    call = fields.Many2one('connect.call', ondelete='set null')
-    channel = fields.Many2one('connect.channel', ondelete='set null')
-    partner = fields.Many2one('res.partner', ondelete='set null')
-    sid = fields.Char('SID', readonly=True)
-    call_sid = fields.Char(string='Channel SID', readonly=True)
+    call = fields.Many2one('connect.call', ondelete='set null', help='Call this recording belongs to.')
+    channel = fields.Many2one('connect.channel', ondelete='set null',
+        help='Call leg this recording belongs to.')
+    partner = fields.Many2one('res.partner', ondelete='set null',
+        help='Contact the recorded call is linked to.')
+    sid = fields.Char('SID', readonly=True, help='Identifier the carrier gave the recording.')
+    call_sid = fields.Char(string='Channel SID', readonly=True,
+        help='Identifier of the call leg that was recorded.')
     caller_user = fields.Many2one(related='call.caller_user', store=True, readonly=False)
-    called_user = fields.Many2one('res.users', ondelete='set null')
-    users = fields.Many2many('res.users', compute='_compute_users', string='Users')
-    caller_number = fields.Char()
-    called_number = fields.Char()
-    media_url = fields.Char()
-    recording_filename = fields.Char(readonly=True)
-    recording_attachment = fields.Binary(attachment=True, readonly=True)
-    price = fields.Char()
-    price_unit = fields.Char()
-    source = fields.Char()
-    duration = fields.Integer()
-    duration_human = fields.Char(compute='_get_duration_human')
-    start_time = fields.Datetime()
-    status = fields.Char()
-    recording_widget = fields.Html(compute='_get_recording_widget', string='Recording', sanitize=False)
-    transcript = fields.Text()
-    transcription_token = fields.Char()
+    called_user = fields.Many2one('res.users', ondelete='set null', help='User who was called.')
+    users = fields.Many2many('res.users', compute='_compute_users', string='Users',
+        help='Users who took part in the recorded call.')
+    caller_number = fields.Char(help='Number the recorded call came from.')
+    called_number = fields.Char(help='Number the recorded call went to.')
+    media_url = fields.Char(help='Address the recording is downloaded from.')
+    recording_filename = fields.Char(readonly=True, help='File name of the stored recording.')
+    recording_attachment = fields.Binary(attachment=True, readonly=True, help='Stored copy of the recording.')
+    price = fields.Char(help='Cost the carrier reported for the recording.')
+    price_unit = fields.Char(help='Currency of the recording cost.')
+    source = fields.Char(help='What started the recording, as the carrier reports it.')
+    duration = fields.Integer(help='Length of the recording in seconds.')
+    duration_human = fields.Char(compute='_get_duration_human',
+        help='Length of the recording, written as minutes and seconds.')
+    start_time = fields.Datetime(help='When the recording started.')
+    status = fields.Char(help='Recording status the carrier reported.')
+    recording_widget = fields.Html(compute='_get_recording_widget', string='Recording', sanitize=False,
+        help='Player for the recording.')
+    transcript = fields.Text(help='Text transcript of the recording.')
+    transcription_token = fields.Char(
+        help='One-time token that matches the transcription callback to this recording.')
     transcription_error = fields.Char(
         string='Transcript failed',
         help='Why this recording could not be transcribed.',
@@ -111,10 +118,12 @@ class Recording(models.Model):
     # Work-queue flag for the transcription cron. Set on create() when
     # transcript_calls is enabled; the cron picks these up out of the
     # request path (see _cron_transcribe_recordings).
-    transcription_pending = fields.Boolean(default=False, copy=False)
-    transcription_price = fields.Char()
-    summary = fields.Html()
-    list_view_summary = fields.Html(compute='_get_list_view_summary')
+    transcription_pending = fields.Boolean(default=False, copy=False,
+        help='Set while a transcription has been requested and not yet returned.')
+    transcription_price = fields.Char(help='Cost the provider reported for the transcription.')
+    summary = fields.Html(help='Summary of the recorded conversation.')
+    list_view_summary = fields.Html(compute='_get_list_view_summary',
+        help='Short summary shown in the recordings list.')
     redaction_note = fields.Char(
         help='What the last silencing attempt did, or why it could not finish. '
              'Display text; the state is redaction_state.',

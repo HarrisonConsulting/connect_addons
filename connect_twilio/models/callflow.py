@@ -14,34 +14,43 @@ class CallFlow(models.Model):
     _description = 'Twilio Call Flow'
     _order = 'name asc'
 
-    name = fields.Char(required=True)
-    exten = fields.Many2one('connect.twilio.exten', ondelete='set null', readonly=True)
+    name = fields.Char(required=True, help='Name the call flow is listed under.')
+    exten = fields.Many2one('connect.twilio.exten', ondelete='set null', readonly=True,
+        help='Extension that reaches this call flow.')
     exten_number = fields.Char(related='exten.number', store=True)
     language = fields.Selection(
         selection=lambda self: self._get_language_selection(),
         default='en-US',
         required=True,
         string='Language',
+        help='Language the prompts are spoken in.',
     )
-    voice = fields.Char(required=True, default='Woman')
-    gather_input = fields.Boolean()
+    voice = fields.Char(required=True, default='Woman', help='Twilio voice that speaks the prompts.')
+    gather_input = fields.Boolean(help='Ask the caller to press keys or speak to choose where the call goes.')
     gather_input_type = fields.Selection(string='Input Type',
         selection=[
             ('dtmf', 'DTMF'),
             ('speech', 'Speech'),
             ('dtmf speech', 'DTMF + speech'),
         ],
-        required=True, default='dtmf')
-    gather_timeout = fields.Integer(string='Timeout', default=5)
-    gather_hints = fields.Char('Hints', default='This is a phrase I expect to hear, department name or extension number')
+        required=True, default='dtmf',
+        help='Whether the caller chooses by pressing keys, by speaking, or either.')
+    gather_timeout = fields.Integer(string='Timeout', default=5,
+        help='Seconds to wait for the caller to choose.')
+    gather_hints = fields.Char('Hints', default='This is a phrase I expect to hear, department name or extension number',
+        help='Words the caller is expected to say, to help speech recognition.')
     prompt_message = fields.Text('Prompt Message',
         default='Welcome to our company! Please enter the extension number of person '
-                'you wish to dial or wait 5 seconds till I start connecting your call')
-    invalid_input_message = fields.Text(default='We received wrong input. Please try again!')
-    gather_digits = fields.Integer(required=True, default=1)
-    choices = fields.One2many('connect.twilio.callflow_choice', 'callflow')
-    ring_users = fields.Many2many('connect.user')
-    record_calls = fields.Boolean()
+                'you wish to dial or wait 5 seconds till I start connecting your call',
+        help='Message played to the caller before the choice.')
+    invalid_input_message = fields.Text(default='We received wrong input. Please try again!',
+        help="Message played when the caller's choice is not recognised.")
+    gather_digits = fields.Integer(required=True, default=1,
+        help='How many keys the caller presses to make a choice.')
+    choices = fields.One2many('connect.twilio.callflow_choice', 'callflow',
+        help='Keys or words the caller can use, and where each one goes.')
+    ring_users = fields.Many2many('connect.user', help='Users rung when the caller makes no choice.')
+    record_calls = fields.Boolean(help='Record calls that pass through this call flow.')
     voicemail_prompt = fields.Text(
         help='Message played before recording callflow voicemail. '
              'Callflow voicemail takes precedence over user voicemail inside '
@@ -49,7 +58,8 @@ class CallFlow(models.Model):
     voicemail_enabled = fields.Boolean(
         help='Enable callflow voicemail after no callflow action handles the '
              'caller. Requires a voicemail prompt.')
-    gather_action_url = fields.Char(compute='_get_gather_action_url')
+    gather_action_url = fields.Char(compute='_get_gather_action_url',
+        help="Address Twilio sends the caller's choice to.")
 
     def create_extension(self):
         self.ensure_one()
@@ -248,7 +258,9 @@ class CallflowChoice(models.Model):
     _name = 'connect.twilio.callflow_choice'
     _description = 'Twilio Callflow Choice'
 
-    callflow = fields.Many2one('connect.twilio.callflow', required=True, ondelete='cascade')
-    choice_digits = fields.Char(required=True)
-    exten = fields.Many2one('connect.twilio.exten', ondelete='restrict', required=True)
-    speech = fields.Char()
+    callflow = fields.Many2one('connect.twilio.callflow', required=True, ondelete='cascade',
+        help='Call flow this choice belongs to.')
+    choice_digits = fields.Char(required=True, help='Keys the caller presses for this choice.')
+    exten = fields.Many2one('connect.twilio.exten', ondelete='restrict', required=True,
+        help='Extension the call goes to for this choice.')
+    speech = fields.Char(help='Words the caller can say for this choice.')

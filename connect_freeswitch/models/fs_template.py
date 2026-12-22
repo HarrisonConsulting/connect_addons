@@ -11,18 +11,21 @@ class FreeSwitchTemplate(models.Model):
     _description = 'FreeSWITCH XML Template'
     _order = 'key'
 
-    key = fields.Char(required=True, readonly=True, copy=False)
-    name = fields.Char(required=True)
+    key = fields.Char(required=True, readonly=True, copy=False,
+        help='Fixed key FreeSWITCH requests the template by.')
+    name = fields.Char(required=True, help='Name the template is listed under.')
     description = fields.Text(readonly=True,
         help='Documents the available Jinja2 context variables for this template')
     section = fields.Selection([
         ('directory', 'Directory'),
         ('dialplan', 'Dialplan'),
         ('configuration', 'Configuration'),
-    ], required=True, readonly=True)
-    content = fields.Text(required=True)
-    default_content = fields.Text(readonly=True)
-    is_customized = fields.Boolean(compute='_compute_is_customized', store=True)
+    ], required=True, readonly=True, help='Part of the FreeSWITCH configuration the template renders.')
+    content = fields.Text(required=True, help='Template text rendered for FreeSWITCH.')
+    default_content = fields.Text(readonly=True,
+        help='Template text the module ships, kept to compare and restore.')
+    is_customized = fields.Boolean(compute='_compute_is_customized', store=True,
+        help='Whether the template differs from the shipped text.')
 
     _key_uniq = Constraint('UNIQUE(key)', 'Template key must be unique!')
 

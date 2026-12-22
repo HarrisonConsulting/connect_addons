@@ -13,36 +13,41 @@ class Number(models.Model):
     _rec_name = 'phone_number'
     _order = 'phone_number'
 
-    phone_number = fields.Char(required=True)
-    friendly_name = fields.Char()
+    phone_number = fields.Char(required=True, help='Phone number calls arrive on.')
+    friendly_name = fields.Char(help='Name the number is listed under.')
     destination = fields.Selection(selection=[
         ('user', 'User'),
         ('callflow', 'CallFlow'),
         ('fs_fifo', 'FS Queue'),
-    ], ondelete='set null')
-    callflow = fields.Many2one('connect.freeswitch.callflow', ondelete='set null')
-    user = fields.Many2one('connect.user', ondelete='set null')
+    ], ondelete='set null', help='Kind of destination calls to this number go to.')
+    callflow = fields.Many2one('connect.freeswitch.callflow', ondelete='set null',
+        help='Call flow calls to this number go to.')
+    user = fields.Many2one('connect.user', ondelete='set null', help='User calls to this number go to.')
     fs_fifo_id = fields.Many2one(
-        'connect.fs_fifo', string='FS Queue', ondelete='set null')
+        'connect.fs_fifo', string='FS Queue', ondelete='set null', help='Queue calls to this number go to.')
     # Working schedule: when enabled, the fields
     # above act as the "available" destination and the closed_* fields
     # take over outside of working hours.
-    schedule_enabled = fields.Boolean('Use Working Schedule')
+    schedule_enabled = fields.Boolean('Use Working Schedule',
+        help='Send calls elsewhere outside the working schedule.')
     schedule_id = fields.Many2one(
-        'connect.schedule', string='Working Schedule', ondelete='restrict')
+        'connect.schedule', string='Working Schedule', ondelete='restrict',
+        help='Working hours that decide where calls go.')
     closed_destination = fields.Selection(selection=[
         ('user', 'User'),
         ('callflow', 'CallFlow'),
         ('fs_fifo', 'FS Queue'),
-    ], string='Destination (Unavailable)', ondelete='set null')
+    ], string='Destination (Unavailable)', ondelete='set null',
+        help='Kind of destination calls go to outside working hours.')
     closed_user = fields.Many2one(
-        'connect.user', string='User (Unavailable)', ondelete='set null')
+        'connect.user', string='User (Unavailable)', ondelete='set null',
+        help='User calls go to outside working hours.')
     closed_callflow = fields.Many2one(
         'connect.freeswitch.callflow', string='CallFlow (Unavailable)',
-        ondelete='set null')
+        ondelete='set null', help='Call flow calls go to outside working hours.')
     closed_fs_fifo_id = fields.Many2one(
         'connect.fs_fifo', string='FS Queue (Unavailable)',
-        ondelete='set null')
+        ondelete='set null', help='Queue calls go to outside working hours.')
     schedule_prompt_language = fields.Selection(
         selection=lambda self: self.env[
             'connect.freeswitch.callflow']._get_language_selection(),

@@ -6,7 +6,8 @@ class CallsCrmSettings(models.Model):
     _inherit = 'connect.settings'
 
     # Incoming calls
-    auto_create_leads_for_in_calls = fields.Boolean()
+    auto_create_leads_for_in_calls = fields.Boolean(
+        help='Create leads from incoming calls; the answered, missed and unknown-caller options choose which calls.')
     auto_create_leads_for_in_answered_calls = fields.Boolean(
         help='Auto create leads for incoming answered calls.',
         default=True)
@@ -17,7 +18,8 @@ class CallsCrmSettings(models.Model):
         help='Auto create leads for callers that do not exist in Contacts.',
         string='For Unknown Callers', default=False)
     # Outgoing calls
-    auto_create_leads_for_out_calls = fields.Boolean()
+    auto_create_leads_for_out_calls = fields.Boolean(
+        help='Create leads from outgoing calls; the answered and missed options choose which calls.')
     auto_create_leads_for_out_answered_calls = fields.Boolean(
         help='Auto create leads for outgoing answered calls.',
         default=True)
@@ -28,7 +30,8 @@ class CallsCrmSettings(models.Model):
     auto_create_leads_sales_person = fields.Many2one(
         'res.users',
         domain=[('share', '=', False)],
-        string='Default Salesperson')
+        string='Default Salesperson', help='Salesperson the created leads are assigned to.')
     auto_create_leads_type = fields.Selection(string='Leads type',
         default='lead', required=True,
-        selection=[('lead', 'Lead'), ('opportunity', 'Opportunity')])
+        selection=[('lead', 'Lead'), ('opportunity', 'Opportunity')],
+        help='Whether calls create leads or opportunities.')

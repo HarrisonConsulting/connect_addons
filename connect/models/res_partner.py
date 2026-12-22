@@ -71,17 +71,21 @@ class Partner(models.Model):
             vals.update(default_values)
         return self.create(vals)
 
-    connect_calls_count = fields.Integer(compute='_get_connect_calls_count')
-    connect_messages_count = fields.Integer(compute='_get_connect_messages_count')
-    connect_recorded_calls = fields.One2many('connect.recording', 'partner')
+    connect_calls_count = fields.Integer(compute='_get_connect_calls_count',
+        help='Number of calls with this contact.')
+    connect_messages_count = fields.Integer(compute='_get_connect_messages_count',
+        help='Number of SMS and WhatsApp messages with this contact.')
+    connect_recorded_calls = fields.One2many('connect.recording', 'partner',
+        help='Recordings of calls with this contact.')
     connect_ai_consent_ids = fields.One2many(
         'connect.contact.consent', 'partner_id', string='AI call consent',
         help="This person's consent to AI voice calls, granted and withdrawn.")
     connect_ai_consent_count = fields.Integer(
         compute='_compute_connect_ai_consent_count', string='AI consent',
         help='How many consent records this person has for AI voice calls.')
-    connect_user = fields.Many2one('connect.user', compute='_get_connect_user')
-    mobile = fields.Char()
+    connect_user = fields.Many2one('connect.user', compute='_get_connect_user',
+        help='Phone user linked to this contact.')
+    mobile = fields.Char(help='Mobile number of the contact.')
 
     def _get_connect_user(self):
         for rec in self:

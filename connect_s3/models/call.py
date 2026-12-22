@@ -14,7 +14,8 @@ S3_VOICEMAIL_PREFIX = 'connect/voicemails'
 class Call(models.Model):
     _inherit = 'connect.call'
 
-    voicemail_s3_key = fields.Char(string='Voicemail S3 Key', readonly=True, copy=False)
+    voicemail_s3_key = fields.Char(string='Voicemail S3 Key', readonly=True, copy=False,
+        help='Object key of the voicemail in the S3 bucket.')
 
     def _voicemail_s3_object_key(self):
         self.ensure_one()

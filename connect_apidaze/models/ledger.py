@@ -3,7 +3,8 @@ from odoo import fields, models
 
 class Channel(models.Model):
     _inherit = 'connect.channel'
-    apidaze_intent_id = fields.Many2one('connect.apidaze.intent', readonly=True, index=True)
+    apidaze_intent_id = fields.Many2one('connect.apidaze.intent', readonly=True, index=True,
+        help='Placed call this leg belongs to.')
     apidaze_inbound_id = fields.Many2one(
         'connect.apidaze.inbound', readonly=True, index=True,
         help='The incoming call this row records. Written only after the carrier confirmed the call.')
@@ -12,7 +13,8 @@ class Channel(models.Model):
 
 class Call(models.Model):
     _inherit = 'connect.call'
-    apidaze_intent_id = fields.Many2one('connect.apidaze.intent', readonly=True, index=True)
+    apidaze_intent_id = fields.Many2one('connect.apidaze.intent', readonly=True, index=True,
+        help='Placed call this call belongs to.')
     apidaze_inbound_id = fields.Many2one(
         'connect.apidaze.inbound', readonly=True, index=True,
         help='The incoming call this row records. Written only after the carrier confirmed the call.')

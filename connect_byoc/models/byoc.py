@@ -16,9 +16,10 @@ class OriginationURI(models.Model):
     _rec_name = 'target'
     _order = 'priority'
 
-    sid = fields.Char()
-    byoc = fields.Many2one('connect.byoc', required=True, ondelete='cascade')
-    target = fields.Char(required=True)
+    sid = fields.Char(help='Identifier Twilio gave the origination address.')
+    byoc = fields.Many2one('connect.byoc', required=True, ondelete='cascade',
+        help='Trunk this origination address belongs to.')
+    target = fields.Char(required=True, help='SIP address Twilio sends incoming calls to.')
     priority = fields.Integer(required=True, default=10,
                               help='Determines order of preference. Lower numbers = higher priority')
     weight = fields.Integer(required=True, default=10,
@@ -107,21 +108,29 @@ class BYOC(models.Model):
     _description = "BYOC"
     _rec_name = "friendly_name"
 
-    sid = fields.Char()
-    friendly_name = fields.Char("Name", required=True)
-    origination_uri = fields.Char(required=False, string="Origination URI") # TODO: Remove after 1.0.3 upgrade.
-    origination_uris = fields.One2many('connect.byoc_origination_uri', 'byoc', string='Origination URIs')
-    voice_url = fields.Char(compute="_get_urls")
-    voice_fallback_url = fields.Char(compute="_get_urls")
-    voice_status_url = fields.Char(compute="_get_urls")
-    connection_policy_sid = fields.Char()
-    app = fields.Many2one("connect.twilio.twiml", ondelete="restrict")
-    domain_name = fields.Char(compute='_get_byoc_domain')
-    domain = fields.Many2one('connect.twilio.domain', compute='_get_byoc_domain')
-    sip_credential_sid = fields.Char()
-    sip_username = fields.Char('SIP Username')
-    sip_password = fields.Char('SIP password')
-    default_callerid = fields.Many2one('connect.twilio.outgoing_callerid', ondelete='set null')
+    sid = fields.Char(help='Identifier Twilio gave the trunk.')
+    friendly_name = fields.Char("Name", required=True, help='Name the trunk is listed under.')
+    origination_uri = fields.Char(required=False, string="Origination URI",
+        help='Single origination address of older trunks; the list of origination addresses replaces it.') # TODO: Remove after 1.0.3 upgrade.
+    origination_uris = fields.One2many('connect.byoc_origination_uri', 'byoc', string='Origination URIs',
+        help="SIP addresses Twilio sends this trunk's incoming calls to.")
+    voice_url = fields.Char(compute="_get_urls",
+        help='Address Twilio asks for instructions when a call arrives on the trunk.')
+    voice_fallback_url = fields.Char(compute="_get_urls",
+        help='Address Twilio asks when the voice address fails.')
+    voice_status_url = fields.Char(compute="_get_urls", help='Address Twilio reports call status to.')
+    connection_policy_sid = fields.Char(help='Identifier of the Twilio connection policy for the trunk.')
+    app = fields.Many2one("connect.twilio.twiml", ondelete="restrict",
+        help='Twilio application that answers calls on the trunk.')
+    domain_name = fields.Char(compute='_get_byoc_domain', help='SIP domain the trunk uses.')
+    domain = fields.Many2one('connect.twilio.domain', compute='_get_byoc_domain',
+        help='Twilio SIP domain the trunk uses.')
+    sip_credential_sid = fields.Char(help='Identifier of the SIP credential Twilio holds for the trunk.')
+    sip_username = fields.Char('SIP Username',
+        help='User name the carrier uses to authenticate on the trunk.')
+    sip_password = fields.Char('SIP password', help='Password the carrier uses to authenticate on the trunk.')
+    default_callerid = fields.Many2one('connect.twilio.outgoing_callerid', ondelete='set null',
+        help='Caller ID used on calls that leave through the trunk.')
     cnam_lookup_enabled = fields.Boolean('CNAM Lookup',
         help='Look up the caller name (CNAM) for inbound calls on this trunk.')
 

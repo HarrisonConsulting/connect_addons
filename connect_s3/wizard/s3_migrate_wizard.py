@@ -8,12 +8,16 @@ class S3MigrateWizard(models.TransientModel):
     _name = 'connect.s3.migrate.wizard'
     _description = 'Migrate Recordings to S3'
 
-    recording_twilio_count = fields.Integer(string='Recordings on Twilio', readonly=True)
-    recording_filestore_count = fields.Integer(string='Recordings in filestore', readonly=True)
-    voicemail_count = fields.Integer(string='Voicemails on Twilio', readonly=True)
+    recording_twilio_count = fields.Integer(string='Recordings on Twilio', readonly=True,
+        help='Recordings still stored at Twilio.')
+    recording_filestore_count = fields.Integer(string='Recordings in filestore', readonly=True,
+        help='Recordings still stored in the Odoo filestore.')
+    voicemail_count = fields.Integer(string='Voicemails on Twilio', readonly=True,
+        help='Voicemails still stored at Twilio.')
     total_count = fields.Integer(
         string='Total',
         compute='_compute_total_count',
+        help='Recordings and voicemails left to move.',
     )
     delete_source = fields.Boolean(
         string='Delete from the carrier after archiving',
@@ -26,11 +30,13 @@ class S3MigrateWizard(models.TransientModel):
         default=20,
         help='Items to migrate per click. Tune up or down based on the duration reported after each run to stay within your CPU/network budget.',
     )
-    last_processed = fields.Integer(string='Migrated in last batch', readonly=True)
+    last_processed = fields.Integer(string='Migrated in last batch', readonly=True,
+        help='How many files the last batch moved.')
     last_duration = fields.Float(
         string='Last batch duration (s)',
         readonly=True,
         digits=(10, 2),
+        help='How long the last batch took, in seconds.',
     )
 
     @api.model

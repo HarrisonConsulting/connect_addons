@@ -13,8 +13,8 @@ class ConnectDocumentation(models.TransientModel):
     module = fields.Char(
         default=lambda self: self.env.context.get('documentation_module', DEFAULT_MODULE),
         help='Technical name of the module whose doc/index.rst is rendered.')
-    name = fields.Char(compute='_compute_content')
-    content = fields.Html(compute='_compute_content')
+    name = fields.Char(compute='_compute_content', help='Title of the module documentation.')
+    content = fields.Html(compute='_compute_content', help='Module documentation, rendered for reading.')
 
     @api.depends('module')
     def _compute_content(self):

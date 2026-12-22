@@ -15,10 +15,11 @@ class OutgoingRule(models.Model):
     _description = "Outgoing Rule"
     _order = "pattern"
 
-    name = fields.Char(required=True)
-    byoc = fields.Many2one("connect.byoc", string="BYOC", ondelete="cascade")
-    pattern = fields.Char(required=True)
-    is_enabled = fields.Boolean(string="Enabled", default=True)
+    name = fields.Char(required=True, help='Name the outgoing rule is listed under.')
+    byoc = fields.Many2one("connect.byoc", string="BYOC", ondelete="cascade",
+        help='Trunk calls matching this rule leave through.')
+    pattern = fields.Char(required=True, help='Pattern a dialled number must match to use this rule.')
+    is_enabled = fields.Boolean(string="Enabled", default=True, help='Whether the rule is applied.')
     add_prefix = fields.Char(
         string="Add Prefix",
         help="Prefix to add to the beginning of the phone number before dialing"

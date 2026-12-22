@@ -23,11 +23,13 @@ class Settings(models.Model):
              "below). Recordings are read from S3 only once a bucket is configured "
              "and Twilio uploads there; otherwise they keep playing from Twilio.",
     )
-    aws_access_key_id = fields.Char(string="AWS Access Key ID")
+    aws_access_key_id = fields.Char(string="AWS Access Key ID",
+        help='Access key Twilio uses to write recordings to the bucket.')
     aws_secret_access_key = fields.Char(
-        string="AWS Secret Access Key", groups="base.group_erp_manager"
+        string="AWS Secret Access Key", groups="base.group_erp_manager",
+        help='Secret of the access key.',
     )
-    display_aws_secret_access_key = fields.Char()
+    display_aws_secret_access_key = fields.Char(help='Masked secret shown in settings.')
     aws_region = fields.Selection(
         selection=[
             ("eu-central-1", "EU (Frankfurt)"),
@@ -37,6 +39,7 @@ class Settings(models.Model):
             ("ap-southeast-1", "Asia Pacific (Singapore)"),
         ],
         string="AWS Region", default="eu-central-1", required=True,
+        help='Region the bucket lives in.',
     )
     aws_s3_bucket_prefix = fields.Char(
         string="S3 Bucket Prefix", default=lambda self: s3_utils.S3_BUCKET_PREFIX,
@@ -54,7 +57,8 @@ class Settings(models.Model):
         help="Actual bucket = prefix + name. Used for provisioning, the S3 URL and "
              "playback.",
     )
-    aws_s3_prefix = fields.Char(string="S3 Folder (prefix)", default="recordings")
+    aws_s3_prefix = fields.Char(string="S3 Folder (prefix)", default="recordings",
+        help='Folder in the bucket recordings are written to.')
     s3_retention_days = fields.Integer(
         string="Privacy: Audio Retention (days)", default=0,
         help="0 = keep forever. >0 sets an S3 lifecycle rule that deletes the audio "
@@ -62,6 +66,7 @@ class Settings(models.Model):
     )
     aws_s3_url = fields.Char(
         string="S3 URL (paste into Twilio)", compute="_compute_aws_s3_url", readonly=True,
+        help='Bucket address to enter in Twilio.',
     )
     aws_iam_policy = fields.Text(
         string="AWS IAM Policy", compute="_compute_aws_iam_policy", readonly=True,
@@ -70,6 +75,7 @@ class Settings(models.Model):
     )
     twilio_aws_credential_sid = fields.Char(
         string="Twilio AWS Credential SID", readonly=True,
+        help='Identifier Twilio gave the stored AWS credential.',
     )
 
     def _effective_s3_prefix(self):

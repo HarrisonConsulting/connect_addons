@@ -7,19 +7,22 @@ class ConnectWhatsappComposer(models.TransientModel):
     _name = 'connect.whatsapp_composer'
     _description = 'Send WhatsApp Message'
 
-    res_model = fields.Char('Related Model')
-    res_id = fields.Integer('Related Record')
+    res_model = fields.Char('Related Model', help='Model of the record the message is sent from.')
+    res_id = fields.Integer('Related Record', help='Id of the record the message is sent from.')
     whatsapp_sender_id = fields.Many2one(
         'connect.whatsapp_sender',
         string='Sender',
         required=True,
-        domain="[('no_sync', '=', False), ('status', '=', 'ONLINE')]"
+        domain="[('no_sync', '=', False), ('status', '=', 'ONLINE')]",
+        help='WhatsApp sender the message goes out from.',
     )
-    phone = fields.Char(string='To', required=True)
+    phone = fields.Char(string='To', required=True, help='Number the message is sent to.')
     content_template_id = fields.Many2one('connect.message_content_template', string='Template',
-                                          domain="[('status', '=', 'approved')]")
-    content_variables = fields.Text(string='Content Variables (JSON)')
-    body = fields.Text(string='Message')
+                                          domain="[('status', '=', 'approved')]",
+        help='Approved template the message uses.')
+    content_variables = fields.Text(string='Content Variables (JSON)',
+        help='Values for the template placeholders, as JSON.')
+    body = fields.Text(string='Message', help='Text of the message.')
 
     @api.model
     def default_get(self, fields_list):

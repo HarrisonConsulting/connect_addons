@@ -57,9 +57,10 @@ register_honoured_revocation(
 class ConnectMessage(models.Model):
     _inherit = 'connect.message'
 
-    message_sid = fields.Char('Message SID')
-    account_sid = fields.Char('Account SID')
-    messaging_service_sid = fields.Char('Messaging Service SID')
+    message_sid = fields.Char('Message SID', help='Identifier the carrier gave the message.')
+    account_sid = fields.Char('Account SID', help='Twilio account the message went through.')
+    messaging_service_sid = fields.Char('Messaging Service SID',
+        help='Twilio messaging service the message went through.')
 
     @api.model
     def _own_lines(self):

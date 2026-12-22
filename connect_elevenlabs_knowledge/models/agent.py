@@ -12,7 +12,8 @@ class ElevenlabsAgent(models.Model):
         'agent_knowledge_rel',
         'agent_id',
         'knowledge_id',
-        string='Knowledge Base Documents'
+        string='Knowledge Base Documents',
+        help='Knowledge-base documents the agent can draw on.',
     )
 
     def _compute_prompt_config(self):

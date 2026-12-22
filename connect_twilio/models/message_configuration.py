@@ -9,11 +9,13 @@ class MessageConfiguration(models.Model):
     _description = 'Message Handling Configuration'
     _rec_name = 'id'
 
-    number = fields.Many2one('connect.twilio.number', required=True)
+    number = fields.Many2one('connect.twilio.number', required=True,
+        help='Number whose incoming messages this configuration handles.')
     destination = fields.Selection([
         ('res.partner', 'Partner'),
     ], required=True, default='res.partner', ondelete={'res.partner': 'set default'}, help='Destination model to create records from messages.')
-    default_values = fields.Text(default='{}')
+    default_values = fields.Text(default='{}',
+        help='Values, as a Python dictionary, given to records created from incoming messages.')
 
     @api.constrains('default_values')
     def _check_default_values(self):

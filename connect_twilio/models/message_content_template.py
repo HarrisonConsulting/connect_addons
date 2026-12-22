@@ -56,23 +56,31 @@ class ConnectMessageContentTemplate(models.Model):
     model_id = fields.Many2one('ir.model', string='Model Template', help='Model this template applies to.')
     model_name = fields.Char(related="model_id.model", string='Model Template Name', related_sudo=True, store=True, readonly=True)
     sender_id = fields.Many2one('connect.whatsapp_sender', string='Sender', help='Limit template to a specific WhatsApp sender (optional).')
-    friendly_name = fields.Char(string='Name', required=True)
-    language = fields.Many2one('res.lang', string='Language', required=True)
+    friendly_name = fields.Char(string='Name', required=True, help='Name the template is listed under.')
+    language = fields.Many2one('res.lang', string='Language', required=True,
+        help='Language the template is written in.')
     variables = fields.Text(string='Variables', help='JSON mapping like {"1":"Owl Air Customer"}')
-    content_type = fields.Selection(selection=CONTENT_TYPES, required=True)
-    body = fields.Text(string='Body')
-    actions = fields.Text(string='Actions (JSON)')
+    content_type = fields.Selection(selection=CONTENT_TYPES, required=True,
+        help='Kind of message the template sends.')
+    body = fields.Text(string='Body', help='Text of the message, with numbered placeholders for variables.')
+    actions = fields.Text(string='Actions (JSON)', help='Buttons or list items of the message, as JSON.')
     # Twilio returned fields
-    sid = fields.Char(string="SID", readonly=True)
-    approval_create_link = fields.Char(readonly=True)
-    approval_fetch = fields.Char(readonly=True)
-    date_created = fields.Datetime(readonly=True)
-    date_updated = fields.Datetime(readonly=True)
-    category = fields.Selection(selection=WHATSAPP_CATEGORIES)
-    status = fields.Selection(selection=WHATSAPP_STATUSES, default='unsubmitted', required=True, readonly=True)
-    rejection_reason = fields.Char(readonly=True)
-    allow_category_change = fields.Boolean(readonly=True)
-    display_status = fields.Html(compute='_compute_display_status', sanitize=False)
+    sid = fields.Char(string="SID", readonly=True, help='Identifier Twilio gave the template.')
+    approval_create_link = fields.Char(readonly=True,
+        help='Address Twilio gave for submitting the template for WhatsApp approval.')
+    approval_fetch = fields.Char(readonly=True,
+        help="Address Twilio gave for reading the template's approval status.")
+    date_created = fields.Datetime(readonly=True, help='When Twilio created the template.')
+    date_updated = fields.Datetime(readonly=True, help='When Twilio last updated the template.')
+    category = fields.Selection(selection=WHATSAPP_CATEGORIES,
+        help='WhatsApp category the template is submitted under.')
+    status = fields.Selection(selection=WHATSAPP_STATUSES, default='unsubmitted', required=True, readonly=True,
+        help='Where the template stands in WhatsApp approval.')
+    rejection_reason = fields.Char(readonly=True, help='Why WhatsApp rejected the template.')
+    allow_category_change = fields.Boolean(readonly=True,
+        help='Let WhatsApp move the template to another category on approval.')
+    display_status = fields.Html(compute='_compute_display_status', sanitize=False,
+        help='Approval status shown as a badge.')
 
     @api.constrains('variables')
     def _check_variables_json(self):

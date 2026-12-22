@@ -22,16 +22,18 @@ class Settings(models.Model):
         string='S3 Endpoint URL',
         help='Leave empty for AWS S3. Set for MinIO or other S3-compatible services (e.g. https://s3.example.com).',
     )
-    s3_bucket = fields.Char(string='S3 Bucket')
+    s3_bucket = fields.Char(string='S3 Bucket', help='Bucket recordings and voicemails are stored in.')
     s3_access_key = fields.Char(
         string='S3 Access Key',
         groups='base.group_erp_manager',
+        help='Access key Connect signs in to the bucket with.',
     )
     s3_secret_key = fields.Char(
         string='S3 Secret Key',
         groups='base.group_erp_manager',
+        help='Secret key Connect signs in to the bucket with.',
     )
-    s3_region = fields.Char(string='S3 Region', default='us-east-1')
+    s3_region = fields.Char(string='S3 Region', default='us-east-1', help='Region the bucket lives in.')
 
     def get_s3_client(self):
         """Return a configured boto3 S3 client."""

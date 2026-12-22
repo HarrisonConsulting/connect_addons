@@ -16,19 +16,20 @@ class ElevenlabsKnowledge(models.Model):
     _name = 'connect.elevenlabs_knowledge'
     _description = 'ElevenLabs Knowledge Base Document'
 
-    name = fields.Char(required=True)
-    knowledge_id = fields.Char()
+    name = fields.Char(required=True, help='Name the document is listed under.')
+    knowledge_id = fields.Char(help='Identifier ElevenLabs gave the document.')
     document_type = fields.Selection(selection=[('url', 'URL'), ('file', 'File'), ('text', 'Text')], required=True,
-                                     default='url')
-    file_name = fields.Char()
-    file = fields.Binary(attachment=True)
-    url = fields.Char()
-    text = fields.Text()
+                                     default='url',
+        help='Whether the document is a web page, a file or text.')
+    file_name = fields.Char(help='Name of the uploaded file.')
+    file = fields.Binary(attachment=True, help='File uploaded to the knowledge base.')
+    url = fields.Char(help='Web page ElevenLabs reads the document from.')
+    text = fields.Text(help='Text of the document.')
 
     # Enhanced fields for better management
-    description = fields.Text()
-    created_at = fields.Datetime(readonly=True)
-    updated_at = fields.Datetime(readonly=True)
+    description = fields.Text(help='Note on what the document covers.')
+    created_at = fields.Datetime(readonly=True, help='When ElevenLabs created the document.')
+    updated_at = fields.Datetime(readonly=True, help='When ElevenLabs last updated the document.')
     document_size = fields.Integer(readonly=True, help="Size of the document in bytes")
     force_delete = fields.Boolean(default=False, help="Force delete even if used by agents")
 
@@ -38,8 +39,8 @@ class ElevenlabsKnowledge(models.Model):
         ('creating', 'Creating'),
         ('active', 'Active'),
         ('error', 'Error')
-    ], default='draft', readonly=True)
-    error_message = fields.Text(readonly=True)
+    ], default='draft', readonly=True, help='Where the document stands at ElevenLabs.')
+    error_message = fields.Text(readonly=True, help='Why ElevenLabs refused the document.')
 
     # Agent relationships
     agent_ids = fields.Many2many(
@@ -47,9 +48,11 @@ class ElevenlabsKnowledge(models.Model):
         'agent_knowledge_rel',
         'knowledge_id',
         'agent_id',
-        string='Agents Using This Knowledge'
+        string='Agents Using This Knowledge',
+        help='Agents that draw on this document.',
     )
-    agent_count = fields.Integer(compute='_compute_agent_count', string='Number of Agents')
+    agent_count = fields.Integer(compute='_compute_agent_count', string='Number of Agents',
+        help='Number of agents that draw on this document.')
 
     @api.depends('agent_ids')
     def _compute_agent_count(self):

@@ -16,7 +16,8 @@ PRESIGNED_URL_TTL = 3600
 class Recording(models.Model):
     _inherit = 'connect.recording'
 
-    recording_expired = fields.Boolean(compute='_compute_recording_expired')
+    recording_expired = fields.Boolean(compute='_compute_recording_expired',
+        help='Whether the recording is past its keep period in the bucket.')
 
     def _compute_recording_expired(self):
         days = self.env['connect.settings'].sudo().get_param('s3_retention_days')

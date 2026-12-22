@@ -18,8 +18,10 @@ class ResUser(models.Model):
     # AccessError for everyone outside those groups. Resolving the link is not
     # privileged — the value is the reader's own PBX user.
     connect_user = fields.Many2one(
-        'connect.user', compute='_get_connect_user', compute_sudo=True)
-    pin_code = fields.Char(string='PIN code')
+        'connect.user', compute='_get_connect_user', compute_sudo=True,
+        help='Phone user linked to this Odoo user.')
+    pin_code = fields.Char(string='PIN code',
+        help='Unique PIN generated for the user when the account is created.')
 
     _user_pin_code_unique = Constraint('UNIQUE(pin_code)', 'This PIN code is already used!')
 

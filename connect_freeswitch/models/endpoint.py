@@ -24,12 +24,15 @@ class ConnectEndpoint(models.Model):
     _name = 'connect.freeswitch.endpoint'
     _description = 'FreeSWITCH Endpoint'
 
-    name = fields.Char(string='Name', required=True)
-    connect_user_id = fields.Many2one('connect.user', string='Connect User', ondelete='cascade')
-    exten = fields.Many2one('connect.freeswitch.exten', ondelete='set null', readonly=True)
+    name = fields.Char(string='Name', required=True, help='Name the endpoint is listed under.')
+    connect_user_id = fields.Many2one('connect.user', string='Connect User', ondelete='cascade',
+        help='Phone user this endpoint belongs to.')
+    exten = fields.Many2one('connect.freeswitch.exten', ondelete='set null', readonly=True,
+        help='Extension that rings this endpoint.')
     exten_number = fields.Char(related='exten.number', store=True)
-    active = fields.Boolean(default=True)
-    auth_user = fields.Char(string='Auth User')
+    active = fields.Boolean(default=True,
+        help='Clear to archive the endpoint; an archived endpoint cannot register.')
+    auth_user = fields.Char(string='Auth User', help='User name the device registers with.')
     auth_password = fields.Char(
         string='Auth Password',
         readonly=True, copy=False,

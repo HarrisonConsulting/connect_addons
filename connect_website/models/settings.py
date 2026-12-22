@@ -13,13 +13,16 @@ logger = logging.getLogger(__name__)
 class Settings(models.Model):
     _inherit = 'connect.settings'
 
-    connect_website_enable = fields.Boolean(string="Talk Button Enable")
+    connect_website_enable = fields.Boolean(string="Talk Button Enable",
+        help='Show the talk button on the website.')
     # Restrict deleting an extension that is used here.
     connect_website_connect_extension = fields.Many2one(
-        'connect.twilio.exten', string='Connect Extension', ondelete='restrict')
+        'connect.twilio.exten', string='Connect Extension', ondelete='restrict',
+        help='Extension the website talk button calls.')
     # Allow to clear the settings when deleting domain. It's an extra rare operation and user knows what is doing.
     connect_website_connect_domain = fields.Many2one(
-        'connect.twilio.domain', string='Connect Domain', ondelete='set null')
+        'connect.twilio.domain', string='Connect Domain', ondelete='set null',
+        help='Twilio SIP domain the website talk button uses.')
 
     @api.model
     def originate_call(self, number, res_model=None, res_id=None, user=None, **kwargs):

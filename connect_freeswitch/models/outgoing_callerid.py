@@ -10,16 +10,19 @@ class OutgoingCallerID(models.Model):
     _order = 'number'
     _rec_names_search = ['number', 'friendly_name']
 
-    name = fields.Char(compute='_get_name')
-    friendly_name = fields.Char(required=True)
-    number = fields.Char(required=True)
+    name = fields.Char(compute='_get_name', help='Caller ID label built from its name and number.')
+    friendly_name = fields.Char(required=True, help='Name shown for this caller ID.')
+    number = fields.Char(required=True, help='Number presented to the people called.')
     callerid_type = fields.Selection(
         [('outgoing_callerid', 'CallerID'), ('number', 'DID Number')],
-        required=True, default='outgoing_callerid')
-    is_default = fields.Boolean(string='Default')
+        required=True, default='outgoing_callerid',
+        help='Whether this is a verified caller ID or one of our own numbers.')
+    is_default = fields.Boolean(string='Default',
+        help='Use this caller ID when a user has none of their own.')
     callerid_users = fields.One2many(
         comodel_name='connect.user',
-        inverse_name='freeswitch_outgoing_callerid', string='callerId Users')
+        inverse_name='freeswitch_outgoing_callerid', string='callerId Users',
+        help='Users who call out with this caller ID.')
 
     _number_uniq = Constraint('UNIQUE(number)', 'This number is already used!')
 

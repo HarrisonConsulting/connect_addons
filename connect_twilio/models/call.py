@@ -149,14 +149,16 @@ class Call(models.Model):
         help='Twilio CallSid for fetching price information'
     )
     price = fields.Float(
-        string='Call Price', readonly=True, digits=(10, 3)
+        string='Call Price', readonly=True, digits=(10, 3),
+        help='Cost Twilio reported for the call.',
     )
     price_unit = fields.Char(
         string='Price Unit', readonly=True,
         help='The currency unit for call price (e.g., USD)'
     )
     price_currency = fields.Char(
-        string='Price Currency', readonly=True, default='USD'
+        string='Price Currency', readonly=True, default='USD',
+        help='Currency of the call cost.',
     )
     is_price_fetched = fields.Boolean(
         string='Price Fetched', default=False, readonly=True,

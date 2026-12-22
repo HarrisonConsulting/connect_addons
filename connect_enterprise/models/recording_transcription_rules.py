@@ -14,9 +14,10 @@ class TranscriptionRules(models.Model):
     _order = 'id'
 
     settings = fields.Many2one(
-        'connect.settings', required=True, default=1, ondelete='cascade')
-    calling_number = fields.Char(required=True)
-    called_number = fields.Char(required=True)
+        'connect.settings', required=True, default=1, ondelete='cascade',
+        help='Connect settings the rule belongs to.')
+    calling_number = fields.Char(required=True, help='Calling number the rule applies to.')
+    called_number = fields.Char(required=True, help='Called number the rule applies to.')
 
     @api.model
     def check_rules(self, calling_number, called_number):

@@ -22,7 +22,8 @@ STORAGE_ATTEMPTS = 5
 class Recording(models.Model):
     _inherit = 'connect.recording'
 
-    s3_key = fields.Char(string='S3 Key', readonly=True, copy=False)
+    s3_key = fields.Char(string='S3 Key', readonly=True, copy=False,
+        help='Object key of the recording in the S3 bucket.')
     storage_pending = fields.Boolean(
         copy=False, help='The storage cron still needs to archive this recording.')
     storage_error = fields.Char(

@@ -75,8 +75,9 @@ class FirewallWhitelist(models.Model):
         help="Single IP (1.2.3.4 or 2001:db8::1) or CIDR network "
              "(1.2.3.0/24 or 2001:db8::/64).",
     )
-    active = fields.Boolean(default=True)
-    note = fields.Text()
+    active = fields.Boolean(default=True,
+        help='Clear to stop allowing this address without deleting the entry.')
+    note = fields.Text(help='Why this address is allowed.')
 
     @api.constrains("ip_or_cidr")
     def _check_ip_or_cidr(self):
@@ -127,8 +128,9 @@ class FirewallBlacklist(models.Model):
         help="Single IP (1.2.3.4 or 2001:db8::1) or CIDR network "
              "(1.2.3.0/24 or 2001:db8::/64).",
     )
-    active = fields.Boolean(default=True)
-    note = fields.Text()
+    active = fields.Boolean(default=True,
+        help='Clear to stop blocking this address without deleting the entry.')
+    note = fields.Text(help='Why this address is blocked.')
 
     @api.constrains("ip_or_cidr")
     def _check_ip_or_cidr(self):
@@ -186,15 +188,16 @@ class FirewallEvent(models.Model):
         ("service_error", "Service Error"),
     ]
 
-    event_type = fields.Selection(EVENT_TYPES, required=True, index=True)
-    ip = fields.Char(string="IP", index=True)
-    user_agent = fields.Char(string="User Agent")
+    event_type = fields.Selection(EVENT_TYPES, required=True, index=True,
+        help='What the firewall agent saw or did.')
+    ip = fields.Char(string="IP", index=True, help='Address the event concerns.')
+    user_agent = fields.Char(string="User Agent", help='SIP user agent the address presented.')
     account_id = fields.Char(
         string="Account/Extension",
         help="SIP username from the failed REGISTER/INVITE, if known.",
     )
     service = fields.Char(help="udp/tcp/ws if known.")
-    details = fields.Text()
+    details = fields.Text(help='Detail the firewall agent reported.')
     ts = fields.Datetime(
         string="TS",
         required=True,
@@ -267,14 +270,16 @@ class FirewallAgent(models.Model):
     _name = "connect.firewall.agent"
     _description = "Firewall Service Agent (singleton)"
 
-    name = fields.Char(default="FreeSWITCH Firewall Agent", readonly=True)
-    last_seen = fields.Datetime(readonly=True)
-    last_sync_at = fields.Datetime(readonly=True)
-    version = fields.Char(readonly=True)
-    esl_connected = fields.Boolean(readonly=True)
-    bans_count = fields.Integer(readonly=True)
-    authenticated_count = fields.Integer(readonly=True)
-    uptime_seconds = fields.Integer(readonly=True)
+    name = fields.Char(default="FreeSWITCH Firewall Agent", readonly=True, help='Name of the firewall agent.')
+    last_seen = fields.Datetime(readonly=True, help='When the agent last reported in.')
+    last_sync_at = fields.Datetime(readonly=True, help='When the agent last read the allow and block lists.')
+    version = fields.Char(readonly=True, help='Version of the agent software.')
+    esl_connected = fields.Boolean(readonly=True,
+        help="Whether the agent is connected to FreeSWITCH's event socket.")
+    bans_count = fields.Integer(readonly=True, help='Addresses the agent is blocking now.')
+    authenticated_count = fields.Integer(readonly=True,
+        help='Addresses the agent has seen authenticate successfully.')
+    uptime_seconds = fields.Integer(readonly=True, help='Seconds the agent has been running.')
     status = fields.Selection(
         [
             ("online", "Online"),
@@ -283,6 +288,7 @@ class FirewallAgent(models.Model):
         ],
         compute="_compute_status",
         store=False,
+        help='Whether the agent reported in recently.',
     )
 
     @api.depends("last_seen")

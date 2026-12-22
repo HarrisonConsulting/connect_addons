@@ -37,7 +37,7 @@ class ConnectConversation(models.Model):
         help="Resolved contact for the external party")
     partner_image = fields.Binary(related='partner_id.image_128')
     message_ids = fields.One2many(
-        'connect.message', 'conversation_id', string='Messages')
+        'connect.message', 'conversation_id', string='Messages', help='Messages in this conversation.')
     last_message_date = fields.Datetime(
         compute='_compute_last_message', store=True,
         help="Date of the most recent message")
@@ -47,7 +47,7 @@ class ConnectConversation(models.Model):
     last_message_direction = fields.Selection([
         ('incoming', 'Incoming'),
         ('outgoing', 'Outgoing'),
-    ], compute='_compute_last_message', store=True)
+    ], compute='_compute_last_message', store=True, help='Whether the latest message came in or went out.')
     message_count = fields.Integer(
         compute='_compute_last_message', store=True,
         help="Total number of messages in conversation")
@@ -57,7 +57,7 @@ class ConnectConversation(models.Model):
     has_error = fields.Boolean(
         compute='_compute_has_error', store=True,
         help="Whether any message in this conversation has an error")
-    active = fields.Boolean(default=True)
+    active = fields.Boolean(default=True, help='Clear to archive the conversation.')
 
     _conversation_key_unique = Constraint(
         'UNIQUE(conversation_key)',

@@ -23,18 +23,22 @@ class ResConfigSettings(models.TransientModel):
     connect_twilio_account_sid = fields.Char(
         string='Twilio Account SID',
         config_parameter='connect_twilio.account_sid',
+        help='Twilio account Connect works in.',
     )
     connect_twilio_auth_token = fields.Char(
         string='Auth Token',
         config_parameter='connect_twilio.auth_token',
+        help='Auth token of the Twilio account.',
     )
     connect_twilio_api_key = fields.Char(
         string='API Key SID',
         config_parameter='connect_twilio.api_key',
+        help='API key Connect signs Twilio requests with.',
     )
     connect_twilio_api_secret = fields.Char(
         string='API Key Secret',
         config_parameter='connect_twilio.api_secret',
+        help='Secret of the API key.',
     )
     connect_twilio_region = fields.Selection(
         selection=[
@@ -45,22 +49,26 @@ class ResConfigSettings(models.TransientModel):
         string='Region',
         default='us1',
         config_parameter='connect_twilio.region',
+        help="Twilio region the account's data lives in.",
     )
     connect_twilio_edge = fields.Selection(
         selection=TWILIO_EDGES,
         string='Edge',
         default='ashburn',
         config_parameter='connect_twilio.edge',
+        help='Twilio edge location calls connect through.',
     )
     connect_twilio_verify_requests = fields.Boolean(
         string='Verify Twilio Requests',
         default=True,
         config_parameter='connect_twilio.verify_requests',
+        help='Check that every webhook request really comes from Twilio.',
     )
     connect_twilio_auto_sync = fields.Boolean(
         string='Auto Sync',
         default=True,
         config_parameter='connect_twilio.auto_sync',
+        help='Push changes made here to numbers, SIP users, domains and TwiML applications on to Twilio when they are saved. Nothing is read back from Twilio.',
     )
     connect_twilio_fetch_call_prices = fields.Boolean(
         string='Fetch Call Prices',

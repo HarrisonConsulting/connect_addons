@@ -23,34 +23,43 @@ class ConnectWhatsappSender(models.Model):
     _order = 'number'
 
     # Core identifiers
-    sid = fields.Char(string='SID', index=True, readonly=True)
+    sid = fields.Char(string='SID', index=True, readonly=True,
+        help='Identifier Twilio gave the WhatsApp sender.')
     number = fields.Char(required=True, help="Sender phone in E.164, e.g., +1234567890", readonly=True)
-    status = fields.Char(readonly=True)
-    url = fields.Char(readonly=True)
-    offline_reasons = fields.Text(readonly=True)
+    status = fields.Char(readonly=True, help='Status Twilio reported for the sender.')
+    url = fields.Char(readonly=True, help='Address of the sender at Twilio.')
+    offline_reasons = fields.Text(readonly=True, help='Why WhatsApp took the sender offline.')
 
     # Convenience fields
     number_id = fields.Many2one('connect.twilio.number', string='Linked Number', ondelete='set null',
                                 help='Matched by phone number if available.', readonly=True)
 
     # Profile
-    profile_name = fields.Char(string='Business Name', readonly=True)
-    profile_about = fields.Char(string='About', readonly=True)
-    profile_vertical = fields.Char(string='Vertical', readonly=True)
-    profile_address = fields.Char(string='Address', readonly=True)
-    profile_description = fields.Text(string='Description', readonly=True)
-    callback_url = fields.Char(compute='_get_twilio_urls', compute_sudo=True)
-    status_callback_url = fields.Char(compute='_get_twilio_urls', compute_sudo=True)
+    profile_name = fields.Char(string='Business Name', readonly=True, help='Business name shown on WhatsApp.')
+    profile_about = fields.Char(string='About', readonly=True, help='About text shown on WhatsApp.')
+    profile_vertical = fields.Char(string='Vertical', readonly=True,
+        help='Business category shown on WhatsApp.')
+    profile_address = fields.Char(string='Address', readonly=True, help='Business address shown on WhatsApp.')
+    profile_description = fields.Text(string='Description', readonly=True,
+        help='Business description shown on WhatsApp.')
+    callback_url = fields.Char(compute='_get_twilio_urls', compute_sudo=True,
+        help='Address Twilio sends incoming WhatsApp messages to.')
+    status_callback_url = fields.Char(compute='_get_twilio_urls', compute_sudo=True,
+        help='Address Twilio reports message status to.')
 
     # Properties
-    messaging_limit = fields.Char(string='Messaging Limit', readonly=True)
-    quality_rating = fields.Char(string='Quality Rating', readonly=True)
+    messaging_limit = fields.Char(string='Messaging Limit', readonly=True,
+        help='How many people the sender may start conversations with each day.')
+    quality_rating = fields.Char(string='Quality Rating', readonly=True,
+        help='Quality rating WhatsApp gave the sender.')
 
     # Voice application to use for WhatsApp voice calling integration
-    voice_application = fields.Many2one('connect.twilio.twiml', string='Voice Application', ondelete='set null')
+    voice_application = fields.Many2one('connect.twilio.twiml', string='Voice Application', ondelete='set null',
+        help='Twilio application that answers WhatsApp calls to this sender.')
 
     # Local controls
-    no_sync = fields.Boolean(string='Do not sync', default=False)
+    no_sync = fields.Boolean(string='Do not sync', default=False,
+        help='Leave this sender out of synchronisation with Twilio.')
     is_default = fields.Boolean(string='Default WhatsApp Sender', help='Used as default when user has no personal sender set.')
     _sid_unique = Constraint('UNIQUE(sid)', 'This Sender SID already exists!')
     _number_unique = Constraint('UNIQUE(number)', 'This number already exists!')

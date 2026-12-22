@@ -6,8 +6,10 @@ from urllib.parse import urljoin
 class CallFlow(models.Model):
     _inherit = 'connect.twilio.callflow'
 
-    ring_contact_manager = fields.Boolean(string='Connect to Manager', default=False)
-    ring_contact_manager_timeout = fields.Integer(string='Connect Timeout', default=15, required=True)
+    ring_contact_manager = fields.Boolean(string='Connect to Manager', default=False,
+        help="Ring the caller's account manager first when the caller is a known contact.")
+    ring_contact_manager_timeout = fields.Integer(string='Connect Timeout', default=15, required=True,
+        help='Seconds to ring the account manager before the call flow continues.')
     ring_contact_manager_prompt= fields.Text(string='Connect Manager Prompt',
         default='Please wait while I connect you to your account manager...',
         help='If not set the caller will hear a standard ringing tone.')

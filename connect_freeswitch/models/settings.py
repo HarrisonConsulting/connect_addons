@@ -97,6 +97,7 @@ class Settings(models.Model):
         string="FreeSWITCH Webhook Token (stored)",
         groups="connect.group_admin",
         default=lambda self: secrets.token_urlsafe(32),
+        help='Shared secret FreeSWITCH sends with every request to this database.',
     )
     display_freeswitch_webhook_token = fields.Char(
         string="FreeSWITCH Webhook Token",
@@ -109,11 +110,16 @@ class Settings(models.Model):
     )
 
     # Status fields (populated by check_freeswitch_status button)
-    freeswitch_status = fields.Char(string="Server Status", readonly=True)
-    freeswitch_uptime = fields.Char(string="Uptime", readonly=True)
-    freeswitch_calls = fields.Char(string="Active Calls", readonly=True)
-    freeswitch_registrations = fields.Char(string="Registered Endpoints", readonly=True)
-    freeswitch_gateway_statuses = fields.Text(string="Gateway Statuses", readonly=True)
+    freeswitch_status = fields.Char(string="Server Status", readonly=True,
+        help='Server status FreeSWITCH last reported.')
+    freeswitch_uptime = fields.Char(string="Uptime", readonly=True,
+        help='How long the FreeSWITCH server has been running.')
+    freeswitch_calls = fields.Char(string="Active Calls", readonly=True,
+        help='Calls in progress on the FreeSWITCH server.')
+    freeswitch_registrations = fields.Char(string="Registered Endpoints", readonly=True,
+        help='Endpoints registered with the FreeSWITCH server.')
+    freeswitch_gateway_statuses = fields.Text(string="Gateway Statuses", readonly=True,
+        help='Registration status of each gateway.')
 
     # Firewall settings
     firewall_enabled = fields.Boolean(
@@ -131,6 +137,7 @@ class Settings(models.Model):
     firewall_service_token = fields.Char(
         string="Firewall Service Token (stored)",
         groups="connect.group_admin",
+        help='Shared secret the firewall agent sends with every request to this database.',
     )
     display_firewall_service_token = fields.Char(
         string="Firewall Service Token",

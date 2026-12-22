@@ -13,8 +13,10 @@ class RecordingMark(models.Model):
     _description = 'Recording mark'
     _order = 'occurred_at, id'
 
-    call = fields.Many2one('connect.call', ondelete='cascade', index=True)
-    channel = fields.Many2one('connect.channel', ondelete='cascade', index=True)
+    call = fields.Many2one('connect.call', ondelete='cascade', index=True,
+        help='Call whose recording this mark belongs to.')
+    channel = fields.Many2one('connect.channel', ondelete='cascade', index=True,
+        help='Call leg whose recording this mark belongs to.')
     kind = fields.Selection(
         [
             ('start', 'Start'),
@@ -24,8 +26,10 @@ class RecordingMark(models.Model):
         ],
         required=True,
         index=True,
+        help='What happened to the recording at this moment.',
     )
-    occurred_at = fields.Datetime(required=True, index=True)
+    occurred_at = fields.Datetime(required=True, index=True,
+        help='When the recording started, paused, resumed or stopped.')
     offset_ms = fields.Integer(
         help='Milliseconds after the channel opened. Realigned to the '
              'recording start when that timestamp is known.',
@@ -34,7 +38,7 @@ class RecordingMark(models.Model):
         help='The provider API accepted this change. False means our copy '
              'of the audio still contains the span and must be silenced.',
     )
-    provider_note = fields.Char()
+    provider_note = fields.Char(help='Detail the carrier gave with the event.')
 
     @api.model_create_multi
     def create(self, vals_list):

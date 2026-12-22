@@ -10,13 +10,14 @@ class FreeSwitchOutgoingRoute(models.Model):
     _description = 'Outgoing Route'
     _order = 'priority, id'
 
-    name = fields.Char(required=True)
+    name = fields.Char(required=True, help='Name the outgoing route is listed under.')
     pattern = fields.Char(required=True, help='Regex pattern for destination number (e.g. ^\\+\\d{7,}$)')
-    gateway = fields.Many2one('connect.freeswitch.gateway', required=True, ondelete='restrict')
-    priority = fields.Integer(default=10)
+    gateway = fields.Many2one('connect.freeswitch.gateway', required=True, ondelete='restrict',
+        help='Gateway calls matching this route leave through.')
+    priority = fields.Integer(default=10, help='Order the routes are tried in; lower comes first.')
     strip = fields.Integer(default=0, help='Number of digits to strip from the beginning')
     prefix = fields.Char(help='Prefix to add after stripping')
-    active = fields.Boolean(default=True)
+    active = fields.Boolean(default=True, help='Clear to stop using the route.')
 
     @classmethod
     def _build_bridge_data(cls, gateway_name, destination, strip=0, prefix=''):

@@ -33,24 +33,32 @@ class TextableOnboarding(models.TransientModel):
     _description = 'Set Up Textable'
 
     company_id = fields.Many2one('res.company', required=True,
-                                 default=lambda self: self.env.company)
-    intended_account = fields.Char(string='Textable user ID')
+                                 default=lambda self: self.env.company,
+        help='Company the Textable account is connected for.')
+    intended_account = fields.Char(string='Textable user ID',
+        help='Textable user ID of the account being connected.')
     number_id = fields.Many2one(
         'connect.textable.number', string='Number', ondelete='set null',
         help='The Textable number to set up. Its Textable user gets the relay URL.')
-    step = fields.Selection(STEPS, default='1', required=True, readonly=True)
-    finished = fields.Boolean(readonly=True)
-    evidence = fields.Json(default=lambda self: {}, readonly=True)
-    binding = fields.Char(readonly=True)
-    summary = fields.Text(compute='_compute_summary', string='Progress')
-    tenant_host = fields.Char(compute='_compute_scope', string='Textable address')
+    step = fields.Selection(STEPS, default='1', required=True, readonly=True,
+        help='Setup step the wizard is on.')
+    finished = fields.Boolean(readonly=True, help='Whether every setup step is done.')
+    evidence = fields.Json(default=lambda self: {}, readonly=True,
+        help='What each setup step read back from Textable.')
+    binding = fields.Char(readonly=True,
+        help='Fingerprint of the setup inputs the saved evidence belongs to.')
+    summary = fields.Text(compute='_compute_summary', string='Progress',
+        help='Progress of the setup, step by step.')
+    tenant_host = fields.Char(compute='_compute_scope', string='Textable address',
+        help='Address of the Textable account.')
     provider_name = fields.Char(compute='_compute_provider', string='Your provider',
                                 help='The company that runs your Textable tenant, as entered in Textable Settings.')
     provider_url = fields.Char(compute='_compute_provider', string='Their website',
                                help="Your provider's web address, as entered in Textable Settings.")
-    organization_id = fields.Char(compute='_compute_scope', string='Organization ID')
-    public_origin = fields.Char(compute='_compute_scope')
-    actor_id = fields.Many2one('res.users', compute='_compute_scope')
+    organization_id = fields.Char(compute='_compute_scope', string='Organization ID',
+        help='Textable organization the account belongs to.')
+    public_origin = fields.Char(compute='_compute_scope', help='Public address of this Odoo database.')
+    actor_id = fields.Many2one('res.users', compute='_compute_scope', help='User running the setup.')
     sender = fields.Char(related='number_id.phone_number', string='Phone number')
     sender_account = fields.Char(related='number_id.textable_user_id', string='Number user ID')
     sender_active = fields.Boolean(related='number_id.active')
@@ -64,26 +72,30 @@ class TextableOnboarding(models.TransientModel):
         selection='_selection_relay_origin', string='Public address',
         help='The address Textable posts messages to. Only this company\'s website '
              'domains and this database\'s own addresses are offered.')
-    relay_host = fields.Char(compute='_compute_relay_host', string='Relay address')
+    relay_host = fields.Char(compute='_compute_relay_host', string='Relay address',
+        help='Address Textable sends messages to.')
     relay_url = fields.Char(
         string='Relay URL', readonly=True, copy=False, groups='base.group_system',
         help='Shown once, right after it is created. Odoo keeps only its hash.')
     test_recipient = fields.Char(
         string='Your mobile number',
         help='A phone you carry, in E.164 form. It gets one verification text.')
-    verify_message_id = fields.Many2one('connect.message', readonly=True, copy=False)
+    verify_message_id = fields.Many2one('connect.message', readonly=True, copy=False,
+        help='Test message sent to check delivery both ways.')
     relay_ready = fields.Boolean(
         compute='_compute_relay', string='Relay URL issued',
         help='The number\'s Textable user has a relay URL created in Odoo.')
-    relay_rotated_at = fields.Datetime(compute='_compute_relay', string='Relay URL created')
-    relay_issued_on = fields.Char(compute='_compute_relay', string='Relay host')
+    relay_rotated_at = fields.Datetime(compute='_compute_relay', string='Relay URL created',
+        help='When the relay address was last created.')
+    relay_issued_on = fields.Char(compute='_compute_relay', string='Relay host',
+        help='Host the relay address was created on.')
     observed_organization = fields.Char(
         compute='_compute_relay', string='Organization ID from the echo',
         help='The organization id the verification echo carried, waiting for you to confirm it.')
     verify_status = fields.Selection(
         [('idle', 'Not sent'), ('waiting', 'Waiting for the echo'),
          ('confirm', 'Echo arrived'), ('verified', 'Verified'), ('failed', 'Not sent')],
-        compute='_compute_relay', string='Verification')
+        compute='_compute_relay', string='Verification', help='Where the delivery check stands.')
 
     # ------------------------------------------------------------------
     # Choices and computed facts

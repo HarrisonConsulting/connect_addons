@@ -14,12 +14,14 @@ logger = logging.getLogger(__name__)
 class Recording(models.Model):
     _inherit = 'connect.recording'
 
-    elevenlabs_transcript = fields.Text(readonly=True)
-    elevenlabs_summary = fields.Text(readonly=True)
-    elevenlabs_media_file = fields.Binary()
-    list_summary = fields.Html(compute='_compute_list_summary', string='List Summary')
+    elevenlabs_transcript = fields.Text(readonly=True,
+        help='Transcript ElevenLabs returned for the conversation.')
+    elevenlabs_summary = fields.Text(readonly=True, help='Summary ElevenLabs wrote of the conversation.')
+    elevenlabs_media_file = fields.Binary(help='Audio of the conversation downloaded from ElevenLabs.')
+    list_summary = fields.Html(compute='_compute_list_summary', string='List Summary',
+        help='Short summary shown in the recordings list.')
     elevenlabs_recording_widget = fields.Html(compute='_elevenlabs_recording_widget',
-                                              sanitize=False)
+                                              sanitize=False, help='Player for the conversation audio.')
 
     def _elevenlabs_recording_widget(self):
         for rec in self:

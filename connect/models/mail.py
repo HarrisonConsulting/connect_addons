@@ -4,7 +4,8 @@ from odoo import api, fields, models
 class MailMessage(models.Model):
     _inherit = 'mail.message'
 
-    connect_message = fields.Many2one('connect.message')
+    connect_message = fields.Many2one('connect.message',
+        help='SMS or WhatsApp message this chatter entry records.')
     message_type = fields.Selection(
         selection_add=[('WhatsApp', 'WhatsApp')],
         ondelete={'WhatsApp': lambda recs: recs.write({'message_type': 'comment'})},

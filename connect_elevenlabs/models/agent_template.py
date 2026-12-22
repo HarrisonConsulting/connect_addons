@@ -9,5 +9,5 @@ class ElevenlabsAgentTemplate(models.Model):
     _name = 'connect.elevenlabs_agent_template'
     _description = 'Elevenlabs Agent Template'
 
-    name = fields.Char(required=True, index=True)
+    name = fields.Char(required=True, index=True, help='Name the agent template is listed under.')
     system_prompt = fields.Text(required=True, help='System prompt template for the agent')

@@ -21,24 +21,26 @@ class Domain(models.Model):
     _description = "Twilio Domain"
     _order = "friendly_name"
 
-    sid = fields.Char("SID", readonly=True)
+    sid = fields.Char("SID", readonly=True, help='Identifier Twilio gave the SIP domain.')
     application = fields.Many2one(
         "connect.twilio.twiml",
         ondelete="restrict",
         required=True,
         default=lambda self: self.get_domain_app(),
+        help='Twilio application that answers calls from this domain.',
     )
-    cred_list_sid = fields.Char("Cred List SID", readonly=True)
-    subdomain = fields.Char(required=True)
-    domain_name = fields.Char(compute="_get_domain_name")
-    edge_domains = fields.Text(compute="_get_domain_name")
-    friendly_name = fields.Char(required=True)
-    sip_registration = fields.Boolean("SIP Registration", readonly=True, default=True)
-    delete_protection = fields.Boolean(default=True)
+    cred_list_sid = fields.Char("Cred List SID", readonly=True,
+        help="Identifier of the Twilio credential list the domain's phones sign in with.")
+    subdomain = fields.Char(required=True, help='First part of the SIP domain address.')
+    domain_name = fields.Char(compute="_get_domain_name", help='Full SIP domain address.')
+    edge_domains = fields.Text(compute="_get_domain_name",
+        help='SIP domain addresses for each Twilio edge location.')
+    friendly_name = fields.Char(required=True, help='Name the domain is listed under.')
+    sip_registration = fields.Boolean("SIP Registration", readonly=True, default=True,
+        help='Whether phones may register with the domain.')
+    delete_protection = fields.Boolean(default=True,
+        help='Refuse to delete the domain until this is cleared.')
 
-    # NB: this was misspelled `_sql_constrains` (no 't'), so the UNIQUE
-    # constraint was never registered and duplicate subdomains slipped
-    # through. Use the same version-conditional form as the other models.
     _uniq_subdomain = Constraint(
         'UNIQUE(subdomain)', 'This subdomain is already used!')
 

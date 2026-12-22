@@ -11,4 +11,4 @@ class Exten(models.Model):
     _inherit = 'connect.twilio.exten'
 
     dst = fields.Reference(selection_add=[('connect.elevenlabs_agent', 'Agent')])
-    agent = fields.Many2one('connect.elevenlabs_agent')
+    agent = fields.Many2one('connect.elevenlabs_agent', help='AI agent this extension reaches.')

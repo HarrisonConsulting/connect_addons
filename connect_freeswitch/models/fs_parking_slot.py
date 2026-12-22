@@ -14,7 +14,7 @@ class FreeSwitchParkingSlot(models.Model):
     _description = 'FreeSWITCH Parking Slot'
     _order = 'sequence, exten'
 
-    name = fields.Char(required=True)
+    name = fields.Char(required=True, help='Name the parking slot is listed under.')
     exten = fields.Char(
         string='Extension',
         required=True,
@@ -22,22 +22,23 @@ class FreeSwitchParkingSlot(models.Model):
         help="Dialable slot number. SIP phones subscribe to <exten>@domain for BLF. "
              "Dialing this extension parks (if free) or retrieves (if occupied).",
     )
-    sequence = fields.Integer(default=10)
-    active = fields.Boolean(default=True)
+    sequence = fields.Integer(default=10, help='Order the slot is shown in.')
+    active = fields.Boolean(default=True, help='Clear to archive the parking slot.')
 
     parked_call = fields.Many2one(
         'connect.call', readonly=True, ondelete='set null',
-        string='Parked Call')
-    parked_at = fields.Datetime(readonly=True)
+        string='Parked Call', help='Call parked on this slot now.')
+    parked_at = fields.Datetime(readonly=True, help='When the call was parked.')
     parked_by_user = fields.Many2one(
         'res.users', readonly=True, ondelete='set null',
-        string='Parked By')
-    parked_caller_number = fields.Char(readonly=True)
-    parked_caller_name = fields.Char(readonly=True)
-    parked_uuid = fields.Char(readonly=True, string='FreeSWITCH UUID')
+        string='Parked By', help='User who parked the call.')
+    parked_caller_number = fields.Char(readonly=True, help='Number of the parked caller.')
+    parked_caller_name = fields.Char(readonly=True, help='Name of the parked caller.')
+    parked_uuid = fields.Char(readonly=True, string='FreeSWITCH UUID',
+        help='FreeSWITCH identifier of the parked call leg.')
 
     is_occupied = fields.Boolean(
-        compute='_compute_is_occupied', store=True)
+        compute='_compute_is_occupied', store=True, help='Whether a call is parked on this slot.')
 
     _exten_unique = models.Constraint(
         'unique(exten)', 'A parking slot with this extension already exists.')

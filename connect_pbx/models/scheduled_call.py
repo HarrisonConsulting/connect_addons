@@ -14,7 +14,7 @@ class ScheduledCall(models.Model):
     _name = 'connect.scheduled_call'
     _description = 'Scheduled Call'
 
-    partner = fields.Many2one('res.partner')
-    calling_user = fields.Many2one('res.users')
-    calling_pbx_user = fields.Many2one('connect.user')
+    partner = fields.Many2one('res.partner', help='Contact to call.')
+    calling_user = fields.Many2one('res.users', help='User who will place the call.')
+    calling_pbx_user = fields.Many2one('connect.user', help='Phone user who will place the call.')
 

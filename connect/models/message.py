@@ -23,35 +23,42 @@ class ConnectMessage(models.Model):
     _description = 'Message'
     _order = 'create_date DESC'
 
-    name = fields.Char(string='Name', compute='_compute_name')
-    message_sid = fields.Char('Message SID')
-    from_number = fields.Char('From', required=True)
-    to_number = fields.Char('To', required=True)
-    body = fields.Text('Message Body')
-    num_media = fields.Integer('Number of Media Items', default=0)
-    message_type = fields.Char(readonly=True)
-    status = fields.Char(readonly=True, default='draft')
+    name = fields.Char(string='Name', compute='_compute_name', help='Message label built from its parties.')
+    message_sid = fields.Char('Message SID', help='Identifier the carrier gave the message.')
+    from_number = fields.Char('From', required=True, help='Number the message was sent from.')
+    to_number = fields.Char('To', required=True, help='Number the message was sent to.')
+    body = fields.Text('Message Body', help='Text of the message.')
+    num_media = fields.Integer('Number of Media Items', default=0,
+        help='Number of pictures or files attached to the message.')
+    message_type = fields.Char(readonly=True, help='Channel the message used, such as SMS or WhatsApp.')
+    status = fields.Char(readonly=True, default='draft', help='Delivery status the carrier reported.')
     direction = fields.Selection([
         ('incoming', 'Incoming'),
         ('outgoing', 'Outgoing'),
-    ], compute='_compute_direction', store=True, readonly=True)
-    direction_display = fields.Html(compute='_compute_direction_display', sanitize=False)
-    status_display = fields.Html(compute='_compute_status_display', sanitize=False)
-    sender_user = fields.Many2one('res.users', string='Sender User', ondelete='set null', readonly=True)
+    ], compute='_compute_direction', store=True, readonly=True,
+        help='Whether the message came in or went out.')
+    direction_display = fields.Html(compute='_compute_direction_display', sanitize=False,
+        help='Direction shown as an icon.')
+    status_display = fields.Html(compute='_compute_status_display', sanitize=False,
+        help='Delivery status shown as a badge.')
+    sender_user = fields.Many2one('res.users', string='Sender User', ondelete='set null', readonly=True,
+        help='User who sent the message.')
     sender_user_img = fields.Binary(related='sender_user.image_1920')
-    partner = fields.Many2one('res.partner', ondelete='set null')
+    partner = fields.Many2one('res.partner', ondelete='set null', help='Contact the message is linked to.')
     partner_img = fields.Binary(related='partner.image_1920', string='Partner Image')
-    from_city = fields.Char('From City')
-    from_state = fields.Char('From State')
-    from_zip = fields.Char('From ZIP')
-    from_country = fields.Char('From Country')
-    has_error = fields.Boolean(index=True)
-    error_code = fields.Char()
-    error_message = fields.Char()
-    res_model = fields.Char()
-    res_id = fields.Integer()
-    ref = fields.Reference(selection='_reference_models', string="Reference", compute='_compute_ref', store=True)
-    parent_message = fields.Many2one('connect.message', string='In Reply To', readonly=True)
+    from_city = fields.Char('From City', help='City the carrier reported for the sender.')
+    from_state = fields.Char('From State', help='State the carrier reported for the sender.')
+    from_zip = fields.Char('From ZIP', help='Postal code the carrier reported for the sender.')
+    from_country = fields.Char('From Country', help='Country the carrier reported for the sender.')
+    has_error = fields.Boolean(index=True, help='Set when the carrier reported an error for this message.')
+    error_code = fields.Char(help='Error code the carrier reported.')
+    error_message = fields.Char(help='Error message the carrier reported.')
+    res_model = fields.Char(help='Model of the record the message was sent from.')
+    res_id = fields.Integer(help='Id of the record the message was sent from.')
+    ref = fields.Reference(selection='_reference_models', string="Reference", compute='_compute_ref', store=True,
+        help='Record the message was sent from.')
+    parent_message = fields.Many2one('connect.message', string='In Reply To', readonly=True,
+        help='Message this one replies to.')
     media_ids = fields.One2many(
         'connect.message.media', 'message_id', string='Media',
         help='Attachments sent with this message, kept in our archive.',

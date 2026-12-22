@@ -10,30 +10,38 @@ class CallFlow(models.Model):
     _description = 'FreeSWITCH Call Flow'
     _order = 'name asc'
 
-    name = fields.Char(required=True)
-    exten = fields.Many2one('connect.freeswitch.exten', ondelete='set null', readonly=True)
+    name = fields.Char(required=True, help='Name the call flow is listed under.')
+    exten = fields.Many2one('connect.freeswitch.exten', ondelete='set null', readonly=True,
+        help='Extension that reaches this call flow.')
     exten_number = fields.Char(related='exten.number', store=True)
     language = fields.Selection(
         selection=lambda self: self._get_language_selection(),
         default='en-US',
         required=True,
         string='Language',
+        help='Language the prompts are spoken in.',
     )
-    gather_input = fields.Boolean()
+    gather_input = fields.Boolean(help='Ask the caller to press keys to choose where the call goes.')
     # FreeSWITCH IVR is DTMF-only (bind_digit_action).
     gather_input_type = fields.Selection(string='Input Type',
         selection=[('dtmf', 'DTMF')],
-        required=True, default='dtmf')
-    gather_timeout = fields.Integer(string='Timeout', default=5)
-    gather_hints = fields.Char('Hints', default='This is a phrase I expect to hear, department name or extension number')
+        required=True, default='dtmf', help='How the caller makes a choice.')
+    gather_timeout = fields.Integer(string='Timeout', default=5,
+        help='Seconds to wait for the caller to press a key.')
+    gather_hints = fields.Char('Hints', default='This is a phrase I expect to hear, department name or extension number',
+        help='Words the caller is expected to say.')
     prompt_message = fields.Text('Prompt Message',
         default='Welcome to our company! Please enter the extension number of person '
-                'you wish to dial or wait 5 seconds till I start connecting your call')
-    invalid_input_message = fields.Text(default='We received wrong input. Please try again!')
-    gather_digits = fields.Integer(required=True, default=1)
-    choices = fields.One2many('connect.freeswitch.callflow_choice', 'callflow')
-    ring_users = fields.Many2many('connect.user')
-    record_calls = fields.Boolean()
+                'you wish to dial or wait 5 seconds till I start connecting your call',
+        help='Message played to the caller before the choice.')
+    invalid_input_message = fields.Text(default='We received wrong input. Please try again!',
+        help='Message played when the caller presses an unknown key.')
+    gather_digits = fields.Integer(required=True, default=1,
+        help='How many keys the caller presses to make a choice.')
+    choices = fields.One2many('connect.freeswitch.callflow_choice', 'callflow',
+        help='Keys the caller can press, and where each one goes.')
+    ring_users = fields.Many2many('connect.user', help='Users rung when the caller makes no choice.')
+    record_calls = fields.Boolean(help='Record calls that pass through this call flow.')
     voicemail_prompt = fields.Text(
         help='Message played before recording callflow voicemail. '
              'Callflow voicemail takes precedence over user voicemail inside '
@@ -326,6 +334,8 @@ class CallflowChoice(models.Model):
     _name = 'connect.freeswitch.callflow_choice'
     _description = 'FreeSWITCH Callflow Choice'
 
-    callflow = fields.Many2one('connect.freeswitch.callflow', required=True, ondelete='cascade')
-    choice_digits = fields.Char(required=True)
-    exten = fields.Many2one('connect.freeswitch.exten', ondelete='restrict', required=True)
+    callflow = fields.Many2one('connect.freeswitch.callflow', required=True, ondelete='cascade',
+        help='Call flow this choice belongs to.')
+    choice_digits = fields.Char(required=True, help='Keys the caller presses for this choice.')
+    exten = fields.Many2one('connect.freeswitch.exten', ondelete='restrict', required=True,
+        help='Extension the call goes to for this choice.')

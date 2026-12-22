@@ -15,7 +15,8 @@ class ElevenlabsNumber(models.Model):
     _inherit = 'connect.twilio.number'
 
     destination = fields.Selection(selection_add=[('elevenlabs_agent', 'Agent')])
-    elevenlabs_agent = fields.Many2one('connect.elevenlabs_agent', ondelete='set null')
+    elevenlabs_agent = fields.Many2one('connect.elevenlabs_agent', ondelete='set null',
+        help='AI agent that answers calls to this number.')
 
     def write(self, vals):
         if 'destination' in vals:

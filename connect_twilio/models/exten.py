@@ -13,11 +13,14 @@ class Exten(models.Model):
     _description = 'Twilio Extension'
     _order = 'number'
 
-    name = fields.Char(compute='_get_name', copy=False)
-    number = fields.Char('Extension Number', required=True, copy=False)
-    model = fields.Char('AppModel')
-    model_friendly = fields.Char('Model', compute='_get_model_friendly', store=True, copy=False)
-    res_id = fields.Integer()
+    name = fields.Char(compute='_get_name', copy=False,
+        help='Extension label built from its number and destination.')
+    number = fields.Char('Extension Number', required=True, copy=False,
+        help='Number dialled to reach this extension.')
+    model = fields.Char('AppModel', help='Technical model the extension points at.')
+    model_friendly = fields.Char('Model', compute='_get_model_friendly', store=True, copy=False,
+        help='Kind of destination the extension points at.')
+    res_id = fields.Integer(help='Id of the record the extension points at.')
     dst = fields.Reference(
         string='Destination',
         ondelete='cascade',
@@ -27,10 +30,13 @@ class Exten(models.Model):
             ('connect.twilio.callflow', 'Call Flow'),
             ('connect.twilio.twiml', 'TwiML'),
         ],
-        compute='_get_dst', inverse='_set_dst')
-    dst_name = fields.Char(compute='_get_dst')
-    is_published = fields.Boolean('Published')
-    dialplan = fields.Text('Dialplan', compute='_get_dialplan', readonly=True)
+        compute='_get_dst', inverse='_set_dst',
+        help='User, call flow or other destination the extension reaches.')
+    dst_name = fields.Char(compute='_get_dst', help='Name of the destination.')
+    is_published = fields.Boolean('Published',
+        help='List this extension among those an AI agent may offer to transfer to.')
+    dialplan = fields.Text('Dialplan', compute='_get_dialplan', readonly=True,
+        help='Dial plan the extension renders for Twilio.')
 
     _number_uniq = Constraint('UNIQUE(number)', 'This extension number is already defined!')
 

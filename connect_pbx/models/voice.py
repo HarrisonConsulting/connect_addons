@@ -44,7 +44,7 @@ class Voice(models.Model):
              '(e.g. "male", "female"). Informational only.')
     preview_url = fields.Char(help='URL to a sample of this voice. Optional.')
     preview_audio = fields.Html(compute='_compute_preview_audio',
-        string='Preview', sanitize=False)
+        string='Preview', sanitize=False, help='Player for a sample of the voice.')
 
     _unique_provider_external = Constraint(
         'UNIQUE(provider, external_id)',

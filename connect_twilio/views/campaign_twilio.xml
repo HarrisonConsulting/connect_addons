@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="callout_list_twilio" model="ir.ui.view">
+        <field name="name">connect.callout_list.twilio</field>
+        <field name="model">connect.callout</field>
+        <field name="inherit_id" ref="connect.connect_callout_list"/>
+        <field name="arch" type="xml">
+            <field name="status" position="after">
+                <field name="outgoing_callerid"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="callout_form_twilio" model="ir.ui.view">
+        <field name="name">connect.callout_form.twilio</field>
+        <field name="model">connect.callout</field>
+        <field name="inherit_id" ref="connect.connect_callout_form"/>
+        <field name="arch" type="xml">
+            <field name="caller_id_number" position="before">
+                <field name="outgoing_callerid"/>
+            </field>
+            <field name="choice_digits" position="after">
+                <field name="twiml"/>
+            </field>
+        </field>
+    </record>
+
+</odoo>

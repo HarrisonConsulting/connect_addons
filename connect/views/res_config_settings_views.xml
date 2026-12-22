@@ -118,12 +118,6 @@
                         <setting string="Enterprise" help="Installs the Connect EE module.">
                             <field name="module_connect_enterprise"/>
                         </setting>
-                        <setting string="Call queues" help="Installs the Connect EE module.">
-                            <field name="module_connect_enqueue"/>
-                        </setting>
-                        <setting string="Callout" help="Installs the Connect EE module.">
-                            <field name="module_connect_callout"/>
-                        </setting>
                         <setting string="Portal" help="Installs the Connect EE module.">
                             <field name="module_connect_portal"/>
                         </setting>

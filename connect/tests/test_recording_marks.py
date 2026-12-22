@@ -233,7 +233,7 @@ class TestRecordingMarks(TransactionCase):
             self.env['res.config.settings']._fields,
         )
         self.assertIn(
-            'module_connect_enqueue',
+            'module_connect_portal',
             self.env['res.config.settings']._fields,
         )
         settings_view = self.env.ref('connect.res_config_settings_view_form_connect')

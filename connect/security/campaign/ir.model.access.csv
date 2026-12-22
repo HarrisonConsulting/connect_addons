@@ -1,0 +1,14 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_wizard_user,connect.manage_partner_callout_wizard user,model_connect_manage_partner_callout_wizard,connect.group_user,1,1,1,1
+access_wizard_admin,connect.manage_partner_callout_wizard admin,model_connect_manage_partner_callout_wizard,connect.group_admin,1,1,1,1
+access_callout_user,connect.callout user,model_connect_callout,connect.group_user,1,0,0,0
+access_callout_admin,connect.callout admin,model_connect_callout,connect.group_admin,1,1,1,1
+access_callout_webhook,connect.callout webhook,model_connect_callout,connect.group_webhook,1,1,0,0
+access_callout_contact_user,connect.callout_contact user,model_connect_callout_contact,connect.group_user,1,0,0,0
+access_callout_contact_admin,connect.callout_contact admin,model_connect_callout_contact,connect.group_admin,1,1,1,1
+access_callout_contact_webhook,connect.callout_contact webhook,model_connect_callout_contact,connect.group_webhook,1,1,0,0
+access_callout_choice_user,connect.callout_choice user,model_connect_callout_choice,connect.group_user,1,0,0,0
+access_callout_choice_admin,connect.callout_choice admin,model_connect_callout_choice,connect.group_admin,1,1,1,1
+access_callout_log_user,connect.callout_log user,model_connect_callout_log,connect.group_user,1,0,0,0
+access_callout_log_admin,connect.callout_log admin,model_connect_callout_log,connect.group_admin,1,1,1,1
+access_callout_log_webhook,connect.callout_log webhook,model_connect_callout_log,connect.group_webhook,1,1,1,0

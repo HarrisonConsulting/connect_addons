@@ -10,13 +10,13 @@ from odoo.tests import TransactionCase, tagged
 from odoo.tools.misc import file_open
 
 ANCHORS = [
-    # connect_enqueue
+    # queue engine
     "//div[@t-ref='phone-header']",
     "//div[@t-ref='collapsed-icon']",
     "//div[@t-ref='collapsed-icon']/i",
     "//button[@aria-label='Audio Settings']",
     "//button[@aria-label='Audio Settings']/ancestor::div[1]",
-    # connect_callout
+    # campaign engine
     "//button[@title='History']",
     "//Calls/..",
     # connect_caller_intel

@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="sl_alert_list" model="ir.ui.view">
+        <field name="name">connect.sl.alert_list</field>
+        <field name="model">connect.sl.alert</field>
+        <field name="arch" type="xml">
+            <!-- State rendered as a colored badge so open alerts pop
+                 out of a long historical list. Default sort is
+                 most-recent triggered first. -->
+            <list create="0" delete="0"
+                  decoration-danger="state == 'open'"
+                  decoration-muted="state == 'cleared'"
+                  default_order="triggered_at desc">
+                <field name="queue_id"/>
+                <!-- Optional team column: supervisors can opt-in via
+                     column-toggle. -->
+                <field name="team_id" optional="hide"/>
+                <field name="sl_target_id"/>
+                <field name="state" widget="badge"
+                       decoration-danger="state == 'open'"
+                       decoration-success="state == 'cleared'"/>
+                <field name="attainment_pct" string="Attainment %"/>
+                <field name="target_pct" string="Target %"/>
+                <field name="triggered_at"/>
+                <field name="cleared_at"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="sl_alert_form" model="ir.ui.view">
+        <field name="name">connect.sl.alert_form</field>
+        <field name="model">connect.sl.alert</field>
+        <field name="arch" type="xml">
+            <form create="0" delete="0">
+                <!-- Supervisor manual override. Cron clears when
+                     attainment recovers above target_pct; this button
+                     lets supervisors clear false positives /
+                     out-of-service / maintenance cases regardless of
+                     attainment. Action records the supervisor in
+                     chatter. -->
+                <header>
+                    <button name="action_supervisor_clear"
+                            type="object"
+                            string="Clear Alert"
+                            class="btn-secondary"
+                            groups="connect.group_connect_supervisor"
+                            invisible="state != 'open'"
+                            confirm="Mark this alert as cleared? Manual clears are recorded in the chatter."/>
+                </header>
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="queue_id"/>
+                            <field name="sl_target_id"/>
+                            <field name="state"/>
+                        </group>
+                        <group>
+                            <field name="attainment_pct"/>
+                            <field name="target_pct"/>
+                            <field name="triggered_at"/>
+                            <field name="cleared_at"/>
+                        </group>
+                    </group>
+                    <!-- Legacy notes column shown read-only for
+                         historical records; new commentary uses the
+                         chatter below so timestamps + author are
+                         immutable for compliance. -->
+                    <group string="Legacy Notes (read-only)"
+                           col="1" colspan="2"
+                           invisible="not notes">
+                        <field name="notes" nolabel="1" readonly="1"/>
+                    </group>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <!-- Pivot view for SL alert history so supervisors can slice
+         queue × state across teams. -->
+    <record id="sl_alert_pivot" model="ir.ui.view">
+        <field name="name">connect.sl.alert_pivot</field>
+        <field name="model">connect.sl.alert</field>
+        <field name="arch" type="xml">
+            <pivot string="SL Alert History">
+                <field name="queue_id" type="row"/>
+                <field name="state" type="col"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="sl_alert_search" model="ir.ui.view">
+        <field name="name">connect.sl.alert_search</field>
+        <field name="model">connect.sl.alert</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="queue_id"/>
+                <field name="sl_target_id"/>
+                <filter name="open" string="Open"
+                        domain="[('state', '=', 'open')]"/>
+                <filter name="cleared" string="Cleared"
+                        domain="[('state', '=', 'cleared')]"/>
+                <separator/>
+                <!-- Domain date strings via core idiom (see agent.xml). -->
+                <filter name="triggered_today" string="Triggered Today"
+                        domain="[('triggered_at', '&gt;=', 'today')]"/>
+                <filter name="triggered_week" string="Last 7 Days"
+                        domain="[('triggered_at', '&gt;', 'today -7d +1d')]"/>
+                <separator/>
+                <!-- My Teams chip via queue_id.team_id traversal. It
+                     includes teams where the current user participates
+                     as a supervisor or agent member. -->
+                <filter name="my_teams" string="My Teams"
+                        groups="connect.group_user"
+                        domain="['|', ('queue_id.team_id.supervisor_ids', '=', uid), ('queue_id.team_id.agent_ids.user_id', '=', uid)]"/>
+                <group>
+                    <!-- Team grouping uses the stored related team_id
+                         (no dotted traversal). -->
+                    <filter string="Team" name="group_team"
+                            context="{'group_by': 'team_id'}"/>
+                    <filter string="Queue" name="group_queue"
+                            context="{'group_by': 'queue_id'}"/>
+                    <filter string="State" name="group_state"
+                            context="{'group_by': 'state'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="sl_alert_action" model="ir.actions.act_window">
+        <field name="name">SL Alerts</field>
+        <field name="path">connect-sl-alerts</field>
+        <field name="res_model">connect.sl.alert</field>
+        <field name="view_mode">list,pivot,form</field>
+        <!-- My Teams chip default-active alongside the pre-existing Open
+             chip. Action context is JS-evaluated and has no `user` in
+             scope; hardcoded 1 matches core (project.my_tasks). -->
+        <field name="context">{'search_default_open': 1, 'search_default_my_teams': 1}</field>
+    </record>
+
+    <menuitem id="menu_sl_alert"
+              parent="queue_observability_menu"
+              name="SL Alerts"
+              sequence="30"
+              action="sl_alert_action"
+              groups="connect.group_connect_supervisor"/>
+
+</odoo>

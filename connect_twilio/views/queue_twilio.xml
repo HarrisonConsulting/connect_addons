@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="queue_list_twilio" model="ir.ui.view">
+        <field name="name">connect.queue_list.twilio</field>
+        <field name="model">connect.queue</field>
+        <field name="inherit_id" ref="connect.queue_list"/>
+        <field name="arch" type="xml">
+            <field name="name" position="after">
+                <field name="exten_number" string="Exten"/>
+            </field>
+            <field name="record_calls" position="before">
+                <field name="wait_app" optional="hide" groups="base.group_no_one"/>
+                <field name="connect_app" optional="hide" groups="base.group_no_one"/>
+                <field name="disconnect_app" optional="hide" groups="base.group_no_one"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="queue_form_twilio" model="ir.ui.view">
+        <field name="name">connect.queue_form.twilio</field>
+        <field name="model">connect.queue</field>
+        <field name="inherit_id" ref="connect.queue_form"/>
+        <field name="arch" type="xml">
+            <header position="inside">
+                <button name="create_extension" type="object" string="Create extension"
+                        class="btn-primary" invisible="exten_number"/>
+            </header>
+            <field name="strategy" position="after">
+                <field name="exten_number" string="Extension" invisible="not exten_number"/>
+            </field>
+            <page name="audio" position="inside">
+                <group string="TwiML Applications" groups="base.group_no_one" name="twiml_apps">
+                    <field name="wait_app"/>
+                    <field name="connect_app"/>
+                    <field name="disconnect_app"/>
+                </group>
+            </page>
+        </field>
+    </record>
+
+    <record id="queue_search_twilio" model="ir.ui.view">
+        <field name="name">connect.queue_search.twilio</field>
+        <field name="model">connect.queue</field>
+        <field name="inherit_id" ref="connect.queue_search"/>
+        <field name="arch" type="xml">
+            <field name="name" position="after">
+                <field name="exten_number"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="task_form_twilio" model="ir.ui.view">
+        <field name="name">connect.task_form.twilio</field>
+        <field name="model">connect.task</field>
+        <field name="inherit_id" ref="connect.task_form_phase5"/>
+        <field name="arch" type="xml">
+            <field name="session_idle_seconds" position="after">
+                <field name="twilio_conversation_sid" groups="base.group_no_one"/>
+            </field>
+        </field>
+    </record>
+
+</odoo>

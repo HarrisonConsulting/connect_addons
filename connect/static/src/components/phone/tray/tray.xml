@@ -37,7 +37,7 @@
             <span t-if="isPartial" class="connect-tray-partial" aria-hidden="true"/>
             <!--The corner badge. Plain Connect has nothing to put there, so it
                 stays the state dot; an addon that knows what the user is
-                *doing* (connect_enqueue's agent activity) fills badgeIcon and
+                *doing* (the queue engine's agent activity) fills badgeIcon and
                 the dot gives way to that glyph in that status's own colour.-->
             <span t-attf-class="connect-tray-badge{{badgeIcon ? ' has-icon' : ''}}"
                   t-att-data-connect-status-color="badgeColor"

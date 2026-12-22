@@ -52,3 +52,6 @@ from . import test_twilio_ai_call
 from . import test_shared_defaults
 from . import test_only_provider
 from . import test_domain_in_use
+from . import queue
+from . import campaign
+from . import test_carrier_contract_twilio

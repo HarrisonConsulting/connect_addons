@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Twilio',
-    'version': '19.0.2.8.0',
+    'version': '19.0.3.0.0',
     'author': 'Oduist, Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
     'category': 'Phone',
@@ -33,6 +33,14 @@
         'data/twiml.xml',
         'data/ir_cron.xml',
         'data/whatsapp_templates.xml',
+        # Queue and campaign carrier
+        'security/ir.model.access.csv',
+        'security/queue_conversation_rules.xml',
+        'data/queue_conversation_cron.xml',
+        'views/queue_number.xml',
+        'views/queue_conversation_session.xml',
+        'views/queue_twilio.xml',
+        'views/campaign_twilio.xml',
     ],
     'assets': {
         'web.assets_backend': [

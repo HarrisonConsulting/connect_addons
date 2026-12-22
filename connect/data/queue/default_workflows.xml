@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+
+        <!-- System-wide workflow seed. Operator-extensible: empty rules
+             to start; admins add cross-cutting rules (e.g. "VIP
+             partners +100") here. The pre-migrate also creates one
+             default-per-queue workflow programmatically; this seed
+             adds the global one. -->
+        <record id="workflow_global_defaults" model="connect.workflow">
+            <field name="name">Global Defaults</field>
+            <field name="sequence">100</field>
+            <field name="is_global">True</field>
+            <field name="aging_enabled">False</field>
+            <field name="active">True</field>
+        </record>
+
+    </data>
+</odoo>

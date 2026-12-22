@@ -97,15 +97,15 @@
         <field name="owner_slice">S5</field>
     </record>
     <record id="contact_egress_enqueue_supervisor" model="connect.contact.egress">
-        <field name="module">connect_enqueue</field>
-        <field name="site">connect_enqueue.controllers.supervisor:Supervisor.barge</field>
+        <field name="module">connect_twilio</field>
+        <field name="site">connect_twilio.models.queue_channel_voice:ConnectChannelHandlerVoice._twilio_add_participant</field>
         <field name="kind">internal</field>
         <field name="origin_key">twilio</field>
         <field name="owner_slice">S7</field>
     </record>
     <record id="contact_egress_enqueue_conversations" model="connect.contact.egress">
-        <field name="module">connect_enqueue</field>
-        <field name="site">connect_enqueue.models.channel_chat:ConnectChannelChat</field>
+        <field name="module">connect_twilio</field>
+        <field name="site">connect_twilio.models.queue_channel_chat:ConnectChannelHandlerChat</field>
         <field name="kind">unowned</field>
         <field name="origin_key">twilio</field>
         <field name="owner_slice">S7</field>

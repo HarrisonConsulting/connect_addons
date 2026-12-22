@@ -83,8 +83,6 @@ class ResConfigSettings(models.TransientModel):
     module_connect_elevenlabs_helpdesk = fields.Boolean(string='ElevenLabs helpdesk')
 
     module_connect_enterprise = fields.Boolean(string='Connect EE')
-    module_connect_enqueue = fields.Boolean(string='Call queues')
-    module_connect_callout = fields.Boolean(string='Callout')
     module_connect_portal = fields.Boolean(string='Portal')
     module_connect_ai = fields.Boolean(string='AI queries')
     module_connect_stripe_enterprise = fields.Boolean(string='Stripe EE')

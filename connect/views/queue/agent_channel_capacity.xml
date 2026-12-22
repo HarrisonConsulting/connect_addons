@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="agent_channel_capacity_action" model="ir.actions.act_window">
+        <field name="name">Agent Channel Capacity</field>
+        <field name="path">connect-agent-capacities</field>
+        <field name="res_model">connect.agent.channel.capacity</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="agent_channel_capacity_list" model="ir.ui.view">
+        <field name="name">connect.agent.channel.capacity.list</field>
+        <field name="model">connect.agent.channel.capacity</field>
+        <field name="arch" type="xml">
+            <list editable="bottom">
+                <field name="agent_id"/>
+                <field name="channel"/>
+                <field name="max_concurrent"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="agent_channel_capacity_form" model="ir.ui.view">
+        <field name="name">connect.agent.channel.capacity.form</field>
+        <field name="model">connect.agent.channel.capacity</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <group>
+                        <field name="agent_id"/>
+                        <field name="channel"/>
+                        <field name="max_concurrent"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="agent_channel_capacity_search" model="ir.ui.view">
+        <field name="name">connect.agent.channel.capacity.search</field>
+        <field name="model">connect.agent.channel.capacity</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="agent_id"/>
+                <field name="channel"/>
+                <group>
+                    <filter string="Channel"
+                            name="group_channel"
+                            context="{'group_by': 'channel'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <menuitem id="agent_channel_capacity_menu"
+              parent="agent_menu_root"
+              name="Channel Capacity"
+              action="agent_channel_capacity_action"
+              sequence="60"
+              groups="connect.group_admin"/>
+
+</odoo>

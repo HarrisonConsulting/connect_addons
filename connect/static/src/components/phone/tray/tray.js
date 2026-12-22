@@ -175,7 +175,7 @@ export class PhoneSysTray extends Component {
         return null
     }
 
-    /** Overridden by connect_enqueue, which opens the Work Console from here. */
+    /** Overridden by the queue engine, which opens the Work Console from here. */
     get title() {
         return 'Toggle Connect Phone'
     }

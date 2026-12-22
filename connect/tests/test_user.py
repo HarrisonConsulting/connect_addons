@@ -327,8 +327,8 @@ class TestUserRender(ConnectTestCase):
     def _enable_dnd(self, user):
         """Put ``user`` into Do Not Disturb through the module that owns it.
 
-        connect stores ``dnd_enabled`` on connect.user. connect_enqueue
-        replaces it with a non-stored compute derived from the linked
+        connect stores ``dnd_enabled`` on connect.user. connect_pbx, with the
+        queue engine, replaces it with a non-stored compute derived from the linked
         agent's activity, where a direct write is dropped — there the agent
         must be moved into an unavailable activity instead.
         """
@@ -338,7 +338,7 @@ class TestUserRender(ConnectTestCase):
             agent = self.env['connect.agent'].create(
                 {'connect_user_id': user.id})
             agent.set_activity(
-                self.env.ref('connect_enqueue.activity_lunch').id)
+                self.env.ref('connect.activity_lunch').id)
             user.invalidate_recordset(['dnd_enabled'])
         self.assertTrue(user.dnd_enabled, 'DND did not take effect')
 
@@ -481,15 +481,15 @@ class TestUserPresence(ConnectTestCase):
     def _assert_presence(self, status):
         """Assert the stored presence_status this module owns.
 
-        connect_enqueue replaces presence_status with a non-stored compute
+        connect_pbx, with the queue engine, replaces presence_status with a non-stored compute
         derived from the linked agent's activity, which update_presence
         cannot reach — that layer's behaviour is covered by
-        connect_enqueue/tests/test_presence_bridge.py.
+        connect_pbx/tests/test_presence_bridge.py.
         """
         if not self.env['connect.user']._fields['presence_status'].store:
             self.skipTest(
-                'presence_status is agent-derived when connect_enqueue is '
-                'installed; see connect_enqueue test_presence_bridge')
+                'presence_status is agent-derived by the queue engine; '
+                'see test_presence_bridge')
         self.connect_user.invalidate_recordset(['presence_status'])
         self.assertEqual(self.connect_user.presence_status, status)
 
@@ -538,8 +538,8 @@ class TestUserPresence(ConnectTestCase):
         """A second write of the same status within the heartbeat window is a no-op."""
         if not self.env['connect.user']._fields['presence_status'].store:
             self.skipTest(
-                'presence_status is agent-derived when connect_enqueue is '
-                'installed; see connect_enqueue test_presence_bridge')
+                'presence_status is agent-derived by the queue engine; '
+                'see test_presence_bridge')
         with patch.object(self.env['bus.bus'].__class__, '_sendone'):
             self.env['connect.user'].update_presence('available')
         self.connect_user.invalidate_recordset()

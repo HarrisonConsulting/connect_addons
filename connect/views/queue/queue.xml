@@ -1,0 +1,376 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="queue_action" model="ir.actions.act_window">
+        <field name="name">Queues</field>
+        <field name="path">connect-queues</field>
+        <field name="res_model">connect.queue</field>
+        <field name="view_mode">list,form</field>
+        <!-- My Teams chip default-active. Supervisors land on their team
+             scope; admins with no team membership see empty + clear the
+             chip to see all. Layered ON TOP of record rules — the chip
+             narrows visibility within what the rules already permit.
+             Action context is JS-evaluated and has no `user` in scope;
+             hardcoded 1 matches core pattern (project.my_tasks). -->
+        <field name="context">{'search_default_my_teams': 1}</field>
+    </record>
+
+    <!-- Queue is a first-level menu under the Connect app root. -->
+    <menuitem id="queue_main_menu"
+            sequence="30"
+            parent="connect.menu_connect_root"
+            name="Queue"/>
+
+
+    <menuitem id="queue_policy_menu"
+            sequence="50"
+            parent="connect.menu_connect_settings"
+            name="Routing &amp; SLA"
+            groups="connect.group_admin"/>
+
+    <menuitem id="queue_observability_menu"
+            sequence="10"
+            parent="connect.connect_reports_menu"
+            name="Queue"
+            groups="connect.group_connect_supervisor"/>
+
+
+    <menuitem id="queues_menu"
+            sequence="10"
+            parent="queue_policy_menu"
+            name="Queues"
+            action="queue_action"
+            groups="connect.group_admin"/>
+
+    <record id="queue_list" model="ir.ui.view">
+        <field name="name">connect.queue_list</field>
+        <field name="model">connect.queue</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="strategy"/>
+                <field name="active_entry_count" string="Active Callers" widget="badge"/>
+                <field name="avg_wait_time" string="Avg Wait"/>
+                <field name="record_calls" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <!--
+    Queue admin form uses notebook tabs so a new operator can complete
+    a "minimum viable" queue setup in the Setup tab and explore the
+    rest progressively. Inherit views xpath into specific tabs (see
+    queue_phase4.xml, queue_phase5.xml, workflow.xml).
+    Precedent:
+    /mnt/odoo/19.0/enterprise/helpdesk/views/helpdesk_team_views.xml
+    /mnt/odoo/19.0/odoo/addons/account/views/account_journal_views.xml
+    -->
+    <record id="queue_form" model="ir.ui.view" >
+        <field name="name">connect_queue_form</field>
+        <field name="model">connect.queue</field>
+        <field name="arch" type="xml">
+            <form>
+                <header/>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button class="oe_stat_button" type="object" name="action_view_active_entries" icon="fa-phone"
+                                invisible="active_entry_count == 0">
+                            <field string="Active Callers" name="active_entry_count" widget="statinfo"/>
+                        </button>
+                    </div>
+                    <field name="is_open_now" invisible="1"/>
+                    <field name="closed_by_schedule_name" invisible="1"/>
+                    <div class="alert alert-warning" role="alert"
+                         invisible="is_open_now">
+                        <i class="fa fa-moon-o" title="Closed"/>
+                        This queue is currently <b>CLOSED by schedule</b>
+                        <field name="closed_by_schedule_name" nolabel="1"
+                               class="oe_inline"
+                               invisible="not closed_by_schedule_name"/>.
+                        New callers hear the closed message and are not queued.
+                    </div>
+                    <div class="oe_title">
+                        <h1>
+                            <label class="oe_edit_only" for="name"/>
+                            <field name="name" placeholder="Name..."/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Queue">
+                            <field name="team_id"/>
+                            <field name="strategy"/>
+                        </group>
+                        <group string="Wait">
+                            <field name="avg_wait_time" string="Avg Wait Time (seconds)"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Setup" name="setup">
+                            <group>
+                                <group string="Limits">
+                                    <field name="max_wait_time"/>
+                                    <field name="max_dial_attempts"/>
+                                    <field name="overflow_action"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Prompts" name="audio">
+                        </page>
+                        <page string="Callback" name="callback">
+                            <group>
+                                <group string="Callback Mode">
+                                    <field name="callback_mode" help="How to handle caller callbacks"/>
+                                    <field name="retry_interval" help="Seconds between retry attempts"/>
+                                    <field name="skip_unavailable"/>
+                                </group>
+                                <group string="Callback Settings"
+                                       invisible="not callback_mode">
+                                    <field name="callback_pin_ttl_minutes"
+                                           invisible="callback_mode != 'pin_rejoin'"/>
+                                    <field name="retry_callback_max_attempts"
+                                           invisible="callback_mode != 'direct_connect'"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Routing" name="routing">
+                            <group>
+                                <group string="Reservation">
+                                    <field name="reservation_timeout_seconds"/>
+                                    <field name="auto_not_ready_consecutive_declines"/>
+                                </group>
+                                <group string="Unreachable Endpoints">
+                                    <field name="unreachable_grace_seconds"/>
+                                    <field name="unreachable_cooldown_seconds"/>
+                                    <field name="max_unreachable_attempts"/>
+                                    <field name="max_unreachable_hold_seconds"/>
+                                    <field name="redispatch_backoff_seconds"/>
+                                    <field name="zero_candidate_overflow_seconds"/>
+                                </group>
+                            </group>
+                            <group string="Assigned Agents" col="1" colspan="2">
+                                <field name="agent_queue_ids" nolabel="1" colspan="2">
+                                    <list editable="bottom">
+                                        <field name="agent_id"/>
+                                        <field name="weight"/>
+                                        <field name="is_preferred"/>
+                                        <field name="enabled"/>
+                                    </list>
+                                </field>
+                            </group>
+                            <group string="Required Skills" col="1" colspan="2">
+                                <field name="required_skill_ids" nolabel="1" colspan="2">
+                                    <list editable="bottom">
+                                        <field name="skill_id"/>
+                                        <field name="level_min"/>
+                                    </list>
+                                </field>
+                            </group>
+                        </page>
+                        <page string="Advanced" name="advanced">
+                            <group>
+                                <group string="Recording">
+                                    <field name="record_calls"/>
+                                </group>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="queue_search" model="ir.ui.view" >
+        <field name="name">connect_queue_search</field>
+        <field name="model">connect.queue</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <!-- filter_has_active was dropped: active_entry_count
+                     is a non-stored compute and therefore not
+                     searchable. Storing it would force a recompute on
+                     every connect.task write/state change, which is
+                     not a worthwhile trade for a queue-list filter. -->
+                <filter name="filter_record_calls" string="Recording On"
+                        domain="[('record_calls', '=', True)]"/>
+                <separator/>
+                <!-- My Teams chip narrows visibility to teams where the
+                     current user participates as a supervisor or agent.
+                     Layered above record rules. groups= gates the
+                     filter to users who have CSV read access on
+                     connect.team; group_connect_admin and
+                     group_connect_supervisor both imply
+                     group_connect_user, so this covers all three. -->
+                <filter name="my_teams" string="My Teams"
+                        groups="connect.group_user"
+                        domain="['|', ('team_id.supervisor_ids', '=', uid), ('team_id.agent_ids.user_id', '=', uid)]"/>
+                <group>
+                    <filter string="Strategy" name="group_strategy"
+                            context="{'group_by': 'strategy'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- Supervisor dashboard kanban. Opt-in menu under Queue → Dashboard.
+         Computed fields on connect.queue render queue health at a
+         glance with drill-down buttons. -->
+    <record id="queue_dashboard_kanban" model="ir.ui.view">
+        <field name="name">connect.queue.dashboard_kanban</field>
+        <field name="model">connect.queue</field>
+        <field name="arch" type="xml">
+            <kanban class="o_kanban_dashboard o_queue_dashboard"
+                    js_class="connect_queue_dashboard_kanban"
+                    sample="1" create="0" delete="0" edit="0">
+                <field name="name"/>
+                <field name="task_channel"/>
+                <field name="strategy"/>
+                <field name="active_entry_count"/>
+                <field name="avg_wait_time"/>
+                <field name="dashboard_pending_count"/>
+                <field name="dashboard_offered_count"/>
+                <field name="dashboard_assigned_count"/>
+                <field name="dashboard_abandoned_1h_count"/>
+                <field name="dashboard_agents_ready_count"/>
+                <field name="dashboard_agents_busy_count"/>
+                <field name="dashboard_agents_not_ready_count"/>
+                <field name="dashboard_alerts_open_count"/>
+                <field name="kanban_dashboard_graph"/>
+                <field name="dashboard_sl_health"/>
+                <field name="dashboard_sl_attainment_pct"/>
+                <templates>
+                    <t t-name="card">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <strong class="fs-5">
+                                <field name="name"/>
+                            </strong>
+                            <div>
+                                <field name="task_channel" widget="badge"/>
+                                <!-- SL traffic light: gate on
+                                     dashboard_sl_health !== 'unknown'.
+                                     A critical queue at 0% attainment
+                                     must still show the red badge —
+                                     gating on attainment > 0 would hide
+                                     exactly the cases supervisors need
+                                     to see. 'unknown' = no SL target
+                                     configured / no data in window. -->
+                                <span t-attf-class="badge ms-2 #{record.dashboard_sl_health.raw_value === 'ok' ? 'text-bg-success' : record.dashboard_sl_health.raw_value === 'warning' ? 'text-bg-warning' : record.dashboard_sl_health.raw_value === 'critical' ? 'text-bg-danger' : 'text-bg-secondary'}"
+                                      t-if="record.dashboard_sl_health.raw_value !== 'unknown'">
+                                    SL: <field name="dashboard_sl_attainment_pct"/>%
+                                </span>
+                            </div>
+                        </div>
+                        <div class="text-muted small mb-2">
+                            Strategy: <field name="strategy"/>
+                        </div>
+
+                        <!-- Tasks -->
+                        <div class="mt-2 pt-2 border-top">
+                            <div class="d-flex justify-content-between">
+                                <a type="object" name="action_dashboard_view_pending_tasks"
+                                   class="text-decoration-none">
+                                    <span class="text-muted small">Pending</span>
+                                </a>
+                                <strong t-attf-class="#{record.dashboard_pending_count.raw_value > 10 ? 'text-warning' : ''}">
+                                    <field name="dashboard_pending_count"/>
+                                </strong>
+                            </div>
+                            <div class="d-flex justify-content-between">
+                                <a type="object" name="action_dashboard_view_offered_tasks"
+                                   class="text-decoration-none">
+                                    <span class="text-muted small">Offered</span>
+                                </a>
+                                <strong><field name="dashboard_offered_count"/></strong>
+                            </div>
+                            <div class="d-flex justify-content-between">
+                                <a type="object" name="action_dashboard_view_assigned_tasks"
+                                   class="text-decoration-none">
+                                    <span class="text-muted small">Assigned</span>
+                                </a>
+                                <strong><field name="dashboard_assigned_count"/></strong>
+                            </div>
+                            <div class="d-flex justify-content-between"
+                                 t-if="record.dashboard_abandoned_1h_count.raw_value">
+                                <span class="text-muted small">Abandoned (1h)</span>
+                                <strong class="text-danger">
+                                    <field name="dashboard_abandoned_1h_count"/>
+                                </strong>
+                            </div>
+                        </div>
+
+                        <!-- Agents -->
+                        <div class="mt-2 pt-2 border-top">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span class="text-muted small">Agents</span>
+                                <div>
+                                    <span class="badge text-bg-success me-1"
+                                          title="Ready">
+                                        <field name="dashboard_agents_ready_count"/>
+                                    </span>
+                                    <span class="badge text-bg-warning me-1"
+                                          title="Busy / ACW">
+                                        <field name="dashboard_agents_busy_count"/>
+                                    </span>
+                                    <span class="badge text-bg-secondary"
+                                          title="Not Ready / Offline">
+                                        <field name="dashboard_agents_not_ready_count"/>
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- EWT-ish: existing avg_wait_time as a starting point -->
+                        <div class="mt-2 pt-2 border-top">
+                            <div class="d-flex justify-content-between">
+                                <span class="text-muted small">Avg Wait</span>
+                                <span><field name="avg_wait_time"/> s</span>
+                            </div>
+                            <div class="d-flex justify-content-between">
+                                <span class="text-muted small">Active Callers</span>
+                                <span><field name="active_entry_count"/></span>
+                            </div>
+                        </div>
+
+                        <!-- Mini-graph (last 1h, 5m buckets). Uses the
+                             core dashboard_graph widget; precedent:
+                             /mnt/odoo/19.0/odoo/addons/account/views/
+                             account_journal_dashboard_view.xml:384. -->
+                        <div class="mt-2 pt-2 border-top">
+                            <field name="kanban_dashboard_graph"
+                                   widget="dashboard_graph"
+                                   graph_type="bar"/>
+                        </div>
+
+                        <!-- Open alerts banner -->
+                        <div class="mt-2 pt-2 border-top"
+                             t-if="record.dashboard_alerts_open_count.raw_value">
+                            <a type="object" name="action_dashboard_view_open_alerts"
+                               class="text-decoration-none">
+                                <span class="badge text-bg-danger">
+                                    <field name="dashboard_alerts_open_count"/> open SL alert(s)
+                                </span>
+                            </a>
+                        </div>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
+    <record id="queue_dashboard_action" model="ir.actions.act_window">
+        <field name="name">Dashboard</field>
+        <field name="path">connect-queue-dashboard</field>
+        <field name="res_model">connect.queue</field>
+        <field name="view_mode">kanban,list,form</field>
+        <field name="view_id" ref="queue_dashboard_kanban"/>
+        <!-- My Teams chip default-active; see queue_action above. -->
+        <field name="context">{'search_default_my_teams': 1}</field>
+    </record>
+
+    <menuitem id="queue_dashboard_menu"
+              parent="queue_main_menu"
+              name="Dashboard"
+              sequence="10"
+              action="queue_dashboard_action"
+              groups="connect.group_connect_supervisor"/>
+
+</odoo>

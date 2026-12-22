@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="connect.queue.Phone"
+       t-inherit="connect.phone"
+       t-inherit-mode="extension"
+       owl="1">
+        <xpath expr="//div[@t-ref='phone-header']" position="after">
+            <ActivityToggle/>
+        </xpath>
+        <xpath expr="//div[@t-ref='collapsed-icon']" position="attributes">
+            <attribute name="t-att-data-connect-status-color">collapsedActivityColor</attribute>
+        </xpath>
+        <xpath expr="//div[@t-ref='collapsed-icon']/i" position="after">
+            <span t-if="collapsedActivityIcon"
+                  class="o_connect_collapsed_activity"
+                  t-att-title="collapsedActivityTitle">
+                <i t-attf-class="fa {{collapsedActivityIcon}}"
+                   t-att-aria-label="collapsedActivityTitle" role="img"/>
+            </span>
+        </xpath>
+        <xpath expr="//button[@aria-label='Audio Settings']" position="before">
+            <button aria-label="Work Console"
+                    t-attf-class="flex-item{{state.activeTab === 'work' ? ' active' : ''}}"
+                    title="Work Console"
+                    t-on-click="_onClickWork">
+                <i class="fa fa-briefcase"/>
+            </button>
+        </xpath>
+        <xpath expr="//button[@aria-label='Audio Settings']/ancestor::div[1]" position="after">
+            <div t-if="state.activeTab === 'work'" class="o_body_phone">
+                <WorkConsole/>
+            </div>
+        </xpath>
+    </t>
+
+</templates>

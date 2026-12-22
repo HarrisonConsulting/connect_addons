@@ -6,7 +6,7 @@ from odoo.addons.connect.models.user import User
 from odoo.service.model import call_kw
 from odoo.tests import TransactionCase, new_test_user, tagged
 
-OVERRIDING_MODULES = ('connect_pbx', 'connect_enqueue')
+OVERRIDING_MODULES = ('connect_pbx',)
 
 
 @tagged('post_install', '-at_install')

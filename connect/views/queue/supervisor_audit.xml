@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="supervisor_audit_list" model="ir.ui.view">
+        <field name="name">connect.supervisor.audit_list</field>
+        <field name="model">connect.supervisor.audit</field>
+        <field name="arch" type="xml">
+            <list create="0" delete="0"
+                  decoration-info="not ended_at"
+                  decoration-muted="ended_at">
+                <field name="started_at"/>
+                <field name="ended_at"/>
+                <field name="duration_seconds"/>
+                <field name="action"/>
+                <field name="supervisor_id"/>
+                <field name="agent_id"/>
+                <field name="task_id"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="supervisor_audit_form" model="ir.ui.view">
+        <field name="name">connect.supervisor.audit_form</field>
+        <field name="model">connect.supervisor.audit</field>
+        <field name="arch" type="xml">
+            <form create="0" delete="0">
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="action"/>
+                            <field name="supervisor_id"/>
+                            <field name="agent_id"/>
+                            <field name="task_id"/>
+                        </group>
+                        <group>
+                            <field name="started_at"/>
+                            <field name="ended_at"/>
+                            <field name="duration_seconds"/>
+                            <field name="supervisor_call_sid" groups="base.group_no_one"/>
+                        </group>
+                    </group>
+                    <group string="Notes" col="1" colspan="2" invisible="not notes">
+                        <field name="notes" nolabel="1"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="supervisor_audit_search" model="ir.ui.view">
+        <field name="name">connect.supervisor.audit_search</field>
+        <field name="model">connect.supervisor.audit</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="supervisor_id"/>
+                <field name="agent_id"/>
+                <field name="task_id"/>
+                <filter name="open" string="Open (no end)"
+                        domain="[('ended_at', '=', False)]"/>
+                <filter name="action_monitor" string="Monitor"
+                        domain="[('action', '=', 'monitor')]"/>
+                <filter name="action_coach" string="Coach"
+                        domain="[('action', '=', 'coach')]"/>
+                <filter name="action_barge" string="Barge"
+                        domain="[('action', '=', 'barge')]"/>
+                <group>
+                    <filter string="Action" name="group_action"
+                            context="{'group_by': 'action'}"/>
+                    <filter string="Supervisor" name="group_supervisor"
+                            context="{'group_by': 'supervisor_id'}"/>
+                    <!-- Group by audited agent. M2M dotted traversal
+                         ('agent_id.team_ids') has no core precedent in
+                         /mnt/odoo/19.0/, so we group by agent and rely
+                         on the agent admin form's Teams page for the
+                         team distribution. -->
+                    <filter string="Agent's Team(s)" name="group_agent_team"
+                            context="{'group_by': 'agent_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- Pivot summary so supervisors can compare action counts / dwell
+         time. team_id is not denormalized onto this model; supervisors
+         pivot by agent_id and the agent admin shows team membership. -->
+    <record id="supervisor_audit_pivot" model="ir.ui.view">
+        <field name="name">connect.supervisor.audit_pivot</field>
+        <field name="model">connect.supervisor.audit</field>
+        <field name="arch" type="xml">
+            <pivot string="Supervisor Audit Summary">
+                <field name="action" type="col"/>
+                <field name="started_at" interval="day" type="row"/>
+                <field name="duration_seconds" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="supervisor_audit_action" model="ir.actions.act_window">
+        <field name="name">Supervisor Audit</field>
+        <field name="path">connect-supervisor-audit</field>
+        <field name="res_model">connect.supervisor.audit</field>
+        <field name="view_mode">list,pivot,form</field>
+    </record>
+
+    <menuitem id="menu_supervisor_audit"
+              parent="queue_observability_menu"
+              name="Supervisor Audit"
+              sequence="40"
+              action="supervisor_audit_action"
+              groups="connect.group_connect_supervisor"/>
+
+</odoo>

@@ -106,7 +106,10 @@ class TestCarrierNeutralCore(TransactionCase):
     ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     NEUTRAL_PATHS = (
         'models/carrier.py', 'tools/carrier.py',
-        'models/queue', 'models/campaign', 'controllers/queue_routes.py',
+        'models/queue', 'models/campaign',
+        'controllers/queue_agent.py', 'controllers/queue_email.py',
+        'controllers/queue_health.py', 'controllers/queue_supervisor.py',
+        'controllers/queue_work.py', 'wizard/manage_partner_callout.py',
         'tests/carrier_contract.py',
     )
     CARRIER_WORDS = re.compile(r'twilio|twiml|voiceml|voicetel|apidaze|freeswitch', re.I)
@@ -114,6 +117,7 @@ class TestCarrierNeutralCore(TransactionCase):
     def _files(self):
         for rel in self.NEUTRAL_PATHS:
             path = os.path.join(self.ROOT, rel)
+            self.assertTrue(os.path.exists(path), 'neutral path %s is gone' % rel)
             if os.path.isfile(path):
                 yield path
             elif os.path.isdir(path):

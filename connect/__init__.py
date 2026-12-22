@@ -15,6 +15,13 @@ def post_init_hook(env):
         _logger.error('Error in post_init_hook: %s', str(e))
 
 
+def uninstall_hook(env):
+    """Drop the queue's entered_at trigger function, which outlives its table."""
+    env.cr.execute('DROP TRIGGER IF EXISTS connect_task_entered_at_trigger ON connect_task')
+    env.cr.execute('DROP FUNCTION IF EXISTS connect_task_entered_at_immutable()')
+    env.cr.execute('DROP VIEW IF EXISTS connect_sl_attainment_v')
+
+
 def _alias_legacy_xmlids(env):
     """Point HC xmlids at the NG records so connect_pbx / elevenlabs menus resolve."""
     aliases = (

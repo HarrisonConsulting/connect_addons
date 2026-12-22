@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="0">
+
+        <!--
+        Supervisor privilege. Odoo 19 uses res.groups.privilege (with
+        privilege_id on the group) instead of category_id directly on
+        res.groups. The Connect category was already created by
+        connect/security/groups.xml.
+        -->
+
+        <record id="module_connect_supervisor_privilege"
+                model="res.groups.privilege">
+            <field name="name">Connect Supervisor</field>
+            <field name="sequence">10</field>
+            <field name="category_id"
+                   ref="connect.module_connect_category"/>
+        </record>
+
+        <!--
+        Supervisor is a peer privilege of admin, not a subset. This group
+        carries no admin implication, so record-rule narrowing in
+        security/agent_record_rules.xml is actually enforced (admin's
+        `*_admin_all` rule with `[(1,'=',1)]` short-circuits any
+        team-scoped rule).
+
+        Supervisor still implies `connect.group_user` so the
+        underlying CSV ACL grants read on connect.queue / task /
+        agent / etc. — without it the supervisor would lose base
+        access entirely. Per-row narrowing happens via the team rules.
+        -->
+        <record id="group_connect_supervisor" model="res.groups">
+            <field name="name">Supervisor</field>
+            <field name="privilege_id"
+                   ref="module_connect_supervisor_privilege"/>
+            <field name="implied_ids"
+                   eval="[Command.link(ref('connect.group_user'))]"/>
+        </record>
+
+        <!--
+        Auto-managed derived groups for the team-scope fallback
+        machinery. Admins do NOT add users here manually; membership
+        is reconciled by `_recompute_team_scope_groups` on res.users
+        (triggered from res.users.write and connect.team.write).
+
+        Why two groups instead of one rule with conditional
+        `domain_force`? `ir.rule.domain_force` is a literal Python
+        domain (parsed by safe_eval), not an expression — we cannot
+        branch on `user.connect_team_ids` inside the rule body. The
+        canonical Odoo workaround is "two rules per scoped model
+        with disjoint groups" — one for users with a team scope
+        (`_scoped`), one for users without (`_unscoped`).
+
+        Fallback toggle: `ir.config_parameter`
+        `connect.queue.team_scope.fallback_mode` (default `'open'`):
+            `'open'`   — empty-team supervisors join _unscoped and
+                         see everything via [(1,'=',1)]. Preserves
+                         legacy view on day-of-upgrade.
+            `'closed'` — empty-team supervisors join NEITHER derived
+                         group. They see only NULL-team rows via the
+                         scoped rule's `+ [False]` clause. Failsafe
+                         for regulated tenants.
+
+        These groups MUST NOT have implied_ids — they exist solely
+        to gate the domain-disjoint record rules.
+        -->
+        <record id="group_connect_supervisor_scoped" model="res.groups">
+            <field name="name">Connect Supervisor (Team-Scoped)</field>
+            <field name="privilege_id"
+                   ref="module_connect_supervisor_privilege"/>
+            <field name="comment">Auto-managed: supervisors with at
+                least one connect_team_ids membership land here.
+                Read access to their team's tasks / agents / etc per
+                security/agent_record_rules.xml team rules. Do NOT
+                assign manually — membership is reconciled by
+                res.users._recompute_team_scope_groups().</field>
+        </record>
+
+        <record id="group_connect_supervisor_unscoped" model="res.groups">
+            <field name="name">Connect Supervisor (Unscoped Fallback)</field>
+            <field name="privilege_id"
+                   ref="module_connect_supervisor_privilege"/>
+            <field name="comment">Auto-managed: supervisors WITHOUT
+                any connect_team_ids membership land here when
+                ir.config_parameter
+                'connect.queue.team_scope.fallback_mode' = 'open'
+                (default). They see everything (legacy behavior
+                preserved on day-of-upgrade until admin assigns
+                teams). Set fallback_mode='closed' to keep them
+                blind to non-NULL-team rows. Do NOT assign manually
+                — membership is reconciled by
+                res.users._recompute_team_scope_groups().</field>
+        </record>
+
+    </data>
+</odoo>

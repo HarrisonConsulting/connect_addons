@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="workflow_action" model="ir.actions.act_window">
+        <field name="name">Workflows</field>
+        <field name="path">connect-workflows</field>
+        <field name="res_model">connect.workflow</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <menuitem id="workflow_menu"
+              sequence="20"
+              parent="queue_policy_menu"
+              name="Workflows"
+              action="workflow_action"
+              groups="connect.group_admin"/>
+
+    <record id="workflow_list" model="ir.ui.view">
+        <field name="name">connect.workflow_list</field>
+        <field name="model">connect.workflow</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="is_global" widget="boolean_toggle"/>
+                <field name="aging_enabled" widget="boolean_toggle"/>
+                <field name="aging_period_seconds"/>
+                <field name="aging_step"/>
+                <field name="aging_max_boost"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="workflow_form" model="ir.ui.view">
+        <field name="name">connect.workflow_form</field>
+        <field name="model">connect.workflow</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_open_simulation"
+                            type="object"
+                            string="Simulate"
+                            class="btn btn-primary"
+                            help="Run the engine against a sample task and view the rule trace."/>
+                </header>
+                <sheet>
+                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
+                    <div class="oe_title">
+                        <h1>
+                            <label class="oe_edit_only" for="name"/>
+                            <field name="name" placeholder="Workflow Name..."/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Scope">
+                            <field name="sequence"/>
+                            <field name="is_global"/>
+                            <field name="active" invisible="1"/>
+                        </group>
+                        <group string="Aging">
+                            <field name="aging_enabled"/>
+                            <field name="aging_period_seconds"
+                                   invisible="not aging_enabled"/>
+                            <field name="aging_step"
+                                   invisible="not aging_enabled"/>
+                            <field name="aging_max_boost"
+                                   invisible="not aging_enabled"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Rules" name="rules">
+                            <field name="rule_ids">
+                                <list editable="bottom">
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="name"/>
+                                    <field name="enabled" widget="boolean_toggle"/>
+                                    <field name="terminal" widget="boolean_toggle"/>
+                                    <field name="condition_domain"/>
+                                    <field name="priority_boost"/>
+                                    <field name="has_priority_floor" widget="boolean_toggle"/>
+                                    <field name="set_priority_floor"
+                                           invisible="not has_priority_floor"/>
+                                    <field name="has_priority_ceiling" widget="boolean_toggle"/>
+                                    <field name="set_priority_ceiling"
+                                           invisible="not has_priority_ceiling"/>
+                                    <field name="move_to_queue_id"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Queues" name="queues" invisible="not queue_ids">
+                            <field name="queue_ids" readonly="1">
+                                <list>
+                                    <field name="name"/>
+                                    <field name="strategy"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+                <!-- Chatter for an audit trail of admin edits. -->
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="workflow_search" model="ir.ui.view">
+        <field name="name">connect.workflow_search</field>
+        <field name="model">connect.workflow</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <filter name="global" string="Global"
+                        domain="[('is_global', '=', True)]"/>
+                <filter name="active" string="Active"
+                        domain="[('active', '=', True)]"/>
+                <filter name="aging_on" string="Aging Enabled"
+                        domain="[('aging_enabled', '=', True)]"/>
+            </search>
+        </field>
+    </record>
+
+    <!-- Adds workflow_id to the queue form's Routing tab. -->
+    <record id="queue_form_phase3" model="ir.ui.view">
+        <field name="name">connect.queue_form.phase3</field>
+        <field name="model">connect.queue</field>
+        <field name="inherit_id" ref="queue_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='routing']" position="inside">
+                <group string="Workflow" name="phase3_workflow">
+                    <field name="workflow_id"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>

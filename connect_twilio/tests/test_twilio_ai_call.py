@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 from datetime import datetime
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from odoo.tests import tagged
 
@@ -51,3 +51,29 @@ class TestTwilioAiCall(TwilioContactCommon):
             else:
                 self.fail('the AI call was dialed')
         self.assertEqual(self.sent, [])
+
+    def recheck_at_answer(self):
+        client = MagicMock()
+        with patch.object(type(self.Gate), '_now', return_value=WEDNESDAY_TEN), \
+                patch.object(type(self.env['connect.settings']), 'get_client', return_value=client):
+            decision = self.env['connect.call']._ai_answer_recheck(
+                'CA_answer', PERSON, partner=self.partner, origin_key='connect_twilio')
+        return decision, client
+
+    def test_answer_after_withdrawal_hangs_up(self):
+        consent = self.env['connect.contact.consent'].create({
+            'partner_id': self.partner.id, 'phone_e164': PERSON, 'kind': 'informational',
+            'source': 'manual', 'wording': 'Yes, an AI may call me.'})
+        consent._revoke('asked staff while it rang')
+        decision, client = self.recheck_at_answer()
+        self.assertEqual(decision['code'], 'consent_revoked')
+        client.calls.assert_called_once_with('CA_answer')
+        client.calls.return_value.update.assert_called_once_with(status='completed')
+
+    def test_answer_with_consent_keeps_the_call(self):
+        self.env['connect.contact.consent'].create({
+            'partner_id': self.partner.id, 'phone_e164': PERSON, 'kind': 'informational',
+            'source': 'manual', 'wording': 'Yes, an AI may call me.'})
+        decision, client = self.recheck_at_answer()
+        self.assertEqual(decision['verdict'], 'allow')
+        client.calls.assert_not_called()

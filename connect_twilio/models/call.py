@@ -186,6 +186,17 @@ class Call(models.Model):
         # Core call processing
         call_id = self.process_call_event(channel, error_data)
 
+        # An AI call is decided again when it is answered: consent withdrawn
+        # or a do-not-call entry made while it rang ends it before the agent.
+        if (params.get('CallStatus') == 'in-progress'
+                and channel.call
+                and channel.call.direction == 'outgoing'
+                and channel.call.ai_consent_id):
+            call = channel.call
+            self._ai_answer_recheck(
+                params.get('CallSid'), call.called, partner=call.partner,
+                res_model='connect.call', res_id=call.id, origin_key='connect_twilio')
+
         # Twilio-specific: Desktop notification for incoming SIP calls
         if (channel.call
                 and channel.call.direction == 'incoming'
@@ -223,6 +234,28 @@ class Call(models.Model):
                 )
 
         return call_id
+
+    @api.private
+    @api.model
+    def _ai_answer_recheck(self, call_sid, to, partner=None, res_model=None, res_id=None,
+                           category=None, company=None, origin_key='ai_voice'):
+        """Decide an answered AI call again and hang it up when it is refused now.
+
+        Returns the decision. A hang-up that fails is logged; the refusal
+        stays recorded either way.
+        """
+        decision = self.env['connect.contact.gate']._admit_ai_call(
+            to, partner=partner or None, res_model=res_model, res_id=res_id,
+            category=category, company=company, origin_key=origin_key,
+            moment='answer', raising=False)
+        if decision['verdict'] != 'allow' and call_sid:
+            try:
+                client = self.env['connect.settings'].sudo().get_client()
+                client.calls(call_sid).update(status='completed')
+            except Exception:
+                logger.error('AI call %s was refused at answer and could not be hung up.',
+                             call_sid, exc_info=True)
+        return decision
 
     @api.private
     @api.model

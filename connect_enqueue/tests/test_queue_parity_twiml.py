@@ -2,7 +2,7 @@
 """The Twilio markup each queue and campaign scenario renders, held as goldens.
 
 Each scenario renders on a fixed api_url with fixed call references, swaps the
-per-run values (conference room, PIN) for placeholders, and compares the result
+per-run values (queue id, conference room, PIN) for placeholders, and compares the result
 byte for byte with ``golden/<scenario>.xml``. A missing or different golden
 fails and logs the rendering between ``GOLDEN <name> BEGIN`` and
 ``GOLDEN <name> END`` so it can be read back into the file.
@@ -10,9 +10,11 @@ fails and logs the rendering between ``GOLDEN <name> BEGIN`` and
 
 import logging
 import os
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+from odoo import fields
 from odoo.tests import TransactionCase, tagged
 
 _logger = logging.getLogger(__name__)
@@ -55,7 +57,8 @@ class TestQueueParityTwiml(TransactionCase):
     # ------------------------------------------------------------------
     def _tts(self, name, text):
         return self.Audio.create({
-            'name': name, 'source': 'twilio_tts', 'static_text': text})
+            'name': name, 'source': 'twilio_tts', 'static_text': text,
+            'state': 'reviewed'})
 
     def _task(self, sid, **extra):
         with patch.object(type(self.env['connect.dispatcher']),
@@ -69,7 +72,8 @@ class TestQueueParityTwiml(TransactionCase):
             })
 
     def _normalise(self, markup, task=None):
-        markup = str(markup)
+        markup = str(markup).replace(
+            'queue/%d/' % self.queue.id, 'queue/{queue}/')
         if task and task.conference_name:
             markup = markup.replace(task.conference_name, '{conference}')
         if task and task.callback_pin:
@@ -109,9 +113,9 @@ class TestQueueParityTwiml(TransactionCase):
         self.assertGolden('wait_next_in_line', wait)
 
     def test_wait_loop_position(self):
-        first = self._task('CA_parity_wait_a')
-        second = self._task('CA_parity_wait_b')
-        second.entered_at = first.entered_at.replace(year=first.entered_at.year + 1)
+        now = fields.Datetime.now()
+        self._task('CA_parity_wait_a', entered_at=now - timedelta(seconds=30))
+        self._task('CA_parity_wait_b', entered_at=now)
         wait = self.queue.render_wait_app(
             self.queue.id, {'CallSid': 'CA_parity_wait_b'})
         self.assertGolden('wait_position', wait)
@@ -151,7 +155,8 @@ class TestQueueParityTwiml(TransactionCase):
     # ------------------------------------------------------------------
     def _offer_twiml(self, task):
         res = self.env['connect.task.reservation'].sudo().create({
-            'task_id': task.id, 'agent_id': self.agent.id})
+            'task_id': task.id, 'agent_id': self.agent.id,
+            'timeout_at': fields.Datetime.now() + timedelta(seconds=30)})
         client = MagicMock()
         client.calls.create.side_effect = [
             SimpleNamespace(sid='CA_parity_leg_1'),

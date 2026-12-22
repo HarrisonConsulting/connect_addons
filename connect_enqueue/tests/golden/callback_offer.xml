@@ -1,0 +1,9 @@
+<?xml version="1.0" ?>
+<Response>
+	<Gather action="https://parity.example/twilio/webhook/queue/request_callback" method="POST" numDigits="1" timeout="5">
+		<Say voice="Polly.Matthew-Generative">Press 1 for a callback.</Say>
+	</Gather>
+	<Dial>
+		<Conference beep="false" endConferenceOnExit="true" startConferenceOnEnter="false" statusCallback="https://parity.example/twilio/webhook/queue/task_conference_status" statusCallbackEvent="start end join leave" statusCallbackMethod="POST" waitMethod="POST" waitUrl="https://parity.example/twilio/webhook/queue/{queue}/render_wait_app">{conference}</Conference>
+	</Dial>
+</Response>

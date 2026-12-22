@@ -1,0 +1,6 @@
+<?xml version="1.0" ?>
+<Response>
+	<Say>You are next in line.</Say>
+	<Play>https://com.twilio.music.classical.s3.amazonaws.com/BusyStrings.mp3</Play>
+	<Redirect/>
+</Response>

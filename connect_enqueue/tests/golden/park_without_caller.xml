@@ -1,0 +1,5 @@
+<?xml version="1.0" ?>
+<Response>
+	<Say>Please hold.</Say>
+	<Pause length="5"/>
+</Response>

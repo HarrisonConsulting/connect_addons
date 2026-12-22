@@ -1,0 +1,7 @@
+<?xml version="1.0" ?>
+<Response>
+	<Say>Thank you for calling. All of our agents are currently busy. Please hold and the next available agent will assist you.</Say>
+	<Dial>
+		<Conference startConferenceOnEnter="false" endConferenceOnExit="true" beep="false" waitUrl="https://parity.example/twilio/webhook/queue/{queue}/render_wait_app" waitMethod="POST" statusCallback="https://parity.example/twilio/webhook/queue/task_conference_status" statusCallbackEvent="start end join leave" statusCallbackMethod="POST">{conference}</Conference>
+	</Dial>
+</Response>

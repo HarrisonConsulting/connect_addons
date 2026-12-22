@@ -29,8 +29,8 @@ from odoo.tests import TransactionCase, tagged
 from odoo.addons.connect_twilio.controllers.queue_webhooks import (
     QueueWebhookController,
 )
-from odoo.addons.connect.controllers import (
-    conversations as conversations_module,
+from odoo.addons.connect_twilio.controllers import (
+    queue_conversations as conversations_module,
 )
 from odoo.addons.connect_twilio.controllers.queue_conversations import (
     ConnectConversationsController,

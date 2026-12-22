@@ -4,6 +4,7 @@ connect.message records created via hook, delivery status synced."""
 
 from unittest.mock import patch
 
+from odoo.addons.connect_twilio.tests.live_common import TwilioLiveTestCase
 from odoo.tests import TransactionCase, tagged
 
 
@@ -194,136 +195,132 @@ class TestDeliveryStatusSync(TransactionCase):
 # Tier 2: Live Twilio test credentials (real API, zero cost)
 # ---------------------------------------------------------------------------
 
-try:
-    from odoo.addons.connect.tests.live_common import TwilioLiveTestCase
 
-    @tagged('post_install', '-at_install', '-standard', 'connect_live')
-    class TestSmsPipelineLive(TwilioLiveTestCase):
-        """End-to-end SMS through sms_twilio with real Twilio test credentials.
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
+class TestSmsPipelineLive(TwilioLiveTestCase):
+    """End-to-end SMS through sms_twilio with real Twilio test credentials.
 
-        Uses Twilio's test account SID and magic numbers — no real SMS sent,
-        no charges. Run with: gdo test -d <db> -i connect_sms -T connect_live
+    Uses Twilio's test account SID and magic numbers — no real SMS sent,
+    no charges. Run with: gdo test -d <db> -i connect_sms -T connect_live
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.us_country = cls.env['res.country'].search([('code', '=', 'US')], limit=1)
+
+    def _pin_magic_from_number(self):
+        """Make the Twilio magic number the company's chosen 'From'.
+
+        Twilio test credentials accept ONLY the magic numbers as a
+        sender; anything else comes back 21606. ``get_twilio_from_number``
+        picks the first ``sms.twilio.number`` whose country matches the
+        destination, in ``sequence, id`` order — and a production-faithful
+        database already carries our real DIDs on that company, so merely
+        adding the magic number leaves a real DID in front of it. Sort it
+        to the front instead of deleting the company's real numbers.
         """
-
-        @classmethod
-        def setUpClass(cls):
-            super().setUpClass()
-            cls.us_country = cls.env['res.country'].search([('code', '=', 'US')], limit=1)
-
-        def _pin_magic_from_number(self):
-            """Make the Twilio magic number the company's chosen 'From'.
-
-            Twilio test credentials accept ONLY the magic numbers as a
-            sender; anything else comes back 21606. ``get_twilio_from_number``
-            picks the first ``sms.twilio.number`` whose country matches the
-            destination, in ``sequence, id`` order — and a production-faithful
-            database already carries our real DIDs on that company, so merely
-            adding the magic number leaves a real DID in front of it. Sort it
-            to the front instead of deleting the company's real numbers.
-            """
-            Number = self.env['sms.twilio.number'].sudo()
-            magic = Number.search([
-                ('company_id', '=', self.env.company.id),
-                ('number', '=', self.VALID_NUMBER),
-            ], limit=1)
-            if magic:
-                magic.sequence = -1
-            else:
-                magic = Number.create({
-                    'company_id': self.env.company.id,
-                    'number': self.VALID_NUMBER,
-                    'country_id': self.us_country.id,
-                    'sequence': -1,
-                })
-            # sms_twilio_number_ids is ordered by 'sequence, id'; drop any
-            # cached ordering so the send re-reads it with the magic number
-            # in front.
-            self.env.company.sudo().invalidate_recordset(['sms_twilio_number_ids'])
-            return magic
-
-        def _setup_sms_twilio_for_test_creds(self):
-            """Configure sms_twilio with the Twilio test credentials."""
-            self.env.company.sudo().write({
-                'sms_provider': 'twilio',
-                'sms_twilio_account_sid': self.twilio_test_sid,
-                'sms_twilio_auth_token': self.twilio_test_token,
-            })
-            self._pin_magic_from_number()
-
-        def test_live_sms_through_pipeline(self):
-            """SMS sent via sms.sms.send() reaches Twilio test API.
-
-            Note: In local test environments, Twilio rejects http://localhost
-            as StatusCallback URL (twilio_callback error). This is expected —
-            the SMS still reaches Twilio's API. We accept both success states
-            and the callback error as proof the pipeline works end-to-end.
-            """
-            self._setup_sms_twilio_for_test_creds()
-
-            sms = self.env['sms.sms'].sudo().create({
+        Number = self.env['sms.twilio.number'].sudo()
+        magic = Number.search([
+            ('company_id', '=', self.env.company.id),
+            ('number', '=', self.VALID_NUMBER),
+        ], limit=1)
+        if magic:
+            magic.sequence = -1
+        else:
+            magic = Number.create({
+                'company_id': self.env.company.id,
                 'number': self.VALID_NUMBER,
-                'body': 'Live pipeline test via connect_sms bridge',
+                'country_id': self.us_country.id,
+                'sequence': -1,
             })
-            sms.send(unlink_failed=False, unlink_sent=False)
-            self.budget.record_sms()
+        # sms_twilio_number_ids is ordered by 'sequence, id'; drop any
+        # cached ordering so the send re-reads it with the magic number
+        # in front.
+        self.env.company.sudo().invalidate_recordset(['sms_twilio_number_ids'])
+        return magic
 
-            # Accept success OR twilio_callback (localhost URL rejection)
-            if sms.state == 'error' and sms.failure_type == 'twilio_callback':
-                pass  # Expected in local/test environments
-            else:
-                self.assertIn(sms.state, ('pending', 'sent', 'process'),
-                              f"SMS state should be success, got '{sms.state}'")
+    def _setup_sms_twilio_for_test_creds(self):
+        """Configure sms_twilio with the Twilio test credentials."""
+        self.env.company.sudo().write({
+            'sms_provider': 'twilio',
+            'sms_twilio_account_sid': self.twilio_test_sid,
+            'sms_twilio_auth_token': self.twilio_test_token,
+        })
+        self._pin_magic_from_number()
 
-            # sms.tracker should have a Twilio SID
-            if sms.sms_tracker_id:
-                self.assertTrue(
-                    sms.sms_tracker_id.sms_twilio_sid,
-                    "Tracker should have Twilio SID",
-                )
-                # connect.message should exist with matching SID
-                connect_msg = self.env['connect.message'].sudo().search([
-                    ('message_sid', '=', sms.sms_tracker_id.sms_twilio_sid),
-                ])
-                self.assertEqual(len(connect_msg), 1,
-                                 "connect.message should be journaled")
-                self.assertEqual(connect_msg.message_type, 'sms')
+    def test_live_sms_through_pipeline(self):
+        """SMS sent via sms.sms.send() reaches Twilio test API.
 
-        def test_live_sms_invalid_number_error(self):
-            """SMS to invalid magic number results in error state."""
-            self._setup_sms_twilio_for_test_creds()
+        Note: In local test environments, Twilio rejects http://localhost
+        as StatusCallback URL (twilio_callback error). This is expected —
+        the SMS still reaches Twilio's API. We accept both success states
+        and the callback error as proof the pipeline works end-to-end.
+        """
+        self._setup_sms_twilio_for_test_creds()
 
-            sms = self.env['sms.sms'].sudo().create({
-                'number': self.INVALID_NUMBER,
-                'body': 'Should fail: invalid number',
-            })
-            sms.send(unlink_failed=False, unlink_sent=False)
+        sms = self.env['sms.sms'].sudo().create({
+            'number': self.VALID_NUMBER,
+            'body': 'Live pipeline test via connect_sms bridge',
+        })
+        sms.send(unlink_failed=False, unlink_sent=False)
+        self.budget.record_sms()
 
-            self.assertEqual(sms.state, 'error',
-                             "SMS to invalid number should error")
+        # Accept success OR twilio_callback (localhost URL rejection)
+        if sms.state == 'error' and sms.failure_type == 'twilio_callback':
+            pass  # Expected in local/test environments
+        else:
+            self.assertIn(sms.state, ('pending', 'sent', 'process'),
+                          f"SMS state should be success, got '{sms.state}'")
 
-        def test_live_credential_sync_enables_send(self):
-            """After credential sync from connect.settings, SMS sending works."""
-            self._configure_test_credentials()
+        # sms.tracker should have a Twilio SID
+        if sms.sms_tracker_id:
+            self.assertTrue(
+                sms.sms_tracker_id.sms_twilio_sid,
+                "Tracker should have Twilio SID",
+            )
+            # connect.message should exist with matching SID
+            connect_msg = self.env['connect.message'].sudo().search([
+                ('message_sid', '=', sms.sms_tracker_id.sms_twilio_sid),
+            ])
+            self.assertEqual(len(connect_msg), 1,
+                             "connect.message should be journaled")
+            self.assertEqual(connect_msg.message_type, 'sms')
 
-            # Trigger credential sync
-            from odoo.addons.connect_sms.hooks import _post_init_hook
-            _post_init_hook(self.env)
+    def test_live_sms_invalid_number_error(self):
+        """SMS to invalid magic number results in error state."""
+        self._setup_sms_twilio_for_test_creds()
 
-            self._pin_magic_from_number()
+        sms = self.env['sms.sms'].sudo().create({
+            'number': self.INVALID_NUMBER,
+            'body': 'Should fail: invalid number',
+        })
+        sms.send(unlink_failed=False, unlink_sent=False)
 
-            sms = self.env['sms.sms'].sudo().create({
-                'number': self.VALID_NUMBER,
-                'body': 'Credential sync test',
-            })
-            sms.send(unlink_failed=False, unlink_sent=False)
-            self.budget.record_sms()
+        self.assertEqual(sms.state, 'error',
+                         "SMS to invalid number should error")
 
-            # Accept success OR twilio_callback (localhost URL rejection)
-            if sms.state == 'error' and sms.failure_type == 'twilio_callback':
-                pass  # Expected in local/test environments
-            else:
-                self.assertIn(sms.state, ('pending', 'sent', 'process'),
-                              "SMS should succeed after credential sync")
+    def test_live_credential_sync_enables_send(self):
+        """After credential sync from connect.settings, SMS sending works."""
+        self._configure_test_credentials()
 
-except ImportError:
-    pass  # connect.tests.live_common not available
+        # Trigger credential sync
+        from odoo.addons.connect_sms.hooks import _post_init_hook
+        _post_init_hook(self.env)
+
+        self._pin_magic_from_number()
+
+        sms = self.env['sms.sms'].sudo().create({
+            'number': self.VALID_NUMBER,
+            'body': 'Credential sync test',
+        })
+        sms.send(unlink_failed=False, unlink_sent=False)
+        self.budget.record_sms()
+
+        # Accept success OR twilio_callback (localhost URL rejection)
+        if sms.state == 'error' and sms.failure_type == 'twilio_callback':
+            pass  # Expected in local/test environments
+        else:
+            self.assertIn(sms.state, ('pending', 'sent', 'process'),
+                          "SMS should succeed after credential sync")
+

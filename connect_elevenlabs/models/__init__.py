@@ -6,7 +6,6 @@ from . import agent_template
 from . import agent_transfer
 from . import call
 from . import exten
-from . import phone_registration
 from . import number
 from . import settings
 from . import recording

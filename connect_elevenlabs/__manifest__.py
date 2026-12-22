@@ -2,7 +2,7 @@
 
 {
     'name': 'Connect ElevenLabs',
-    'version': '1.9.10',
+    'version': '1.10.0',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'price': 0,
@@ -46,7 +46,6 @@ Features:
         'views/agent_tool.xml',
         'views/agent_tool_params.xml',
         'views/number.xml',
-        'views/phone_registration.xml',
         'views/recording.xml',
         'views/documentation.xml',
         'views/system_message.xml',

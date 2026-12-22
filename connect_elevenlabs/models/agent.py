@@ -786,13 +786,24 @@ class ElevenlabsAgent(models.Model):
         )
 
     def render(self, request, params={}):
+        """The TwiML that joins this agent to the call.
+
+        The AI disclosure is said first. On an outgoing call, the one we
+        dialed, the contact gate decides the AI call again at answer time; a
+        refusal hangs up before the agent joins.
+        """
         self.ensure_one()
         channel_sid = request.get("CallSid")
-        call_id = (
+        call = (
             self.env["connect.channel"]
             .search([("sid", "=", channel_sid)], limit=1)
-            .call.id
+            .call
         )
+        response = VoiceResponse()
+        if not self._ai_preroll(response, call, request):
+            response.hangup()
+            debug(self, pretty_xml(response))
+            return response
         elevenlabs_agent_url = (
             self.env["connect.settings"]
             .sudo()
@@ -803,25 +814,41 @@ class ElevenlabsAgent(models.Model):
         agent_uid = self.agent_uid
         connect = Connect()
         connect.stream(
-            url=f"{elevenlabs_agent_url}/twilio/stream/{agent_uid}/{call_id}/{channel_sid}",
+            url=f"{elevenlabs_agent_url}/twilio/stream/{agent_uid}/{call.id}/{channel_sid}",
         )
-        response = VoiceResponse()
         response.append(connect)
         debug(self, pretty_xml(response))
         return response
 
-    def transfer_test(self):
-        client = self.env["connect.settings"].get_client()
-        call = client.calls.create(
-            to="+18109578170",
-            from_="+18109578170",
-            twiml="""<Response>
-                <Pause length="1"/>
-                <Connect>
-                    <Stream url="wss://740e-2001-19f0-7400-1cfe-5400-4ff-fec7-4bbd.ngrok-free.app/twilio/stream/agent_01jvf4w2mretqvv55sxy0h50np/237/CA8ba5afd6763d6b6298500e6f96c66c14"/>
-                </Connect>
-            </Response> """,
-        )
+    def _ai_preroll(self, response, call, request):
+        """Say the disclosure into ``response`` when the call needs it.
+
+        Returns False when an outgoing call is refused by the contact gate.
+        """
+        company = self.env.company
+        if call:
+            outgoing = call.direction == "outgoing"
+            to, partner = call.called, call.partner
+        else:
+            outgoing = (request.get("Direction") or "").startswith("outbound")
+            to, partner = request.get("To"), self.env["res.partner"]
+        consent = self.env["connect.contact.consent"]
+        if outgoing:
+            decision = self.env["connect.contact.gate"]._admit_ai_call(
+                to, partner=partner or None,
+                res_model="connect.call" if call else None, res_id=call.id if call else None,
+                company=company, origin_key="connect_elevenlabs", moment="answer",
+                raising=False,
+            )
+            if decision["verdict"] != "allow":
+                return False
+            consent = consent.browse(decision["consent_id"])
+        elif not company.connect_ai_disclose_inbound:
+            return True
+        text = self.env["connect.audio"].play_ai_disclosure(response, company)
+        if call:
+            call._record_ai_disclosure(text, consent)
+        return True
 
     # === Transfer ===
 

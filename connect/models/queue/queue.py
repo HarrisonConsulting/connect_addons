@@ -1041,6 +1041,8 @@ class Queue(models.Model):
             ('queue_id', '=', self.id),
             ('state', 'in', ('pending', 'offered', 'assigned')),
         ], limit=1)
+        tool = self.env['connect.tool'].sudo().search(
+            [('adapter', '=', provider)], limit=1) if provider else None
         if not task:
             task_required = [
                 (0, 0, {
@@ -1056,15 +1058,15 @@ class Queue(models.Model):
                 'caller_from_uri': from_uri,
                 'state': 'pending',
                 'required_skill_ids': task_required,
+                # Creating the task offers it, and the offer asks the
+                # task's carrier to ring the agents.
+                'tool_id': tool.id if tool else False,
             })
             logger.info(
                 '[dispatcher] event=task_created task_id=%s queue_id=%s',
                 task.id, self.id)
-        if provider and not task.tool_id:
-            tool = self.env['connect.tool'].sudo().search(
-                [('adapter', '=', provider)], limit=1)
-            if tool:
-                task.tool_id = tool
+        if tool and not task.tool_id:
+            task.tool_id = tool
         task._ensure_conference_name()
         return task
 

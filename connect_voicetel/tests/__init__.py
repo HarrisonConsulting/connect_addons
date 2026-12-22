@@ -31,3 +31,5 @@ from . import test_onboarding_tour
 from . import test_one_dialer
 from . import test_sms_composer
 from . import test_dial_and_credential_list
+from . import test_carrier_contract_voicetel
+from . import test_queue_voiceml

@@ -1,0 +1,346 @@
+# -*- coding: utf-8 -*-
+"""A VoiceTel caller in a queue, with the VoiceML transport mocked.
+
+The caller is parked in the task's room, every ready agent is rung into it,
+the first agent to join wins and the others are removed, and the caller's
+hangup, the winner's hangup and an overflow each end where the queue says.
+No request leaves the test.
+"""
+
+from datetime import timedelta
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+from voiceml.webhooks import compute_signature
+
+from odoo import fields
+from odoo.exceptions import UserError
+from odoo.tests import HttpCase, TransactionCase, tagged
+
+from odoo.addons.connect_voicetel.models.carrier import PROVING_PARAM
+from odoo.addons.connect_voicetel.models.queue_number import QUEUE_REFUSED
+from odoo.addons.connect_voicetel.tools import signed_url
+
+from .test_carrier_contract_voicetel import PROVABLE
+
+AGENT_TARGET = 'sip:agent@hc.vml.voice.tel'
+CALLER = '+15555550100'
+DID = '+15555550199'
+
+
+class VoiceTelQueueCase(TransactionCase):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        Settings = cls.env['connect.settings']
+        Settings.set_param('voicetel_auto_sync', False)
+        cls.env['ir.config_parameter'].sudo().set_param(
+            'connect.api_url', 'https://odoo.example.com/')
+        cls.Carrier = cls.env['connect.carrier']
+        cls.tool = cls.env['connect.tool']._voicetel_system() or cls.env[
+            'connect.tool'].create({'name': 'VoiceTel', 'adapter': 'voicetel'})
+        cls.ready = cls.env.ref('connect.activity_ready')
+        cls.queue = cls.env['connect.queue'].create({
+            'name': 'VoiceTel Q', 'task_channel': 'voice',
+            'strategy': 'ring_all', 'reservation_timeout_seconds': 30,
+            'record_calls': True,
+        })
+        cls.number = cls.env['connect.voicetel.number'].create({
+            'phone_number': DID, 'destination': 'queue', 'queue': cls.queue.id,
+        })
+
+    def setUp(self):
+        super().setUp()
+        self.client = MagicMock(name='voiceml-client')
+        legs = iter('CAleg%d' % n for n in range(1, 50))
+        self.client.calls.create.side_effect = (
+            lambda request: SimpleNamespace(sid=next(legs)))
+        self.client.conferences.create_participant.return_value = SimpleNamespace(
+            call_sid='CAsupervisor')
+        for name, value in (
+                ('_voicetel_client', lambda carrier: self.client),
+                ('_carrier_agent_targets_voicetel',
+                 lambda carrier, user: [AGENT_TARGET])):
+            patcher = patch.object(type(self.Carrier), name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def open_proving(self):
+        self.env['ir.config_parameter'].sudo().set_param(
+            PROVING_PARAM, ','.join(sorted(PROVABLE)))
+
+    def make_agent(self, login, queue=None):
+        odoo_user = self.env['res.users'].create({
+            'name': login, 'login': '%s@example.com' % login})
+        connect_user = self.env['connect.user'].with_context(
+            no_voicetel_create=True).create({
+                'user': odoo_user.id, 'voicetel_sip_enabled': False})
+        agent = self.env['connect.agent'].create({'connect_user_id': connect_user.id})
+        self.env['connect.agent.queue'].create({
+            'agent_id': agent.id, 'queue_id': (queue or self.queue).id})
+        if agent.activity_id != self.ready:
+            agent.set_activity(self.ready.id)
+        return agent
+
+    def inbound(self, sid='CAcaller'):
+        """The caller of leg `sid` dials the number; each offer's dial, which
+        a queue job runs in production, runs here at once."""
+        markup = self.number.render({
+            'CallSid': sid, 'From': CALLER, 'To': DID, 'Called': DID,
+            'Direction': 'inbound', 'CallStatus': 'ringing'})
+        offered = self.env['connect.task.reservation'].sudo().search([
+            ('task_id.caller_sid', '=', sid), ('state', '=', 'offered')], order='id')
+        for reservation in offered:
+            self.env['connect.dispatcher']._dial_agent_for_reservation(reservation)
+        return markup
+
+    def holding_task(self, sid, queue, held_seconds=0):
+        """A task holding in `queue` on VoiceTel for `held_seconds`."""
+        return self.env['connect.task'].sudo().create({
+            'queue_id': queue.id, 'caller_sid': sid, 'caller_number': CALLER,
+            'state': 'pending', 'tool_id': self.tool.id,
+            'entered_at': fields.Datetime.now() - timedelta(seconds=held_seconds)})
+
+    def room_event(self, event, leg, room='CFroom', task=None):
+        params = {'StatusCallbackEvent': event, 'CallSid': leg,
+                  'ConferenceSid': room,
+                  'FriendlyName': (task or self.task).conference_name}
+        return self.env['connect.task'].on_carrier_event(
+            'voicetel', self.Carrier.carrier_event('voicetel', params))
+
+    def leg_status(self, sid, status):
+        return self.env['connect.channel'].on_voicetel_call_status({
+            'CallSid': sid, 'CallStatus': status, 'Caller': CALLER,
+            'Called': DID, 'To': DID, 'Direction': 'inbound', 'CallDuration': '5'})
+
+    def updates(self):
+        """(sid, status or document) of every live-call update sent."""
+        return [(args[0], args[1].status or args[1].twiml)
+                for args, _kw in self.client.calls.update.call_args_list]
+
+
+@tagged('post_install', '-at_install')
+class TestVoiceTelQueue(VoiceTelQueueCase):
+
+    def test_number_refuses_a_queue_until_the_room_is_proven(self):
+        with self.assertLogs('odoo.addons.connect_voicetel.models.queue_number', 'WARNING'):
+            self.assertEqual(self.inbound('CArefused'), QUEUE_REFUSED)
+        self.assertFalse(self.env['connect.task'].sudo().search(
+            [('caller_sid', '=', 'CArefused')]))
+        self.client.calls.create.assert_not_called()
+
+    def test_caller_is_parked_and_every_ready_agent_rung(self):
+        self.open_proving()
+        self.make_agent('vtq_a1')
+        self.make_agent('vtq_a2')
+        markup = self.inbound()
+        task = self.env['connect.task'].sudo().search([('caller_sid', '=', 'CAcaller')])
+        self.assertEqual(task.provider, 'voicetel')
+        self.assertIn('<Conference startConferenceOnEnter="false" '
+                      'endConferenceOnExit="true" beep="false" '
+                      'waitUrl="https://odoo.example.com/voicetel/webhook/queue/%d/hold" '
+                      'statusCallback="https://odoo.example.com/voicetel/webhook/queue/room_status" '
+                      'statusCallbackEvent="start end join leave" '
+                      'statusCallbackMethod="POST">%s</Conference>'
+                      % (self.queue.id, task.conference_name), markup)
+        self.assertEqual(self.client.calls.create.call_count, 2)
+        for args, _kw in self.client.calls.create.call_args_list:
+            request = args[0]
+            self.assertEqual(request.to, AGENT_TARGET)
+            self.assertEqual(request.from_, CALLER)
+            self.assertEqual(request.timeout, 30)
+            self.assertEqual(request.status_callback,
+                             'https://odoo.example.com/voicetel/webhook/callstatus')
+            self.assertIn('startConferenceOnEnter="true" endConferenceOnExit="false"',
+                          request.twiml)
+            self.assertIn('record="record-from-answer"', request.twiml)
+            self.assertIn('>%s</Conference>' % task.conference_name, request.twiml)
+        legs = self.env['connect.channel'].sudo().search([('queue_entry_id', '=', task.id)])
+        self.assertEqual(sorted(legs.mapped('sid')), ['CAleg1', 'CAleg2'])
+        self.assertTrue(all(legs.mapped('is_queue_agent_dial')))
+        self.assertEqual(len(legs.mapped('reservation_id')), 2)
+
+    def _ring_two(self):
+        self.open_proving()
+        self.make_agent('vtq_w1')
+        self.make_agent('vtq_w2')
+        self.inbound()
+        self.task = self.env['connect.task'].sudo().search([('caller_sid', '=', 'CAcaller')])
+        return self.task
+
+    def test_first_agent_to_join_wins_and_the_other_is_removed(self):
+        task = self._ring_two()
+        self.assertFalse(self.room_event('start', 'CAcaller'))
+        self.assertEqual(self.room_event('join', 'CAcaller'), 'joined')
+        self.assertEqual(self.room_event('participant-join', 'CAleg1'), 'agent_won')
+        task.invalidate_recordset()
+        self.assertEqual(task.state, 'assigned')
+        self.assertEqual(task.conference_sid, 'CFroom')
+        args = self.client.conferences.update_participant.call_args.args
+        self.assertEqual(args[:2], ('CFroom', 'CAleg1'))
+        self.assertIs(args[2].muted, False)
+        # The other agent's ringing leg is ended when the winner accepts.
+        self.assertIn(('CAleg2', 'completed'), self.updates())
+        # Had it answered before the cancel landed, it is removed from the room.
+        self.assertEqual(self.room_event('join', 'CAleg2'), 'agent_dropped')
+        self.client.conferences.kick_participant.assert_called_once_with('CFroom', 'CAleg2')
+
+    def test_winner_hangup_ends_the_room_and_the_call(self):
+        self._ring_two()
+        self.room_event('join', 'CAleg1')
+        self.leg_status('CAleg1', 'completed')
+        self.client.conferences.end.assert_called_once_with('CFroom')
+        reservation = self.env['connect.channel'].sudo().search(
+            [('sid', '=', 'CAleg1')]).reservation_id
+        self.assertEqual((reservation.state, reservation.outcome), ('closed', 'completed'))
+
+    def test_caller_hangup_while_agents_ring_abandons(self):
+        task = self._ring_two()
+        self.leg_status('CAcaller', 'completed')
+        task.invalidate_recordset()
+        self.assertEqual(task.state, 'abandoned')
+        self.assertEqual(
+            sorted(sid for sid, status in self.updates() if status == 'completed'),
+            ['CAleg1', 'CAleg2'])
+        self.client.conferences.end.assert_not_called()
+
+    def test_caller_leaving_the_room_abandons_once(self):
+        task = self._ring_two()
+        self.assertEqual(self.room_event('leave', 'CAcaller'), 'abandoned')
+        self.assertFalse(self.room_event('participant-leave', 'CAcaller'))
+        task.invalidate_recordset()
+        self.assertEqual(task.state, 'abandoned')
+
+    def test_cancelled_spelling_closes_an_unanswered_leg(self):
+        self._ring_two()
+        legs = self.env['connect.channel'].sudo().search(
+            [('queue_entry_id', '=', self.task.id)])
+        self.leg_status('CAleg1', 'cancelled')
+        self.assertEqual(legs.filtered(lambda c: c.sid == 'CAleg1').status, 'canceled')
+
+    def test_holding_caller_hears_place_and_is_asked_again(self):
+        self.open_proving()
+        self.inbound('CAhold')
+        task = self.env['connect.task'].sudo().search([('caller_sid', '=', 'CAhold')])
+        program = self.queue.on_hold('voicetel', task)
+        body, _mimetype = self.Carrier.carrier_render('voicetel', program)
+        self.assertIn('<Say>You are next in line.</Say>', body)
+        self.assertIn('<Pause length="20" />', body)
+        self.assertIn('<Redirect method="POST">https://odoo.example.com/voicetel/'
+                      'webhook/queue/%d/hold</Redirect>' % self.queue.id, body)
+        self.client.calls.update.assert_not_called()
+
+    def test_hold_past_the_maximum_overflows_to_voicemail(self):
+        self.open_proving()
+        queue = self.env['connect.queue'].create({
+            'name': 'VoiceTel overflow Q', 'task_channel': 'voice',
+            'max_wait_time': 30, 'overflow_action': 'voicemail'})
+        task = self.holding_task('CAlong', queue, held_seconds=90)
+        task._ensure_conference_name()
+        queue.on_hold('voicetel', task)
+        self.assertEqual(task.state, 'timed_out')
+        self.assertTrue(task.caller_redirected_at)
+        (sid, document), = self.updates()
+        self.assertEqual(sid, 'CAlong')
+        self.assertIn('<Record maxLength="120" finishOnKey="#" playBeep="true" '
+                      'recordingStatusCallback="https://odoo.example.com/voicetel/'
+                      'webhook/vm_recordingstatus"', document)
+        self.assertTrue(document.endswith('<Hangup /></Response>'))
+
+    def test_callback_offer_is_not_made_on_voicetel(self):
+        self.open_proving()
+        self.inbound('CAoffer')
+        task = self.env['connect.task'].sudo().search([('caller_sid', '=', 'CAoffer')])
+        self.assertFalse(self.Carrier._carrier_call(
+            'redirect_leg', 'voicetel', task, 'callback_offer'))
+        self.client.calls.update.assert_not_called()
+
+    def test_supervisor_listens_muted_and_barges_audible(self):
+        task = self._ring_two()
+        self.room_event('join', 'CAleg1')
+        supervisor = self.make_agent('vtq_sup')
+        self.env['connect.voicetel.outgoing_callerid'].sudo().with_context(
+            no_voicetel_create=True, skip_voicetel_sync=True).create({
+                'friendly_name': 'Main', 'number': '+15555550111',
+                'callerid_type': 'number', 'is_default': True})
+        Voice = self.env['connect.channel.handler.voice']
+        self.assertEqual(Voice._add_participant(task, supervisor, 'monitor'), 'CAsupervisor')
+        room, request = self.client.conferences.create_participant.call_args.args
+        self.assertEqual(room, 'CFroom')
+        self.assertEqual((request.to, request.label, request.muted, request.from_),
+                         (AGENT_TARGET, 'supervisor', True, '+15555550111'))
+        self.assertEqual(request.status_callback,
+                         'https://odoo.example.com/voicetel/webhook/queue/supervisor_status')
+        Voice._add_participant(task, supervisor, 'barge')
+        self.assertIs(self.client.conferences.create_participant.call_args.args[1].muted,
+                      False)
+        with self.assertRaisesRegex(UserError, 'does not offer supervise whisper'):
+            Voice._add_participant(task, supervisor, 'coach')
+
+    def test_room_events_read_in_both_spellings(self):
+        for short, long_, kind in (
+                ('start', 'conference-start', 'room_started'),
+                ('end', 'conference-end', 'room_ended'),
+                ('join', 'participant-join', 'participant_joined'),
+                ('leave', 'participant-leave', 'participant_left')):
+            for raw in (short, long_):
+                event = self.Carrier.carrier_event(
+                    'voicetel', {'StatusCallbackEvent': raw, 'FriendlyName': 'r'})
+                self.assertEqual(event.kind, kind, raw)
+
+    def test_uuid_call_sid_reads_as_the_rest_identifier(self):
+        event = self.Carrier.carrier_event('voicetel', {
+            'CallSid': '0f8e2b6e-6d1a-4c47-9a4e-1c2d3e4f5a6b', 'CallStatus': 'completed'})
+        self.assertEqual(event.leg_ref, 'CA0f8e2b6e6d1a4c479a4e1c2d3e4f5a6b')
+        self.assertEqual(event.outcome, 'completed')
+
+
+@tagged('post_install', '-at_install')
+class TestVoiceTelQueueWebhooks(HttpCase):
+    """The queue routes go through the real controller, signed as VoiceML
+    signs them: X-Twilio-Signature keyed by the account API key."""
+
+    KEY = 'queue-test-key'
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        Settings = cls.env['connect.settings']
+        Settings.set_param('voicetel_api_key', cls.KEY)
+        Settings.set_param('voicetel_verify_requests', True)
+        Settings.set_param('voicetel_auto_sync', False)
+        cls.queue = cls.env['connect.queue'].create({
+            'name': 'VoiceTel HTTP Q', 'task_channel': 'voice'})
+        cls.env['ir.config_parameter'].sudo().set_param(
+            PROVING_PARAM, ','.join(sorted(PROVABLE)))
+
+    def _post(self, path, params, key=KEY):
+        url = signed_url(self.base_url() + path)
+        headers = {'X-Twilio-Signature': compute_signature(key, url, params)}
+        return self.url_open(path, data=params, headers=headers)
+
+    def test_signed_hold_answers_the_hold_loop(self):
+        path = '/voicetel/webhook/queue/%d/hold' % self.queue.id
+        response = self._post(path, {'CallSid': 'CAhttp', 'From': CALLER})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('<Redirect method="POST">', response.text)
+        self.assertIn(path, response.text)
+        task = self.env['connect.task'].sudo().search([('caller_sid', '=', 'CAhttp')])
+        self.assertEqual(task.queue_id, self.queue)
+
+    def test_wrongly_signed_hold_is_refused(self):
+        path = '/voicetel/webhook/queue/%d/hold' % self.queue.id
+        with self.assertLogs('odoo.addons.connect_voicetel.models.carrier', 'ERROR'):
+            response = self._post(path, {'CallSid': 'CAforged'}, key='other-key')
+        self.assertIn('Invalid VoiceTel request!', response.text)
+        self.assertFalse(self.env['connect.task'].sudo().search(
+            [('caller_sid', '=', 'CAforged')]))
+
+    def test_mute_events_are_acknowledged_without_effect(self):
+        with patch.object(type(self.env['connect.task']), 'on_carrier_event') as handled:
+            response = self._post('/voicetel/webhook/queue/room_status', {
+                'StatusCallbackEvent': 'mute', 'FriendlyName': 'task-x-1',
+                'CallSid': 'CAmuted'})
+        self.assertEqual(response.status_code, 200)
+        handled.assert_not_called()

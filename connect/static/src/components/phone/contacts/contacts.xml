@@ -9,7 +9,7 @@
             </div>
             <div class="o_dial_contact_list">
                 <div t-if="searchQuery and !state.partners.length and !state.users.length" class="connect-empty-state">
-                    <i class="fa fa-search fa-2x mb-2 text-muted"/>
+                    <i class="fa fa-search fa-2x mb-2 text-muted" aria-hidden="true"/>
                     <p class="text-muted">No contacts found</p>
                 </div>
                 <table class="o_contact_table">

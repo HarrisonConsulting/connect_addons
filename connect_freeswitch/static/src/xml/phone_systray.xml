@@ -4,7 +4,7 @@
     <t t-name="connect_freeswitch.PhoneSystray">
         <li class="o_nav_entry o_phone_systray">
             <a href="#" class="dropdown-toggle" t-on-click.prevent="toggleDialpad" t-att-class="getIconClass()">
-                <i class="fa fa-phone"/>
+                <i class="fa fa-phone" title="Phone"/>
             </a>
         </li>
     </t>
@@ -138,7 +138,7 @@
                     <button class="btn o_phone_mute_btn"
                             t-att-class="state.muted ? 'btn-warning' : 'btn-outline-secondary'"
                             t-on-click="onToggleMute">
-                        <i t-att-class="state.muted ? 'fa fa-microphone-slash' : 'fa fa-microphone'"/>
+                        <i t-att-class="state.muted ? 'fa fa-microphone-slash' : 'fa fa-microphone'" title="Mute or unmute"/>
                     </button>
                     <button t-if="state.recordingAvailable" class="btn o_phone_recording_btn"
                             t-att-class="isRecordingOn() ? 'btn-outline-secondary o_phone_recording_btn_active' : 'btn-outline-secondary o_phone_recording_btn_idle'"

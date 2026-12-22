@@ -23,7 +23,7 @@
           <button type="button"
                   class="btn btn-outline-secondary btn-sm"
                   t-on-click="onRefreshDevices">
-            <i class="fa fa-refresh"/>
+            <i class="fa fa-refresh" title="Refresh devices"/>
           </button>
         </div>
       </div>
@@ -54,7 +54,7 @@
                 type="button"
                 class="btn btn-link btn-sm text-danger"
                 t-on-click="onClear">
-          <i class="fa fa-trash"/>
+          <i class="fa fa-trash" title="Remove recording"/>
         </button>
       </div>
       <audio t-if="state.previewUrl"
@@ -63,7 +63,7 @@
              t-att-src="state.previewUrl"
              class="mt-2 w-100"/>
       <div t-if="state.status === 'error'" class="alert alert-warning mt-2 mb-0 py-2">
-        <i class="fa fa-exclamation-triangle me-1"/>
+        <i class="fa fa-exclamation-triangle me-1" aria-hidden="true"/>
         <span t-esc="state.error"/>
       </div>
     </div>

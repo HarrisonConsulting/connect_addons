@@ -5,7 +5,7 @@
     <t t-name="connect.favorites" owl="1">
         <div class="o_favorites_list">
             <div t-if="!state.favorites.length" class="connect-empty-state">
-                <i class="fa fa-star fa-2x mb-2 text-muted"/>
+                <i class="fa fa-star fa-2x mb-2 text-muted" aria-hidden="true"/>
                 <p class="text-muted">No favorites yet. Star contacts to add them here.</p>
             </div>
             <t t-if="state.favorites.length">

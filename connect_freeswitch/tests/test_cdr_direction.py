@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Tests for CDR call-direction resolution in connect_freeswitch.
 
-Covers issue #43: a call originated via ``fs_cli -x "originate ..."`` (or any
+A call originated via ``fs_cli -x "originate ..."`` (or any
 path that doesn't seed ``caller_pbx_user``) was labelled ``incoming`` even
 though it left the system outbound. The dialplan stamps the business-logic
 direction on the channel via ``odoo_call_direction``; the CDR handler must

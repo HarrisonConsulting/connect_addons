@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Tests for the sofia.conf xml_curl response (ADR-047).
+"""Tests for the sofia.conf xml_curl response.
 
 The `external` profile is served from Odoo on demand. A fresh env has no
 gateway records, and gating the whole response on gateways left FreeSWITCH
@@ -20,7 +20,7 @@ class TestSofiaConfig(HttpCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.Gateway = cls.env["connect.freeswitch.gateway"]
-        # Gateway writes schedule a post-commit reload (ADR-028); keep every
+        # Gateway writes schedule a post-commit reload; keep every
         # FreeSWITCH call in this test class in-process.
         patcher = mock.patch.object(
             type(cls.env["connect.settings"]), "freeswitch_api",

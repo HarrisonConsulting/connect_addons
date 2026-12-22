@@ -92,7 +92,7 @@ class Settings(models.Model):
     )
     # Shared secret authenticating every FreeSWITCH -> Odoo HTTP call
     # (/freeswitch/xml, /freeswitch/webhook/*). Auto-generated so the
-    # endpoints are locked by default (fail-closed); see ADR-025.
+    # endpoints are locked by default (fail-closed).
     freeswitch_webhook_token = fields.Char(
         string="FreeSWITCH Webhook Token (stored)",
         groups="connect.group_admin",
@@ -322,8 +322,8 @@ class Settings(models.Model):
         """Recording upload base URL including the auth token path segment.
 
         record_session derives the file format from the URL extension, so
-        the token rides as a path segment instead of a query string
-        (ADR-025). Returns '' when web.base.url or the token is missing —
+        the token rides as a path segment instead of a query string.
+        Returns '' when web.base.url or the token is missing —
         callers then leave recording disabled (fail-closed).
         """
         base_url = self.env['ir.config_parameter'].sudo().get_param(
@@ -546,7 +546,7 @@ class Settings(models.Model):
         # Rotate the WebRTC password on every config issuance so a leaked
         # password self-invalidates on the next softphone boot. The returned
         # value (not a re-read of the field) is delivered to the client, which
-        # immediately registers with it against FreeSWITCH. See ADR-026.
+        # immediately registers with it against FreeSWITCH.
         password = connect_user._rotate_webrtc_password()
         return {
             'enabled': True,

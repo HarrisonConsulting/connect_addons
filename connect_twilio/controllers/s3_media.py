@@ -23,7 +23,7 @@ class ConnectS3Controller(ConnectController):
                 and s3_utils.is_s3_media_url(media_url, bucket)):
             # Pre-switch recordings still live at the provider; core fetches
             # them with the credentials connect.settings._get_media_auth()
-            # supplies (ADR-060).
+            # supplies.
             return super()._serve_media(media_url, name)
         key = s3_utils.parse_s3_key(media_url, bucket)
         s3 = settings._get_s3_client()

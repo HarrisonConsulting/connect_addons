@@ -556,7 +556,7 @@ Variables:
 
 The caller-id NUMBER is set from connect.user.outgoing_callerid (when
 configured); the caller-id NAME is always blanked so the internal caller's
-name is never disclosed to the PSTN / called party. See ADR-026.
+name is never disclosed to the PSTN / called party.
 
 Variables:
   route_id        - connect.freeswitch.outgoing_route record ID
@@ -691,7 +691,7 @@ Variables:
   slot          - Slot extension number (e.g. "701")
   lot_name      - Valet parking lot name (usually "default")
   webhook_url   - Odoo base URL (https://...) for parking event callbacks
-  webhook_token - Shared secret authenticating the callbacks (ADR-025)</field>
+  webhook_token - Shared secret authenticating the callbacks</field>
         <field name="content"><![CDATA[<extension name="connect_valet_parking_{{ slot }}">
   <condition field="destination_number" expression="^{{ slot }}$">
     <action application="answer"/>

@@ -102,7 +102,7 @@ class Call(models.Model):
         # dialstring (channel variables and bridge data) via str.format,
         # so it must not carry originate metacharacters ({}[]<>,&'|" etc.).
         # Restrict to an optional leading '+' followed by digits and the
-        # DTMF feature-code characters '*'/'#' (ADR-026).
+        # DTMF feature-code characters '*'/'#'.
         if not re.fullmatch(r'\+?[0-9*#]{1,20}', number):
             raise UserError("Invalid phone number: {}".format(number))
 
@@ -197,7 +197,7 @@ class Call(models.Model):
         else:
             # Per-user outgoing CallerID, else the system-wide default DID
             # (is_default), else the extension — symmetric with the Twilio
-            # path and the UA-originated dialplan override (ADR-027, #96).
+            # path and the UA-originated dialplan override.
             default_cid = self.env['connect.freeswitch.outgoing_callerid'].sudo().search(
                 [('is_default', '=', True)], limit=1)
             caller_number = (
@@ -243,7 +243,7 @@ class Call(models.Model):
             # silently overrides any globals we try to set. Stash the
             # intended caller-id on a custom variable that the CDR
             # parser can pick up — symmetric with the dialplan SET
-            # that UA-originated calls do via ADR-021.
+            # that UA-originated calls do.
             "odoo_caller_id_name='{}'".format(cid_name),
             "odoo_caller_id_number={}".format(caller_number),
         ]
@@ -260,7 +260,7 @@ class Call(models.Model):
         # For external (PSTN) calls the display NAME is blanked so the
         # internal caller's name is never disclosed to the outside world;
         # only the number is sent. Internal calls keep the name so the
-        # colleague sees who is ringing. See ADR-026.
+        # colleague sees who is ringing.
         b_leg_name = cid_name if exten else ''
         b_leg_vars = [
             "origination_caller_id_name='{}'".format(b_leg_name),
@@ -387,7 +387,7 @@ class Call(models.Model):
         channel (`odoo_call_direction`) over FreeSWITCH's per-leg native
         direction. originate-launched legs and the UA leg of an outgoing
         call are `inbound` from FreeSWITCH's own perspective and would
-        otherwise be mislabelled as incoming (issue #43). Fall back to the
+        otherwise be mislabelled as incoming. Fall back to the
         native direction when the variable is absent (e.g. a raw originate
         that bypasses the dialplan).
         """
@@ -409,7 +409,7 @@ class Call(models.Model):
             cdr_data.get('hangup_cause', ''), 'failed')
 
         # Map the call direction to a Twilio-compatible technical_direction,
-        # preferring the dialplan-stamped odoo_call_direction (issue #43).
+        # preferring the dialplan-stamped odoo_call_direction.
         technical_direction = self._cdr_technical_direction(cdr_data)
 
         generic_params = {

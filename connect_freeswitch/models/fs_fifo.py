@@ -51,7 +51,7 @@ class FsFifo(models.Model):
     record_calls = fields.Boolean(default=False)
 
     # Fields whose change alters the generated fifo.conf (mod_fifo consumers),
-    # so FreeSWITCH must re-read it for the change to take effect (ADR-049).
+    # so FreeSWITCH must re-read it for the change to take effect.
     _FIFO_RELOAD_FIELDS = ('member_user_ids', 'member_endpoint_ids', 'max_wait_time')
 
     @api.model_create_multi

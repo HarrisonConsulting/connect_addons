@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Tests for sofia 'external' profile reload on gateway changes.
 
-Covers issue #38: creating the very first gateway must *start* the external
+Creating the very first gateway must *start* the external
 sofia profile (a plain 'restart' is a no-op when the profile was never loaded),
 and the reload must be deferred to post-commit so FreeSWITCH's separate
 xml_curl request reads the committed gateway row.

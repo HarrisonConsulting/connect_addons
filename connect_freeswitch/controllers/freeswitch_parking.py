@@ -32,7 +32,7 @@ class FreeSwitchParkingController(http.Controller):
     )
     def parking_webhook(self, **kwargs):
         # The dialplan curl application carries the shared webhook token
-        # as a ``token`` query parameter (ADR-025).
+        # as a ``token`` query parameter.
         if not check_fs_webhook_auth():
             return unauthorized_response()
         event = kwargs.get('event')

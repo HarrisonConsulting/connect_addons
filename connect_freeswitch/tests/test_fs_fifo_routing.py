@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""FS Queue reachability and mod_fifo refresh (ADR-048, ADR-049).
+"""FS Queue reachability and mod_fifo refresh.
 
-Two bugs made the "Fallback Queue" of a callflow useless (issue #117):
+Two bugs made the "Fallback Queue" of a callflow useless:
 
 * ODU-43 — a queue has no ``connect.freeswitch.exten`` until an admin creates
   one by hand, so ``fifo_number`` was empty and the ``{% if fifo_number %}``
@@ -63,7 +63,7 @@ class FsFifoCommon(FsTestCommon):
 
 @tagged('at_install', '-post_install')
 class TestFsQueueDialplanTarget(FsFifoCommon):
-    """A queue must be routable with or without its own extension (ADR-048)."""
+    """A queue must be routable with or without its own extension."""
 
     def test_dialplan_target_is_handle_without_extension(self):
         fifo = self._create_fifo('No Exten Queue')
@@ -168,7 +168,7 @@ class TestFsQueueHandleRouting(HttpCase):
         if not cls.token:
             cls.token = 'test-token-test-token-test-token'
             cls.Settings.sudo().set_param('freeswitch_webhook_token', cls.token)
-        # Queue writes schedule a post-commit reload (ADR-049); keep every
+        # Queue writes schedule a post-commit reload; keep every
         # FreeSWITCH call in this class in-process.
         patcher = mock.patch.object(
             type(cls.Settings), 'freeswitch_api', return_value='OK')
@@ -210,7 +210,7 @@ class TestFsQueueHandleRouting(HttpCase):
 
 @tagged('at_install', '-post_install')
 class TestFsQueueModFifoReload(FsFifoCommon):
-    """Member/config changes must refresh mod_fifo after commit (ADR-049)."""
+    """Member/config changes must refresh mod_fifo after commit."""
 
     def _patch_api(self, side_effect=None):
         """Record every freeswitch_api call instead of reaching FreeSWITCH."""

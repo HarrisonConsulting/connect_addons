@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Tests for inbound DID routing in connect_freeswitch.
 
-Covers issue #42: the rendered dialplan regex must match the FreeSWITCH-side
+The rendered dialplan regex must match the FreeSWITCH-side
 ``destination_number`` regardless of whether the trunk delivers the DID with or
 without a leading ``+``, and the record lookup must tolerate the same mismatch.
 """

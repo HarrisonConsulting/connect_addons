@@ -45,7 +45,7 @@ class FreeSwitchXMLController(http.Controller):
 
         The response embeds SIP/WebRTC credentials, so the request must
         carry the shared webhook token (mod_xml_curl gateway-credentials,
-        Basic auth). Fail-closed — see ADR-025.
+        Basic auth). Fail-closed.
         """
         if not check_fs_webhook_auth():
             return unauthorized_response()
@@ -422,7 +422,7 @@ class FreeSwitchXMLController(http.Controller):
                     return ''.join(parts)
 
         # FS Queue by internal handle: a callflow / IVR fallback transfers to
-        # fs_fifo_<id> when the queue has no user-facing extension (ADR-048).
+        # fs_fifo_<id> when the queue has no user-facing extension.
         fifo_handle = re.match(r'^fs_fifo_(\d+)$', destination)
         if fifo_handle:
             fifo = request.env['connect.fs_fifo'].sudo().browse(
@@ -462,7 +462,7 @@ class FreeSwitchXMLController(http.Controller):
                 '<action application="set" data="call_timeout=30"/>'
                 '<action application="set" data="hangup_after_bridge=true"/>'
                 '<action application="set" data="continue_on_fail=true"/>'
-                # Ringback so the caller hears ringing, not silence (ADR-029)
+                # Ringback so the caller hears ringing, not silence
                 '<action application="set" data="ringback=${us-ring}"/>'
                 '<action application="set" data="transfer_ringback=${us-ring}"/>'
                 '<action application="bridge" data="user/$1@$${domain}"/>'
@@ -503,7 +503,7 @@ class FreeSwitchXMLController(http.Controller):
         register against it and calls are bridged via ``sofia/external/...``
         even when no gateway records exist. Answering "not found" here when
         there are no gateways left FreeSWITCH without any sofia config, so the
-        profile could not start on a fresh env (ADR-047).
+        profile could not start on a fresh env.
         """
         Gateway = request.env['connect.freeswitch.gateway'].sudo()
         gateways = Gateway.search([('active', '=', True)])

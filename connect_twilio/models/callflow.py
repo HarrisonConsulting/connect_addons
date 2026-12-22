@@ -60,7 +60,7 @@ class CallFlow(models.Model):
         """Languages supported by Twilio Say (Polly).
 
         Codes are BCP-47 and are passed verbatim to Twilio Say. Duplicated
-        by design (ADR-031/ADR-037) in connect_freeswitch and
+        by design in connect_freeswitch and
         connect_telnyx callflows and in core connect.user — keep all four
         lists in sync when editing.
         """

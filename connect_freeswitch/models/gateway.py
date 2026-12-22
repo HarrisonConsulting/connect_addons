@@ -87,7 +87,7 @@ class FreeSwitchGateway(models.Model):
         The reload is deferred to post-commit so FreeSWITCH's xml_curl callback
         reads the *committed* gateway rows: a synchronous reload inside
         create()/write() races the open transaction, and the brand-new gateway
-        is invisible to the separate xml_curl request (issue #38).
+        is invisible to the separate xml_curl request.
         """
         self.env.cr.postcommit.add(
             self.env['connect.freeswitch.gateway']._apply_sofia_profile_reload)
@@ -98,7 +98,7 @@ class FreeSwitchGateway(models.Model):
         restart it to reload the gateway XML.
 
         On a fresh deployment the external profile has never been started, so a
-        plain 'restart' is a silent no-op (issue #38). Detect via 'status
+        plain 'restart' is a silent no-op. Detect via 'status
         profile external' and 'start' when absent; FreeSWITCH then fetches the
         now-committed gateway config via xml_curl.
         """
@@ -112,7 +112,7 @@ class FreeSwitchGateway(models.Model):
 
     def _reload_acl(self):
         """Schedule a FreeSWITCH ACL reload after the commit, so the gateway
-        IPs are visible to the separate xml_curl request (issue #38)."""
+        IPs are visible to the separate xml_curl request."""
         self.env.cr.postcommit.add(
             self.env['connect.freeswitch.gateway']._apply_acl_reload)
 

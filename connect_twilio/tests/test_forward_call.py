@@ -7,7 +7,7 @@ from odoo.tests import TransactionCase, tagged, new_test_user
 
 @tagged('at_install', '-post_install')
 class TestTwilioForwardCall(TransactionCase):
-    """Blind transfer from the softphone (ADR-064).
+    """Blind transfer from the softphone.
 
     The behaviour worth pinning down is which leg moves and that routing is
     not reimplemented: the other party is redirected back at the same TwiML

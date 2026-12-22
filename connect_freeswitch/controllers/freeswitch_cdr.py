@@ -28,7 +28,7 @@ class FreeSwitchCDRController(http.Controller):
 
         mod_xml_cdr sends URL-encoded POST with 'cdr' parameter
         containing XML CDR data. Authenticated with the shared webhook
-        token via mod_xml_cdr's cred/auth-scheme params (ADR-025).
+        token via mod_xml_cdr's cred/auth-scheme params.
         """
         if not check_fs_webhook_auth():
             return unauthorized_response()
@@ -134,7 +134,7 @@ class FreeSwitchCDRController(http.Controller):
             # `odoo_caller_id_number` variable — prefer that. UA-
             # originated calls don't set it; they get the right value
             # from `effective_caller_id_number` (rewritten by the
-            # outgoing-route dialplan, ADR-021).
+            # outgoing-route dialplan).
             #
             # mod_xml_cdr URL-encodes channel variable values inside
             # <variables> (`+` → `%2B`, `@` → `%40`), so unquote first.
@@ -204,7 +204,7 @@ class FreeSwitchCDRController(http.Controller):
             # so no URL-decoding is needed. Prefer it downstream over
             # FreeSWITCH's native per-leg direction, which marks the UA /
             # originate leg of an outbound call as 'inbound' and mislabels
-            # such calls as incoming (issue #43).
+            # such calls as incoming.
             odoo_call_direction = self._xml_text(
                 variables, 'odoo_call_direction') or None
 

@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""connect.twilio.callflow tests (moved from the shared core callflow
-suite after the provider model separation, ADR-031)."""
+"""connect.twilio.callflow tests."""
 from lxml import etree
 
 from odoo import Command

@@ -32,7 +32,7 @@ def setup_firewall(env):
 
 
 def ensure_webhook_token(env):
-    """Idempotent: generate freeswitch_webhook_token if missing (ADR-025).
+    """Idempotent: generate freeswitch_webhook_token if missing.
 
     A random token locks the FreeSWITCH HTTP endpoints (fail-closed)
     until the operator pairs the container via FS_WEBHOOK_TOKEN.
@@ -47,7 +47,7 @@ def ensure_deployment_tokens(env):
 
     The individual helpers remain public because older per-series migrations
     import them directly. This aggregate is the installation and current
-    migration contract used by Oduflow deployments (ADR-045).
+    migration contract used by Oduflow deployments.
     """
     setup_firewall(env)
     ensure_webhook_token(env)

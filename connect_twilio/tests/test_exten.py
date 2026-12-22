@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""connect.twilio.exten tests (moved from the shared core exten suite
-after the provider model separation, ADR-031)."""
+"""connect.twilio.exten tests."""
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 

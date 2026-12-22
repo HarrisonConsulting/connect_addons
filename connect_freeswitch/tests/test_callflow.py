@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""connect.freeswitch.callflow tests (moved from the shared core callflow
-suite after the provider model separation, ADR-031)."""
+"""connect.freeswitch.callflow tests."""
 from odoo.tests import tagged
 from odoo import Command
 

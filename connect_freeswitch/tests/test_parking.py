@@ -191,7 +191,7 @@ class ParkingSlotTestCase(TransactionCase):
 class ParkingWebhookHttpCase(HttpCase):
 
     def _token(self):
-        # Auto-generated on settings creation (ADR-025); webhook URLs
+        # Auto-generated on settings creation; webhook URLs
         # rendered by Odoo carry it as the ``token`` query parameter.
         return self.env['connect.settings'].sudo().get_param(
             'freeswitch_webhook_token')

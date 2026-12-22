@@ -60,7 +60,7 @@ class CallFlow(models.Model):
         ``<model language="...">`` entries in ``piper_tts.conf.xml``.
         Duplicated in connect_twilio, connect_telnyx and core connect.user
         by design — the providers are fully independent; keep all four
-        lists in sync when editing (ADR-031/ADR-037).
+        lists in sync when editing.
         """
         return [
             ('ca-ES', 'Catalan (Spain)'),

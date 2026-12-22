@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
-"""connect.twilio.outgoing_callerid tests (moved from the shared core
-suite after the provider model separation, ADR-031)."""
+"""connect.twilio.outgoing_callerid tests."""
 from odoo.tests import tagged
 from odoo.exceptions import ValidationError
 

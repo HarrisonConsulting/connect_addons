@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Tests for the shared-token authentication of FreeSWITCH -> Odoo
-HTTP endpoints (ADR-025): /freeswitch/xml, /freeswitch/webhook/cdr,
+HTTP endpoints: /freeswitch/xml, /freeswitch/webhook/cdr,
 /freeswitch/webhook/recording/<token>/<filename>, and
 /freeswitch/webhook/voicemail/<token>/<filename>.
 

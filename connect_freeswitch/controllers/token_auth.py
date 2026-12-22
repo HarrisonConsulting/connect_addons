@@ -5,7 +5,7 @@ Every request FreeSWITCH makes to Odoo (/freeswitch/xml via mod_xml_curl,
 /freeswitch/webhook/cdr via mod_xml_cdr, /freeswitch/webhook/parking via
 the dialplan curl application and /freeswitch/webhook/recording via
 record_session) must present the freeswitch_webhook_token shared secret.
-Fail-closed: requests are rejected when no token is configured. ADR-025.
+Fail-closed: requests are rejected when no token is configured.
 """
 import base64
 import binascii

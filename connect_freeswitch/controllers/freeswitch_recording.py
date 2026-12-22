@@ -23,7 +23,7 @@ class FreeSwitchRecordingController(http.Controller):
 
     The webhook token travels as a path segment because record_session
     derives the file format from the URL extension — a query string after
-    ``.wav`` would break it (ADR-025).
+    ``.wav`` would break it.
     """
 
     # preflight-ignore-next-line: auth-none -- FreeSWITCH machine webhook; check_fs_webhook_auth enforces the shared token fail-closed before any write

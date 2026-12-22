@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""User TTS prompt rendering: language/voice Say attributes (ADR-037)."""
+"""User TTS prompt rendering: language/voice Say attributes."""
 from odoo.tests import tagged
 from twilio.twiml.voice_response import VoiceResponse
 

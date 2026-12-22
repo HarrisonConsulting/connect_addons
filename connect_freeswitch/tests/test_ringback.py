@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Ringback is set before every bridge so the caller hears ringing, not
-silence (issue #113, ADR-029).
+silence.
 
 Renders each affected dialplan template with a minimal complete context
 (the templates use Jinja StrictUndefined) and asserts both ``ringback``

@@ -41,11 +41,11 @@ class FreeSwitchOutgoingRoute(models.Model):
         #
         # We deliberately push only the NUMBER outwards. The display name is
         # always blanked on the trunk leg (see the template) so the outside
-        # world never learns the internal caller's name. See ADR-026.
+        # world never learns the internal caller's name.
         #
         # Number resolution order: the user's own outgoing_callerid, else the
         # system-wide default DID (is_default), else nothing — in which case
-        # the directory's extension stands (ADR-027, issue #96).
+        # the directory's extension stands.
         cid_num = ''
         callerid = self.env['connect.freeswitch.outgoing_callerid']
         connect_user_id = params.get('variable_odoo_connect_user_id')

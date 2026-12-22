@@ -97,7 +97,7 @@ class TestAudioPrompts(TransactionCase):
         response = VoiceResponse()
         QueueWebhookController._play_prompt(
             response, self.env['connect.audio'], None, 'BARE LITERAL',
-            env=self.env, seed_xmlid='connect.does_not_exist')
+            env=self.env, seed='audio_does_not_exist')
         self.assertIn('BARE LITERAL', str(response))
 
     # ------------------------------------------------------------------
@@ -119,7 +119,7 @@ class TestAudioPrompts(TransactionCase):
         QueueWebhookController._play_prompt(
             response, self.env['connect.audio'], None, 'LITERAL',
             env=self.env,
-            seed_xmlid='connect_pbx.audio_pin_entry_prompt')
+            seed='audio_pin_entry_prompt')
         self.assertIn(seed.static_text.split('.')[0], str(response))
 
     # ------------------------------------------------------------------
@@ -127,14 +127,14 @@ class TestAudioPrompts(TransactionCase):
     # ------------------------------------------------------------------
     def test_global_prompt_renders_by_xmlid(self):
         out = QueueWebhookController._global_prompt_response(
-            self.env, 'connect_pbx.audio_sys_no_queue',
+            self.env, 'audio_sys_no_queue',
             'literal', hangup=True)
         self.assertIn('Sorry, no queue is available right now.', out)
         self.assertIn('<Hangup', out)
 
     def test_global_prompt_literal_when_seed_missing(self):
         out = QueueWebhookController._global_prompt_response(
-            self.env, 'connect_pbx.audio_does_not_exist',
+            self.env, 'audio_does_not_exist',
             'GLOBAL FALLBACK', hangup=True, pause=None)
         self.assertIn('GLOBAL FALLBACK', out)
 

@@ -36,4 +36,4 @@ from . import contact_gate
 from . import sms_sms
 from . import mail_notification
 from . import queue
-from . import campaign
+from . import callout

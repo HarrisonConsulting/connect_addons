@@ -82,6 +82,29 @@ def _move_owned(cr, table, rows, ids):
     return moved, dropped
 
 
+def _blank_moved_extensions(cr, rows):
+    """Empty every moved extension view until its new module loads it again.
+
+    Its stored arch still names fields the retired module defined; left as
+    it is, validating the core view it extends would fail before the module
+    that now defines those fields has loaded. A view its new module no
+    longer declares is removed at the end of the update, as any undeclared
+    view is.
+    """
+    names = [(r['new_module'], r['new_name']) for r in rows if r['model'] == 'ir.ui.view']
+    if not names:
+        return 0
+    cr.execute(
+        """
+        UPDATE ir_ui_view v SET arch_db = jsonb_build_object('en_US', '<data/>')
+          FROM ir_model_data d
+         WHERE d.model = 'ir.ui.view' AND d.res_id = v.id
+           AND v.inherit_id IS NOT NULL
+           AND (d.module, d.name) IN %s
+        """, [tuple(names)])
+    return cr.rowcount
+
+
 def _rename_settings(cr):
     for key in SETTING_KEYS:
         cr.execute(
@@ -148,9 +171,11 @@ def migrate(cr, version):
         cr, 'ir_model_constraint', [r for r in rows if r['model'] == 'ir_model_constraint'], ids)
     relation_moves = _move_owned(
         cr, 'ir_model_relation', [r for r in rows if r['model'] == 'ir_model_relation'], ids)
+    blanked = _blank_moved_extensions(cr, xmlids)
     _rename_settings(cr)
     _rename_job_channels(cr)
     _assert_nothing_left(cr, ids)
     _logger.info(
         'queue engines handed to connect: xmlids moved %s dropped %s, constraints %s/%s, '
-        'relations %s/%s', *(xmlid_moves + constraint_moves + relation_moves))
+        'relations %s/%s, extension views blanked %s',
+        *(xmlid_moves + constraint_moves + relation_moves + (blanked,)))

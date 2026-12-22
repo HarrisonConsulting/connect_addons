@@ -21,3 +21,6 @@ from . import number
 from . import twiml
 from . import user
 from . import res_partner
+from . import queue_prompts
+from . import queue_presence
+from . import campaign_prompts

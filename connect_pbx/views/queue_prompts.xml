@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="queue_form_prompts" model="ir.ui.view">
+        <field name="name">connect.queue_form.prompts</field>
+        <field name="model">connect.queue</field>
+        <field name="inherit_id" ref="connect.queue_form"/>
+        <field name="arch" type="xml">
+            <group name="phase4_audio" position="before">
+                            <group name="prompt_audio">
+                                <group string="Hold music">
+                                    <field name="wait_music_audio_id"
+                                           domain="[('state', 'in', ('reviewed', 'live')), ('source', 'in', ('external_url', 'attachment', 'record'))]"/>
+                                </group>
+                                <group string="Callback / PIN Audio">
+                                    <field name="welcome_back_audio_id"/>
+                                    <field name="pin_invalid_audio_id"/>
+                                    <field name="pin_expired_audio_id"/>
+                                    <field name="rejoin_offer_audio_id"/>
+                                    <field name="bridge_hold_audio_id"/>
+                                    <field name="pin_delivery_voice_audio_id"/>
+                                    <field name="pin_delivery_sms_audio_id"/>
+                                    <field name="pin_entry_prompt_audio_id"/>
+                                </group>
+                                <!-- One-time entry greeting, the repeating
+                                     position line, the overflow-callback
+                                     goodbye, and the callback-saved
+                                     confirmations. Leave empty to use the
+                                     module's seeded default prompt (each
+                                     field's help documents its fallback). -->
+                                <group string="Caller Prompts">
+                                    <field name="greeting_audio_id"/>
+                                    <field name="position_audio_id"/>
+                                    <field name="overflow_callback_audio_id"/>
+                                    <field name="callback_pin_saved_audio_id"/>
+                                    <field name="callback_saved_audio_id"/>
+                                </group>
+                            </group>
+            </group>
+            <field name="callback_offer_threshold_seconds" position="after">
+                <field name="callback_offer_audio_id"/>
+            </field>
+            <field name="supervisor_monitor_beep" position="before">
+                <field name="whisper_audio_id"/>
+            </field>
+            <field name="overflow_action" position="after">
+                <field name="overflow_audio_id"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="callout_form_prompts" model="ir.ui.view">
+        <field name="name">connect.callout_form.prompts</field>
+        <field name="model">connect.callout</field>
+        <field name="inherit_id" ref="connect.connect_callout_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='carrier']/.." position="after">
+                <group invisible="not message_preview and not closing_preview">
+                    <field name="message_preview" widget="html" nolabel="1" colspan="2"
+                           invisible="not message_preview"/>
+                    <field name="closing_preview" widget="html" nolabel="1" colspan="2"
+                           invisible="not closing_preview"/>
+                </group>
+            </xpath>
+            <group name="prompts" position="inside">
+                <label for="message_audio_id" string="Prompt Audio"
+                       invisible="not gather_input"/>
+                <label for="message_audio_id" string="Announcement Audio"
+                       invisible="gather_input"/>
+                <field name="message_audio_id" nolabel="1"
+                       domain="[('state', 'in', ('reviewed', 'live'))]"
+                       options="{'no_create': True}"
+                       required="gather_input"/>
+                <field name="closing_audio_id"
+                       domain="[('state', 'in', ('reviewed', 'live'))]"
+                       options="{'no_create': True}"/>
+            </group>
+        </field>
+    </record>
+
+</odoo>

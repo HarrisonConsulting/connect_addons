@@ -1868,7 +1868,7 @@ class Audio(models.Model):
         """Resolve the uniform "recording for quality assurance" notice audio.
 
         Shared by the realtime voice-agent origination (voice_connect) and
-        connect_callout so both outbound experiences play the identical notice
+        Connect campaigns so both outbound experiences play the identical notice
         to the callee before connecting. The record is pointed at by the
         ``connect.qa_recording_notice_audio`` config param (default xmlid
         ``connect_pbx.audio_qa_recording_notice``) so it is swappable to

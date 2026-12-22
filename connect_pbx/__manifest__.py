@@ -2,7 +2,7 @@
 
 {
     'name': 'Connect PBX',
-    'version': '19.0.1.1.2',
+    'version': '19.0.2.0.0',
     'author': 'Oduist, Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
     'license': 'Other proprietary',
@@ -16,8 +16,9 @@ schedule rules, and the in-app documentation browser.
 
 The provider module underneath supplies routing — numbers, callflows,
 extensions, TwiML. This module owns everything a call SAYS and everything
-it leaves behind, and attaches those to the provider's routing records
-through inherited extensions rather than by editing them.
+it leaves behind, the prompts of every queue and campaign included, and
+attaches those to the provider's routing records through inherited
+extensions rather than by editing them.
     """,
     'depends': ['connect', 'connect_twilio'],
     'data': [
@@ -30,6 +31,8 @@ through inherited extensions rather than by editing them.
         # Data (post-security)
         'data/schedule_data.xml',
         'data/audio.xml',
+        'data/queue_audio.xml',
+        'data/callout_audio.xml',
         'data/voicemail_stage_data.xml',
         'data/mail_templates.xml',
         'data/ir_cron.xml',
@@ -50,6 +53,7 @@ through inherited extensions rather than by editing them.
         # Conversation views (after wizard, references wizard action)
         'views/conversation.xml',
         'views/res_partner.xml',
+        'views/queue_prompts.xml',
     ],
     'assets': {
         'web.assets_backend': [

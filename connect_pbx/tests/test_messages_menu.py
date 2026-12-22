@@ -49,7 +49,7 @@ class TestMessagesMenu(TransactionCase):
     def test_raw_log_is_technical(self):
         technical = self.env.ref('connect.connect_debug_menu')
         self.assertEqual(self.env.ref('connect.menu_connect_messages').parent_id, technical)
-        session_menu = self.env.ref('connect_enqueue.conversation_session_menu', raise_if_not_found=False)
+        session_menu = self.env.ref('connect_twilio.conversation_session_menu', raise_if_not_found=False)
         if session_menu:
             self.assertEqual(session_menu.parent_id, technical)
 
@@ -62,7 +62,7 @@ class TestMessagesMenu(TransactionCase):
             self.assertNotIn('connect.menu_connect_messages', visible, user.login)
             self.assertNotIn('connect.connect_messaging_menu', visible,
                              'an empty Messaging header is not shown')
-            self.assertNotIn('connect_enqueue.conversation_session_menu', visible, user.login)
+            self.assertNotIn('connect_twilio.conversation_session_menu', visible, user.login)
             self.assertFalse(
                 [m for m in visible.values() if m.get('actionID') == raw_log.id],
                 'no everyday menu opens the raw message log')

@@ -171,7 +171,7 @@
 
   <!-- Uniform "recording for quality assurance" notice. Played deterministically
        to the callee BEFORE either outbound experience connects: the realtime
-       voice-agent origination (voice_connect) and connect_callout campaigns.
+       voice-agent origination (voice_connect) and Connect campaigns.
        A fixed notice that ends "…we'll connect you now" makes the two-speaker
        transition credible without depending on an LLM/human to remember.
        state=live so it plays immediately; system_key keeps it pinned live and

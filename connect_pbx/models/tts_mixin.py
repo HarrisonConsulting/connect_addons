@@ -20,7 +20,7 @@ SYSTEM_MESSAGES = {
     # served normally. Keep in sync with connect/data/audio.xml.
     'fallback.archived': 'This message is temporarily unavailable. Please hold.',
     'fallback.unresolved': 'A configuration error occurred. Please contact support.',
-    # Defined in connect_callout/data/audio.xml.
+    # Defined in connect_pbx/data/callout_audio.xml.
     'error.no_contact': 'No contact found for this callout. Goodbye!',
 }
 

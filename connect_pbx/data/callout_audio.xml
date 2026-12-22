@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+
+  <!-- Callout-specific system audio. Resolved by connect.tts.mixin via system_key. -->
+  <record id="audio_error_no_contact" model="connect.audio">
+    <field name="name">Error: No Contact</field>
+    <field name="system_key">error.no_contact</field>
+    <field name="source">twilio_tts</field>
+    <field name="voice_id" ref="connect_pbx.voice_twilio_polly_joanna"/>
+    <field name="static_text">No contact found for this callout. Goodbye!</field>
+  </record>
+
+</odoo>

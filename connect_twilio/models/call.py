@@ -195,7 +195,8 @@ class Call(models.Model):
             call = channel.call
             self._ai_answer_recheck(
                 params.get('CallSid'), call.called, partner=call.partner,
-                res_model='connect.call', res_id=call.id, origin_key='connect_twilio')
+                res_model='connect.call', res_id=call.id, category=call.ai_call_category or None,
+                origin_key='connect_twilio')
 
         # Twilio-specific: Desktop notification for incoming SIP calls
         if (channel.call

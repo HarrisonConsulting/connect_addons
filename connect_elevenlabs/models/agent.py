@@ -837,6 +837,7 @@ class ElevenlabsAgent(models.Model):
             decision = self.env["connect.contact.gate"]._admit_ai_call(
                 to, partner=partner or None,
                 res_model="connect.call" if call else None, res_id=call.id if call else None,
+                category=(call.ai_call_category if call else None) or None,
                 company=company, origin_key="connect_elevenlabs", moment="answer",
                 raising=False,
             )
@@ -847,7 +848,7 @@ class ElevenlabsAgent(models.Model):
             return True
         text = self.env["connect.audio"].play_ai_disclosure(response, company)
         if call:
-            call._record_ai_disclosure(text, consent)
+            call._record_ai_disclosure(text, consent, decision["category"] if outgoing else None)
         return True
 
     # === Transfer ===

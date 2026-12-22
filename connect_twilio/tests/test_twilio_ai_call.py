@@ -57,7 +57,8 @@ class TestTwilioAiCall(TwilioContactCommon):
         with patch.object(type(self.Gate), '_now', return_value=WEDNESDAY_TEN), \
                 patch.object(type(self.env['connect.settings']), 'get_client', return_value=client):
             decision = self.env['connect.call']._ai_answer_recheck(
-                'CA_answer', PERSON, partner=self.partner, origin_key='connect_twilio')
+                'CA_answer', PERSON, partner=self.partner, category='transactional',
+                origin_key='connect_twilio')
         return decision, client
 
     def test_answer_after_withdrawal_hangs_up(self):

@@ -3,6 +3,7 @@ from datetime import timedelta
 from .media_html import audio_player
 from odoo import fields, models, api, release, SUPERUSER_ID
 from .settings import debug
+from ..tools.contact_contract import CATEGORIES
 
 logger = logging.getLogger(__name__)
 
@@ -96,14 +97,22 @@ class Call(models.Model):
     ai_consent_id = fields.Many2one(
         'connect.contact.consent', string='Consent used', readonly=True, ondelete='restrict',
         help='The consent that allowed this AI call.')
+    ai_call_category = fields.Selection(
+        [(c, c.replace('_', ' ').capitalize()) for c in CATEGORIES], string='AI call purpose',
+        readonly=True,
+        help='The purpose this AI call was allowed for; it is decided again for the same purpose when answered.')
 
-    def _record_ai_disclosure(self, text, consent=None):
-        """Record the disclosure said first on this AI call and the consent behind it."""
-        self.sudo().write({
+    def _record_ai_disclosure(self, text, consent=None, category=None):
+        """Record the disclosure said first on this AI call, the consent
+        behind it and the purpose it was allowed for."""
+        vals = {
             'ai_disclosure_text': text,
             'ai_disclosed_at': fields.Datetime.now(),
             'ai_consent_id': consent.id if consent else False,
-        })
+        }
+        if category:
+            vals['ai_call_category'] = category
+        self.sudo().write(vals)
 
     def _widget_tool(self):
         """The tool this call was on: its stamp, or a provider's claim."""

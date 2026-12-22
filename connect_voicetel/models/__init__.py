@@ -17,3 +17,6 @@ from . import message_configuration
 from . import tool
 from . import credentials
 from . import res_config_settings
+from . import carrier
+from . import queue_number
+from . import queue_channel

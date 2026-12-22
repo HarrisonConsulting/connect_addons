@@ -33,6 +33,15 @@ def canonical_call_sid(value):
     return value
 
 
+def signed_url(url):
+    """The URL as VoiceML signed it: always https.
+
+    Only the scheme is rewritten, so an ``http:`` inside the query string
+    (a callback URL passed as a parameter) is left alone.
+    """
+    return urlsplit(url)._replace(scheme='https').geturl()
+
+
 def canonical_call_params(params):
     """Copy authenticated callback parameters, preserving the signed form."""
     return {key: canonical_call_sid(value) if key in ('CallSid', 'ParentCallSid') else value

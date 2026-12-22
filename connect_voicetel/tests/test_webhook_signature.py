@@ -80,7 +80,7 @@ class TestSignedUrl(HttpCase):
     """Scheme-only normalisation and multi-value form parameters."""
 
     def test_only_the_scheme_is_rewritten(self):
-        from odoo.addons.connect_voicetel.controllers.voicetel_webhooks import signed_url
+        from odoo.addons.connect_voicetel.tools import signed_url
         self.assertEqual(
             signed_url('http://odoo.example.com/voicetel/webhook/x?cb=http://a.example/p'),
             'https://odoo.example.com/voicetel/webhook/x?cb=http://a.example/p')

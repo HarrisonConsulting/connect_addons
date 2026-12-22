@@ -13,7 +13,7 @@ from voiceml.webhooks import compute_signature
 
 from odoo.tests import HttpCase, tagged
 
-from odoo.addons.connect_voicetel.controllers.voicetel_webhooks import signed_url
+from odoo.addons.connect_voicetel.tools import signed_url
 
 SECRET = 'test-api-key'
 INVALID = 'Invalid VoiceTel request!'
@@ -36,7 +36,7 @@ class TestWebhookHttp(HttpCase):
         })
 
     def _post(self, path, params, secret=SECRET, sign=True, expected_log=None,
-              log_channel='odoo.addons.connect_voicetel.controllers.voicetel_webhooks',
+              log_channel='odoo.addons.connect_voicetel.models.carrier',
               log_level='ERROR'):
         url = signed_url(self.base_url() + path)
         headers = {}
@@ -73,12 +73,12 @@ class TestWebhookHttp(HttpCase):
     def test_tampered_params_are_refused(self):
         url = signed_url(self.base_url() + self._gather_path())
         signature = compute_signature(SECRET, url, {'Digits': '1'})
-        with self.assertLogs('odoo.addons.connect_voicetel.controllers.voicetel_webhooks', level='WARNING') as logged:
+        with self.assertLogs('odoo.addons.connect_voicetel.models.carrier', level='WARNING') as logged:
             response = self.url_open(
                 self._gather_path(), data={'Digits': '9'},
                 headers={'X-Twilio-Signature': signature})
         self.assertEqual([(r.name, r.levelname, r.getMessage()) for r in logged.records],
-            [('odoo.addons.connect_voicetel.controllers.voicetel_webhooks', 'ERROR',
+            [('odoo.addons.connect_voicetel.models.carrier', 'ERROR',
               'VoiceTel request is not valid; is HTTPS set up?')])
         self.assertIn(INVALID, response.text)
 
@@ -131,7 +131,7 @@ class TestWebhookHttp(HttpCase):
 
     def test_raw_uuid_normalization_follows_signature_validation(self):
         params = {'CallSid': '4cf3d5c5-2573-4e44-ba2c-b2fdca1967c8'}
-        with patch('odoo.addons.connect_voicetel.controllers.voicetel_webhooks.canonical_call_params') as normalize:
+        with patch('odoo.addons.connect_voicetel.models.carrier.canonical_call_params') as normalize:
             response = self._post('/voicetel/webhook/callstatus', params, secret='wrong-key', expected_log='VoiceTel request is not valid; is HTTPS set up?')
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.text, '')

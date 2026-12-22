@@ -11,6 +11,7 @@
                 <field name="user"/>
                 <field name="callflow"/>
                 <field name="voiceml"/>
+                <field name="queue"/>
                 <field name="is_ignored"/>
             </list>
         </field>
@@ -35,6 +36,9 @@
                             <field name="voiceml"
                                    invisible="destination != 'voiceml'"
                                    required="destination == 'voiceml'"/>
+                            <field name="queue"
+                                   invisible="destination != 'queue'"
+                                   required="destination == 'queue'"/>
                         </group>
                     </group>
                 </sheet>

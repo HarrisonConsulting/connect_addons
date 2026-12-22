@@ -211,7 +211,7 @@ class Channel(models.Model):
     # calls call.hold in voicetel_transport.js after these say yes. These are the
     # server half: they check the caller may touch the call, and completing a
     # transfer moves the *other* leg exactly like a blind forward. Add participant
-    # is not implemented: it needs VoiceML conferences, which are unverified.
+    # is not implemented here; the queue's rooms use VoiceML conferences.
 
     @api.model
     def _voicetel_softphone_channel(self, payload, exact=False):

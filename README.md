@@ -8,7 +8,7 @@ Upstream public source:
 
 ## Licences
 
-Each module directory holds its own `LICENSE`, and that file governs the module. The licence of the modules marked Business Source License 1.1 in the table is the upstream text, unchanged: Oduist OÜ is the Licensor, and the Additional Use Grant permits production use for any purpose, including commercial purposes. A module marked BSL 1.1 also carries a `NOTICE` naming the original work and the modifications made here. Modified copies of those modules keep that `LICENSE` and `NOTICE` conspicuously displayed, and stay under the same terms until the Change Date in the `LICENSE`.
+Each module directory holds its own `LICENSE`, and that file governs the module. The licence of the modules marked Business Source License 1.1 in the table is the upstream text, unchanged: Oduist OÜ is the Licensor, and the Additional Use Grant permits production use for any purpose, including commercial purposes. A module marked BSL 1.1 also carries a `NOTICE` naming the original work, the upstream release it was copied from and the modifications made here. Those modules were copied from Oduist releases that predate Oduist's BSL 1.1 release of Connect 19.0 (oduist/connect_addons_ng 6af5922e, 2026-12-21) and were distributed under Oduist's earlier terms; a sync of their code onto that release follows. Modified copies of those modules keep that `LICENSE` and `NOTICE` conspicuously displayed, and stay under the same terms until the Change Date in the `LICENSE`.
 
 | Module | Licence | Licensor of the original work |
 |---|---|---|

@@ -82,16 +82,14 @@ class TestQueueParityTwiml(TransactionCase):
         return markup
 
     def assertGolden(self, name, markup, task=None):
-        actual = self._normalise(markup, task)
+        actual = self._normalise(markup, task).rstrip('\n') + '\n'
         path = os.path.join(GOLDEN_DIR, name + '.xml')
         expected = None
         if os.path.exists(path):
             with open(path, encoding='utf-8') as fh:
                 expected = fh.read()
         if expected != actual:
-            _logger.info('GOLDEN %s BEGIN\n%sGOLDEN %s END', name,
-                         actual if actual.endswith('\n') else actual + '\n',
-                         name)
+            _logger.info('GOLDEN %s BEGIN\n%sGOLDEN %s END', name, actual, name)
         self.assertEqual(expected, actual, 'golden %s differs' % name)
 
     # ------------------------------------------------------------------

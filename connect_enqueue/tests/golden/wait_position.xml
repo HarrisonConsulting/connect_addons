@@ -1,0 +1,6 @@
+<?xml version="1.0" ?>
+<Response>
+	<Say>You are number 2 in the queue.</Say>
+	<Play>https://com.twilio.music.classical.s3.amazonaws.com/BusyStrings.mp3</Play>
+	<Redirect/>
+</Response>

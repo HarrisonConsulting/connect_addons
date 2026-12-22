@@ -30,7 +30,7 @@ class ConnectElevenlabsController(http.Controller):
             logger.warning('Tool token check failed: elevenlabs_agent_token is not configured in settings')
             return False
         if not hmac.compare_digest(token, expected_token):
-            logger.warning('Tool token check failed: token mismatch (received %s...)', token[:8])
+            logger.warning('Tool token check failed: token mismatch')
             return False
         logger.info('Tool token check passed')
         return True

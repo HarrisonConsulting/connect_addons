@@ -49,7 +49,7 @@
     <record id="textable_settings_action" model="ir.actions.server">
         <field name="name">Textable Settings</field>
         <field name="model_id" ref="connect.model_connect_settings"/>
-        <field name="group_ids" eval="[(4, ref('base.group_system'))]"/>
+        <field name="group_ids" eval="[Command.link(ref('base.group_system'))]"/>
         <field name="state">code</field>
         <field name="code">action = model.open_settings_form("connect_textable.connect_settings_form_textable", "Textable Settings")</field>
     </record>

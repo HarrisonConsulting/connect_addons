@@ -6,7 +6,7 @@
         <field name="name">Connect User: own record only</field>
         <field name="model_id" ref="model_connect_user"/>
         <field name="domain_force">[('user', '=', user.id)]</field>
-        <field name="groups" eval="[(4, ref('group_user'))]"/>
+        <field name="groups" eval="[Command.link(ref('group_user'))]"/>
         <field name="perm_read" eval="True"/>
         <field name="perm_write" eval="True"/>
         <field name="perm_create" eval="False"/>
@@ -17,7 +17,7 @@
         <field name="name">Connect User: admin sees all</field>
         <field name="model_id" ref="model_connect_user"/>
         <field name="domain_force">[(1, '=', 1)]</field>
-        <field name="groups" eval="[(4, ref('group_admin'))]"/>
+        <field name="groups" eval="[Command.link(ref('group_admin'))]"/>
     </record>
 
     <!-- connect.call record rules -->
@@ -29,21 +29,21 @@
             ('answered_user', '=', user.id),
             ('called_users', 'in', [user.id])
         ]</field>
-        <field name="groups" eval="[(4, ref('group_user'))]"/>
+        <field name="groups" eval="[Command.link(ref('group_user'))]"/>
     </record>
 
     <record id="rule_connect_call_admin" model="ir.rule">
         <field name="name">Connect Call: admin sees all</field>
         <field name="model_id" ref="model_connect_call"/>
         <field name="domain_force">[(1, '=', 1)]</field>
-        <field name="groups" eval="[(4, ref('group_admin'))]"/>
+        <field name="groups" eval="[Command.link(ref('group_admin'))]"/>
     </record>
 
     <record id="rule_connect_call_webhook" model="ir.rule">
         <field name="name">Connect Call: webhook access</field>
         <field name="model_id" ref="model_connect_call"/>
         <field name="domain_force">[(1, '=', 1)]</field>
-        <field name="groups" eval="[(4, ref('group_webhook'))]"/>
+        <field name="groups" eval="[Command.link(ref('group_webhook'))]"/>
     </record>
 
     <!-- connect.channel record rules -->
@@ -54,21 +54,21 @@
             ('caller_user', '=', user.id),
             ('called_user', '=', user.id)
         ]</field>
-        <field name="groups" eval="[(4, ref('group_user'))]"/>
+        <field name="groups" eval="[Command.link(ref('group_user'))]"/>
     </record>
 
     <record id="rule_connect_channel_admin" model="ir.rule">
         <field name="name">Connect Channel: admin sees all</field>
         <field name="model_id" ref="model_connect_channel"/>
         <field name="domain_force">[(1, '=', 1)]</field>
-        <field name="groups" eval="[(4, ref('group_admin'))]"/>
+        <field name="groups" eval="[Command.link(ref('group_admin'))]"/>
     </record>
 
     <record id="rule_connect_channel_webhook" model="ir.rule">
         <field name="name">Connect Channel: webhook access</field>
         <field name="model_id" ref="model_connect_channel"/>
         <field name="domain_force">[(1, '=', 1)]</field>
-        <field name="groups" eval="[(4, ref('group_webhook'))]"/>
+        <field name="groups" eval="[Command.link(ref('group_webhook'))]"/>
     </record>
 
     <!-- connect.message record rules -->
@@ -79,21 +79,21 @@
             ('sender_user', '=', user.id),
             ('sender_user', '=', False)
         ]</field>
-        <field name="groups" eval="[(4, ref('group_user'))]"/>
+        <field name="groups" eval="[Command.link(ref('group_user'))]"/>
     </record>
 
     <record id="rule_connect_message_admin" model="ir.rule">
         <field name="name">Connect Message: admin sees all</field>
         <field name="model_id" ref="model_connect_message"/>
         <field name="domain_force">[(1, '=', 1)]</field>
-        <field name="groups" eval="[(4, ref('group_admin'))]"/>
+        <field name="groups" eval="[Command.link(ref('group_admin'))]"/>
     </record>
 
     <record id="rule_connect_message_webhook" model="ir.rule">
         <field name="name">Connect Message: webhook access</field>
         <field name="model_id" ref="model_connect_message"/>
         <field name="domain_force">[(1, '=', 1)]</field>
-        <field name="groups" eval="[(4, ref('group_webhook'))]"/>
+        <field name="groups" eval="[Command.link(ref('group_webhook'))]"/>
     </record>
 
     <!-- connect.message.media record rules -->
@@ -104,21 +104,21 @@
             ('message_id.sender_user', '=', user.id),
             ('message_id.sender_user', '=', False)
         ]</field>
-        <field name="groups" eval="[(4, ref('group_user'))]"/>
+        <field name="groups" eval="[Command.link(ref('group_user'))]"/>
     </record>
 
     <record id="rule_connect_message_media_admin" model="ir.rule">
         <field name="name">Connect Message Media: admin sees all</field>
         <field name="model_id" ref="model_connect_message_media"/>
         <field name="domain_force">[(1, '=', 1)]</field>
-        <field name="groups" eval="[(4, ref('group_admin'))]"/>
+        <field name="groups" eval="[Command.link(ref('group_admin'))]"/>
     </record>
 
     <record id="rule_connect_message_media_webhook" model="ir.rule">
         <field name="name">Connect Message Media: webhook access</field>
         <field name="model_id" ref="model_connect_message_media"/>
         <field name="domain_force">[(1, '=', 1)]</field>
-        <field name="groups" eval="[(4, ref('group_webhook'))]"/>
+        <field name="groups" eval="[Command.link(ref('group_webhook'))]"/>
     </record>
 
     <!-- connect.recording record rules -->
@@ -129,21 +129,21 @@
             ('caller_user', '=', user.id),
             ('called_user', '=', user.id)
         ]</field>
-        <field name="groups" eval="[(4, ref('group_user'))]"/>
+        <field name="groups" eval="[Command.link(ref('group_user'))]"/>
     </record>
 
     <record id="rule_connect_recording_admin" model="ir.rule">
         <field name="name">Connect Recording: admin sees all</field>
         <field name="model_id" ref="model_connect_recording"/>
         <field name="domain_force">[(1, '=', 1)]</field>
-        <field name="groups" eval="[(4, ref('group_admin'))]"/>
+        <field name="groups" eval="[Command.link(ref('group_admin'))]"/>
     </record>
 
     <record id="rule_connect_recording_webhook" model="ir.rule">
         <field name="name">Connect Recording: webhook access</field>
         <field name="model_id" ref="model_connect_recording"/>
         <field name="domain_force">[(1, '=', 1)]</field>
-        <field name="groups" eval="[(4, ref('group_webhook'))]"/>
+        <field name="groups" eval="[Command.link(ref('group_webhook'))]"/>
     </record>
 
 </odoo>

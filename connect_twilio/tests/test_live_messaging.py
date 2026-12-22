@@ -4,7 +4,7 @@
 Tests exercise Twilio test API for SMS, simulate webhook payloads for
 message/recording processing, and verify budget guard accounting.
 
-Run with: gdo test <db> -i connect_twilio -T live_twilio
+Run with: gdo test <db> -i connect_twilio -T connect_live
 """
 
 import logging
@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 # 1. SMS Send Operations (real Twilio test API)
 # ---------------------------------------------------------------------------
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TestSMSSendOperations(TwilioLiveTestCase):
     """Send SMS via Twilio test credentials and verify responses."""
 
@@ -79,7 +79,7 @@ class TestSMSSendOperations(TwilioLiveTestCase):
 # 2. Message Webhook Simulation
 # ---------------------------------------------------------------------------
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TestMessageWebhookSimulation(TwilioLiveTestCase):
     """Simulate incoming SMS/status webhooks and verify Odoo record handling."""
 
@@ -239,7 +239,7 @@ class TestMessageWebhookSimulation(TwilioLiveTestCase):
 # 3. Recording Model Tests
 # ---------------------------------------------------------------------------
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TestRecordingModel(TwilioLiveTestCase):
     """Test recording widget, download error handling, and transcription errors."""
 
@@ -381,7 +381,7 @@ class TestRecordingModel(TwilioLiveTestCase):
 # 4. WhatsApp Message Handling
 # ---------------------------------------------------------------------------
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TestWhatsAppMessageHandling(TwilioLiveTestCase):
     """Test WhatsApp-specific number format detection and webhook params."""
 
@@ -468,7 +468,7 @@ class TestWhatsAppMessageHandling(TwilioLiveTestCase):
 # 5. Budget Guard Integration
 # ---------------------------------------------------------------------------
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TestBudgetGuardMessaging(TwilioLiveTestCase):
     """Verify budget guard tracks SMS costs and provides accurate summaries."""
 

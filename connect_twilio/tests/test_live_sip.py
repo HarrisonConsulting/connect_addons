@@ -7,7 +7,7 @@ Tests exercise real Twilio test credentials for:
 - Webhook signature validation (RequestValidator)
 - TwiML rendering and Twilio syntax validation
 
-Run with: gdo test <db> -i connect_twilio -T live_twilio
+Run with: gdo test <db> -i connect_twilio -T connect_live
 """
 
 import hashlib
@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 # 1. Twilio Client Configuration
 # ---------------------------------------------------------------------------
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TestTwilioClientConfiguration(TwilioLiveTestCase):
     """Verify Odoo settings produce a working Twilio client."""
 
@@ -107,7 +107,7 @@ class TestTwilioClientConfiguration(TwilioLiveTestCase):
 # 2. Phone Number Operations (error paths -- test account has no real numbers)
 # ---------------------------------------------------------------------------
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TestPhoneNumberOperations(TwilioLiveTestCase):
     """Test phone number sync and error handling with test credentials."""
 
@@ -186,7 +186,7 @@ class TestPhoneNumberOperations(TwilioLiveTestCase):
 # 3. Webhook Signature Validation
 # ---------------------------------------------------------------------------
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TestWebhookSignatureValidation(TwilioLiveTestCase):
     """Test Twilio RequestValidator with real test auth_token.
 
@@ -324,7 +324,7 @@ class TestWebhookSignatureValidation(TwilioLiveTestCase):
 # 4. TwiML Rendering Validation
 # ---------------------------------------------------------------------------
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TestTwiMLRenderingValidation(TwilioLiveTestCase):
     """Render TwiML from Connect models and validate by submitting to Twilio.
 
@@ -621,7 +621,7 @@ class TestTwiMLRenderingValidation(TwilioLiveTestCase):
 # 5. SIP Domain Model (test what's possible without real domain creation)
 # ---------------------------------------------------------------------------
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TestSIPDomainModel(TwilioLiveTestCase):
     """Test SIP domain model logic and Twilio interaction paths."""
 
@@ -691,7 +691,7 @@ class TestSIPDomainModel(TwilioLiveTestCase):
 # 6. User Credential Logic
 # ---------------------------------------------------------------------------
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TestUserCredentialLogic(TwilioLiveTestCase):
     """Test Connect user model logic related to SIP credentials."""
 

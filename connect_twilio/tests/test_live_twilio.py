@@ -4,7 +4,7 @@
 These tests exercise the actual Twilio REST API using test credentials
 and magic phone numbers. No real calls are made, no charges incurred.
 
-Run with: gdo test <db> -i connect_twilio -T live_twilio
+Run with: gdo test <db> -i connect_twilio -T connect_live
 Skipped by default in normal test runs.
 """
 
@@ -19,7 +19,7 @@ from .live_common import TwilioLiveTestCase, MAGIC_NUMBERS
 logger = logging.getLogger(__name__)
 
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TestTwilioCallAPI(TwilioLiveTestCase):
     """Test call creation via Twilio test API with magic numbers."""
 
@@ -112,7 +112,7 @@ class TestTwilioCallAPI(TwilioLiveTestCase):
         self.assertTrue(call.sid)
 
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TestTwilioSMSAPI(TwilioLiveTestCase):
     """Test SMS/message creation via Twilio test API."""
 
@@ -145,7 +145,7 @@ class TestTwilioSMSAPI(TwilioLiveTestCase):
         self.assertIn(cm.exception.code, [21210, 21212, 21606])
 
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TestTwilioAccountAPI(TwilioLiveTestCase):
     """Test account-level operations via test API."""
 
@@ -159,7 +159,7 @@ class TestTwilioAccountAPI(TwilioLiveTestCase):
         self.assertTrue(hasattr(self.twilio_client, 'region'))
 
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TestConnectOdooIntegration(TwilioLiveTestCase):
     """Test Connect Odoo models with real Twilio test credentials configured."""
 
@@ -197,7 +197,7 @@ class TestConnectOdooIntegration(TwilioLiveTestCase):
         self.assertIn(cm.exception.code, [21211, 21214, 21217])
 
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TestConnectCallFlowTwiML(TwilioLiveTestCase):
     """Test that Connect callflow TwiML generation produces valid TwiML
     that Twilio's test API accepts."""
@@ -285,7 +285,7 @@ class TestConnectCallFlowTwiML(TwilioLiveTestCase):
         self.assertTrue(call.sid.startswith('CA'))
 
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TestConnectCallQueueTwiML(TwilioLiveTestCase):
     """Test that queue-related TwiML works with Twilio test API."""
 
@@ -361,7 +361,7 @@ class TestConnectCallQueueTwiML(TwilioLiveTestCase):
         self.assertTrue(call.sid.startswith('CA'))
 
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TestBudgetGuard(TwilioLiveTestCase):
     """Test that the budget guard mechanism works correctly."""
 

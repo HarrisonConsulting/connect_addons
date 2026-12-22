@@ -7,7 +7,7 @@ without making actual calls or incurring charges.
 Setup:
     1. Copy .env.test.example to .env.test
     2. Add your Twilio test credentials (Console → Test Credentials)
-    3. Run: gdo test <db> -i connect_twilio -T live_twilio
+    3. Run: gdo test <db> -i connect_twilio -T connect_live
 
 Credentials are loaded from environment or .env.test file.
 Never committed to the repository.
@@ -139,12 +139,12 @@ TWILIO_API_HOSTS = frozenset({
 })
 
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TwilioLiveTestCase(TransactionCase):
     """Base class for Tier 2 integration tests using Twilio test credentials.
 
-    Tests tagged 'live_twilio' are skipped by default.
-    Run with: gdo test -d <db> -T live_twilio
+    Tests tagged 'connect_live' leave the standard run.
+    Run with: gdo test -d <db> -T connect_live
 
     Allows outbound HTTP requests to Twilio API domains only.
     All other external requests remain blocked.

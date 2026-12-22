@@ -197,12 +197,12 @@ class TestDeliveryStatusSync(TransactionCase):
 try:
     from odoo.addons.connect.tests.live_common import TwilioLiveTestCase
 
-    @tagged('post_install', '-at_install', 'live_twilio')
+    @tagged('post_install', '-at_install', '-standard', 'connect_live')
     class TestSmsPipelineLive(TwilioLiveTestCase):
         """End-to-end SMS through sms_twilio with real Twilio test credentials.
 
         Uses Twilio's test account SID and magic numbers — no real SMS sent,
-        no charges. Run with: gdo test -d <db> -i connect_sms -T live_twilio
+        no charges. Run with: gdo test -d <db> -i connect_sms -T connect_live
         """
 
         @classmethod

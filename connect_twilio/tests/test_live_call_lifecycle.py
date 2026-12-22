@@ -5,7 +5,7 @@ Exercises the full call lifecycle — creation, status webhooks, channel
 management, finalization, and error handling — using Twilio test
 credentials and magic phone numbers.  Zero cost.
 
-Run with: gdo test <db> -i connect_twilio -T live_twilio
+Run with: gdo test <db> -i connect_twilio -T connect_live
 """
 
 import logging
@@ -58,7 +58,7 @@ def _make_channel_params(account_sid, call_sid, status, direction='inbound',
 # Test: Call Creation & Status Tracking
 # ===========================================================================
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TestCallCreationAndStatusTracking(TwilioLiveTestCase):
     """Create calls via the test API and drive them through the webhook
     status pipeline to verify Odoo records at each stage."""
@@ -276,7 +276,7 @@ class TestCallCreationAndStatusTracking(TwilioLiveTestCase):
 # Test: Call Error Handling
 # ===========================================================================
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TestCallErrorHandling(TwilioLiveTestCase):
     """Verify that Twilio error codes and API failures propagate correctly
     into the Odoo call record."""
@@ -367,7 +367,7 @@ class TestCallErrorHandling(TwilioLiveTestCase):
 # Test: Webhook Signature Validation
 # ===========================================================================
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TestWebhookSignatureValidation(TwilioLiveTestCase):
     """Verify Twilio request signature validation using real RequestValidator
     with test auth tokens."""
@@ -464,7 +464,7 @@ class TestWebhookSignatureValidation(TwilioLiveTestCase):
 # Test: Call Finalization
 # ===========================================================================
 
-@tagged('post_install', '-at_install', 'live_twilio')
+@tagged('post_install', '-at_install', '-standard', 'connect_live')
 class TestCallFinalization(TwilioLiveTestCase):
     """Verify the finalization pipeline — is_finalized, call_result, and
     user field population — by driving a complete webhook sequence."""

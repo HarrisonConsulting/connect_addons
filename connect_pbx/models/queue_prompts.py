@@ -2,9 +2,22 @@
 """The recorded and spoken prompts of a queue: one audio field per prompt,
 each falling back to the prompt seeded under this module."""
 
+import logging
+
 from odoo import fields, models
 
+from odoo.addons.connect.tools import carrier as neutral
+
 from .audio_referrer_mixin import SELECTABLE_AUDIO_STATES, URL_PLAYABLE_AUDIO_SOURCES
+
+_logger = logging.getLogger(__name__)
+
+# The queue prompt kinds a recording can replace: (queue field, seed).
+PROMPT_AUDIO = {
+    'greeting': ('greeting_audio_id', 'audio_queue_greeting'),
+    'position': ('position_audio_id', 'audio_queue_position'),
+    'please_hold': (None, 'audio_sys_please_hold'),
+}
 
 
 class ConnectQueue(models.Model):
@@ -139,3 +152,39 @@ class ConnectQueue(models.Model):
         if not audio and seed:
             audio = self.env.ref(f'connect_pbx.{seed}', raise_if_not_found=False)
         return audio or None
+
+    def _queue_prompt(self, kind, ctx=None):
+        """Prompt `kind` from the queue's audio, else its seed, else spoken.
+
+        A file or URL recording plays; a text-to-speech recording is spoken
+        from its text, with the context's values (such as {position})
+        substituted, or its template resolved against the task.
+        """
+        verb = super()._queue_prompt(kind, ctx)
+        field_name, seed = PROMPT_AUDIO.get(kind, (None, None))
+        if verb is None or not (field_name or seed):
+            return verb
+        audio = self._prompt_audio(field_name, seed)
+        if not audio:
+            return verb
+        ctx = ctx or {}
+        task = ctx.get('task')
+        values = {key: value for key, value in ctx.items() if key != 'task'}
+        try:
+            url = (audio.get_play_url(record=task)
+                   if audio.source != 'twilio_tts' else None)
+            if url:
+                return neutral.Play(url)
+            if values:
+                text = (audio.static_text or '').format(**values)
+            elif audio.is_dynamic:
+                text = audio._resolve_template(task)
+            else:
+                text = audio.static_text or ''
+            if text:
+                return neutral.Say(text)
+        except Exception:
+            _logger.exception(
+                '[queue] event=caller_prompt_render_failed queue_id=%s '
+                'audio_id=%s', self.id, audio.id)
+        return verb

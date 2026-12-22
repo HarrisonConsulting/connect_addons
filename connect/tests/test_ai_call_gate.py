@@ -88,6 +88,10 @@ class TestAiCallGate(ContactCommon):
         self.env['connect.contact.revocation']._record_do_not_call(self.company, NUMBER, 'test_optout')
         self.assert_refused(self.refused(), 'consent_revoked')
 
+    def test_consent_dated_in_the_future_is_rejected(self):
+        with self.assertRaises(ValidationError):
+            self.grant(when=datetime.now() + timedelta(days=30))
+
     def test_revoked_consent_cannot_be_changed_or_deleted(self):
         consent = self.grant()
         with self.assertRaises(UserError):

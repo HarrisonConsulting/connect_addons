@@ -80,6 +80,13 @@ class ContactConsent(models.Model):
             if not (row.wording or '').strip():
                 raise ValidationError(_('Consent needs the exact words the person agreed to.'))
 
+    @api.constrains('granted_at')
+    def _check_granted_at(self):
+        now = fields.Datetime.now()
+        for row in self:
+            if row.granted_at and row.granted_at > now:
+                raise ValidationError(_('Consent cannot be dated after the moment it is recorded.'))
+
     @api.constrains('phone_e164')
     def _check_phone(self):
         for row in self:
@@ -159,7 +166,10 @@ class ContactConsent(models.Model):
 
     @api.model
     def _revoked_since(self, company_id, subject, e164, granted_at):
-        """An opt-out, a do-not-call entry or a blacklisting after ``granted_at``."""
+        """An opt-out, a do-not-call entry or a blacklisting after ``granted_at``.
+
+        A blacklist entry counts from its last write, so an entry reactivated
+        after the grant ends it too."""
         if not subject:
             return True
         if self.env['connect.contact.revocation'].sudo().search_count([
@@ -171,6 +181,6 @@ class ContactConsent(models.Model):
             return True
         if 'phone.blacklist' in self.env:
             return bool(self.env['phone.blacklist'].sudo().search_count([
-                ('number', '=', e164), ('active', '=', True), ('create_date', '>=', granted_at),
+                ('number', '=', e164), ('active', '=', True), ('write_date', '>=', granted_at),
             ], limit=1))
         return False

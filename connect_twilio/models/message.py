@@ -474,12 +474,7 @@ class ConnectMessage(models.Model):
                     outgoing_callerid=rec.from_number or None,
                 )
             except ContactRefused as refusal:
-                logger.info('Retry of message %s refused: %s', rec.id, refusal.decision.get('code'))
-                rec.write({
-                    'has_error': True,
-                    'error_code': refusal.decision.get('code') or False,
-                    'error_message': refusal.decision.get('user_message') or str(refusal),
-                })
+                rec._record_retry_refusal(refusal)
             except ValidationError:
                 raise
             except Exception as e:

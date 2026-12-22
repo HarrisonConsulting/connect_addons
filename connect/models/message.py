@@ -282,3 +282,13 @@ class ConnectMessage(models.Model):
                 continue
             logger.warning('action_retry: send() not implemented in core module. Integration module should override.')
         return True
+
+    def _record_retry_refusal(self, refusal):
+        """Record on this message that the contact gate refused its retry."""
+        self.ensure_one()
+        logger.info('Retry of message %s refused: %s', self.id, refusal.decision.get('code'))
+        self.write({
+            'has_error': True,
+            'error_code': refusal.decision.get('code') or False,
+            'error_message': refusal.decision.get('user_message') or str(refusal),
+        })

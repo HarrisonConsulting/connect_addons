@@ -8,7 +8,7 @@ from unittest.mock import patch, MagicMock
 
 from odoo.tests import TransactionCase, tagged
 
-from .test_callout_battle import admit_every_contact
+from odoo.addons.connect_twilio.tests.campaign.test_callout_battle import admit_every_contact
 
 
 def _mock_get_param(key, default=None):

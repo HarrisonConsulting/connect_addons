@@ -4,7 +4,7 @@ each falling back to the prompt seeded under this module."""
 
 from odoo import fields, models
 
-from .audio_referrer_mixin import SELECTABLE_AUDIO_STATES
+from .audio_referrer_mixin import SELECTABLE_AUDIO_STATES, URL_PLAYABLE_AUDIO_SOURCES
 
 
 class ConnectQueue(models.Model):

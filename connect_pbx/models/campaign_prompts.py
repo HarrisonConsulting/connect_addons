@@ -5,6 +5,7 @@ contact hears before its message."""
 import logging
 
 from odoo import api, fields, models
+from odoo.addons.connect.models.settings import debug
 
 from .audio_referrer_mixin import SELECTABLE_AUDIO_STATES
 

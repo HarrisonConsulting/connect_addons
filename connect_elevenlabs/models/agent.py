@@ -10,7 +10,7 @@ import requests
 from elevenlabs.core.api_error import ApiError
 from elevenlabs.types import AgentPlatformSettingsRequestModel, ConversationalConfig
 from odoo import api, fields, models, release, tools
-from odoo.addons.connect.models.settings import debug
+from odoo.addons.connect.models.settings import HTTP_API_TIMEOUT, debug
 from odoo.addons.connect_twilio.models.twiml import pretty_xml
 from odoo.exceptions import UserError, ValidationError
 from pydantic.warnings import PydanticDeprecatedSince20
@@ -938,7 +938,7 @@ class ElevenlabsAgent(models.Model):
                 "name": self.knowledge_base_name,
                 "text": self.knowledge_base_note,
             }
-            requests.patch(url, headers=headers, json=payload)
+            requests.patch(url, headers=headers, json=payload, timeout=HTTP_API_TIMEOUT)
         elif self.knowledge_base_note and not self.knowledge_base_id:
             self.create_elevenlabs_knowledge_base()
         return True
@@ -952,7 +952,7 @@ class ElevenlabsAgent(models.Model):
             )
             url = f"https://api.elevenlabs.io/v1/convai/knowledge-base/{self.knowledge_base_id}"
             headers = {"Content-Type": "application/json", "xi-api-key": key}
-            requests.delete(url, headers=headers)
+            requests.delete(url, headers=headers, timeout=HTTP_API_TIMEOUT)
             self.with_context(skip_elevenlabs=True).write(
                 {"knowledge_base_id": None}
             )

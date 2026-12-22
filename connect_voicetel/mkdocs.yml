@@ -10,6 +10,7 @@ nav:
     - Users, SIP & Browser Phone: users-and-sip.md
     - Numbers & Call Routing: numbers-and-routing.md
     - Call Flows & VoiceML Apps: call-flows-voiceml.md
+    - Queues and their live proof: queue-live-proof.md
     - Messaging (SMS): messaging.md
     - Webhooks & Security: webhooks-security.md
     - Maintenance: maintenance.md

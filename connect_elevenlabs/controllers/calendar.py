@@ -8,10 +8,9 @@ from zoneinfo import ZoneInfo
 
 from werkzeug.exceptions import Unauthorized
 
-from odoo import http, release
+from odoo import http
 
 logger = logging.getLogger(__name__)
-route_type = "json" if release.version_info[0] < 19.0 else 'jsonrpc'
 
 class CalendarController(http.Controller):
 
@@ -30,7 +29,7 @@ class CalendarController(http.Controller):
         logger.info('Tool token check passed')
         return True
 
-    @http.route('/connect_elevenlabs/get_available_slots', methods=['POST'], type=route_type, auth='public',
+    @http.route('/connect_elevenlabs/get_available_slots', methods=['POST'], type='jsonrpc', auth='public',
                 csrf=False)
     def get_available_slots(self):
         logger.info('Incoming request: /connect_elevenlabs/get_available_slots')
@@ -82,7 +81,7 @@ class CalendarController(http.Controller):
         logger.info('Available slots: %s', free_intervals)
         return free_intervals
 
-    @http.route('/connect_elevenlabs/create_event', methods=['POST'], type=route_type, auth='public',
+    @http.route('/connect_elevenlabs/create_event', methods=['POST'], type='jsonrpc', auth='public',
                 csrf=False)
     def create_event(self):
         logger.info('Incoming request: /connect_elevenlabs/create_event')
@@ -123,14 +122,14 @@ class CalendarController(http.Controller):
         })
         return {'status': 201, 'detail': 'Event successfully created'}
 
-    @http.route('/connect_elevenlabs/get_current_date', methods=['POST'], type=route_type, auth='public', csrf=False)
+    @http.route('/connect_elevenlabs/get_current_date', methods=['POST'], type='jsonrpc', auth='public', csrf=False)
     def get_current_date(self):
         logger.info('Incoming request: /connect_elevenlabs/get_current_date')
         if not self.check_tool_token():
             raise Unauthorized()
         return {'current_date': str(datetime.now())}
 
-    @http.route('/connect_elevenlabs/get_meetings', methods=['POST'], type=route_type, auth='public',
+    @http.route('/connect_elevenlabs/get_meetings', methods=['POST'], type='jsonrpc', auth='public',
                 csrf=False)
     def get_meetings(self):
         logger.info('Incoming request: /connect_elevenlabs/get_meetings')
@@ -146,7 +145,7 @@ class CalendarController(http.Controller):
         ).read(['id', 'name', 'start', 'stop', 'user_id', 'location', 'description'])
         return {'status': 200, 'meetings': events}
 
-    @http.route('/connect_elevenlabs/remove_meeting', methods=['POST'], type=route_type, auth='public',
+    @http.route('/connect_elevenlabs/remove_meeting', methods=['POST'], type='jsonrpc', auth='public',
                 csrf=False)
     def remove_meeting(self):
         logger.info('Incoming request: /connect_elevenlabs/remove_meeting')

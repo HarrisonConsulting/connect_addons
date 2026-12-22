@@ -1,7 +1,7 @@
 import logging
 import re
 
-from odoo import api, fields, models, release, _
+from odoo import api, fields, models, _
 from odoo.exceptions import UserError
 
 logger = logging.getLogger(__name__)
@@ -395,11 +395,5 @@ class FreeSwitchParkingSlot(models.Model):
             'exten': self.exten,
             'is_occupied': self.is_occupied,
         }
-        if release.version_info[0] < 15:
-            import json
-            self.env['bus.bus'].sendone(
-                'connect_actions',
-                json.dumps({'action': 'parking_state_changed', 'payload': payload}))
-        else:
-            self.env['bus.bus']._sendone(
-                'connect_actions', 'parking_state_changed', payload)
+        self.env['bus.bus']._sendone(
+            'connect_actions', 'parking_state_changed', payload)

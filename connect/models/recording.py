@@ -9,7 +9,7 @@ from datetime import timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from tempfile import NamedTemporaryFile
 
-from odoo import _, fields, models, api, release, SUPERUSER_ID
+from odoo import _, fields, models, api, SUPERUSER_ID
 from odoo.exceptions import AccessError, ValidationError
 
 from .carrier_copy import PROVIDER_DELETE_BATCH, redact_urls
@@ -101,10 +101,7 @@ class Recording(models.Model):
     duration_human = fields.Char(compute='_get_duration_human')
     start_time = fields.Datetime()
     status = fields.Char()
-    if release.version_info[0] >= 17.0:
-        recording_widget = fields.Html(compute='_get_recording_widget', string='Recording', sanitize=False)
-    else:
-        recording_widget = fields.Char(compute='_get_recording_widget', string='Recording')
+    recording_widget = fields.Html(compute='_get_recording_widget', string='Recording', sanitize=False)
     transcript = fields.Text()
     transcription_token = fields.Char()
     transcription_error = fields.Char(

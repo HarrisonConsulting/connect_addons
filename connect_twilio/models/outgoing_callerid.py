@@ -2,9 +2,8 @@
 import logging
 import re
 from urllib.parse import urljoin
-from odoo import fields, models, api, release
-if release.version_info[0] >= 19:
-    from odoo.models import Constraint
+from odoo import fields, models, api
+from odoo.models import Constraint
 from odoo.exceptions import ValidationError
 from odoo.addons.connect.models.settings import debug
 from .settings import format_connect_response
@@ -32,10 +31,7 @@ class OutgoingCallerID(models.Model):
     status = fields.Char(readonly=True)
     validation_code = fields.Char(readonly=True)
 
-    if release.version_info[0] >= 19:
-        _number_uniq = Constraint('UNIQUE(number)', 'This number is already used!')
-    else:
-        _sql_constraints = [('number_uniq', 'UNIQUE(number)', 'This number is already used!')]
+    _number_uniq = Constraint('UNIQUE(number)', 'This number is already used!')
 
     def _get_name(self):
         for rec in self:

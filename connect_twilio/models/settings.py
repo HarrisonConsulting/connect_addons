@@ -3,7 +3,7 @@ import logging
 import re
 from urllib.parse import quote, urljoin, urlparse
 
-from odoo import fields, models, api, release
+from odoo import fields, models, api
 from odoo.exceptions import ValidationError
 from twilio.request_validator import RequestValidator
 from twilio.rest import Client
@@ -522,7 +522,4 @@ class Settings(models.Model):
             self.with_context(
                 skip_protected_fields=True
             ).sudo().write(changed_fields)
-        if release.version_info[0] >= 17:
-            self.env.registry.clear_cache()
-        else:
-            self.clear_caches()
+        self.env.registry.clear_cache()

@@ -1,9 +1,8 @@
 # -*- coding: utf-8 -*-
 import logging
-from odoo import fields, models, api, release
+from odoo import fields, models, api
 from odoo.exceptions import ValidationError
-if release.version_info[0] >= 19:
-    from odoo.models import Constraint
+from odoo.models import Constraint
 from twilio.twiml.voice_response import VoiceResponse
 
 logger = logging.getLogger(__name__)
@@ -33,12 +32,7 @@ class Exten(models.Model):
     is_published = fields.Boolean('Published')
     dialplan = fields.Text('Dialplan', compute='_get_dialplan', readonly=True)
 
-    if release.version_info[0] >= 19:
-        _number_uniq = Constraint('UNIQUE(number)', 'This extension number is already defined!')
-    else:
-        _sql_constraints = [
-            ('number_uniq', 'UNIQUE(number)', 'This extension number is already defined!')
-        ]
+    _number_uniq = Constraint('UNIQUE(number)', 'This extension number is already defined!')
 
     @api.model
     def _dst_exten_field(self, dst):

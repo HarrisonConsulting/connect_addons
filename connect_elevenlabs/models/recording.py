@@ -2,7 +2,7 @@
 import io
 import logging
 
-from odoo import api, fields, models, release
+from odoo import api, fields, models
 from odoo.exceptions import UserError
 from odoo.addons.connect.models.carrier_copy import redact_urls
 from odoo.addons.connect.models.media_fetch import RECORDING_MAX_BYTES, fetch_trusted_media
@@ -18,11 +18,8 @@ class Recording(models.Model):
     elevenlabs_summary = fields.Text(readonly=True)
     elevenlabs_media_file = fields.Binary()
     list_summary = fields.Html(compute='_compute_list_summary', string='List Summary')
-    if release.version_info[0] >= 17.0:
-        elevenlabs_recording_widget = fields.Html(compute='_elevenlabs_recording_widget',
-                                                  sanitize=False)
-    else:
-        elevenlabs_recording_widget = fields.Char(compute='_elevenlabs_recording_widget')
+    elevenlabs_recording_widget = fields.Html(compute='_elevenlabs_recording_widget',
+                                              sanitize=False)
 
     def _elevenlabs_recording_widget(self):
         for rec in self:

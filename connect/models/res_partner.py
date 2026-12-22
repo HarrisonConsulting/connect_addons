@@ -2,7 +2,7 @@ import logging
 import phonenumbers
 import re
 from phonenumbers import phonenumberutil
-from odoo import models, fields, api, release
+from odoo import models, fields, api
 from .settings import debug
 
 logger = logging.getLogger(__name__)
@@ -81,8 +81,7 @@ class Partner(models.Model):
         compute='_compute_connect_ai_consent_count', string='AI consent',
         help='How many consent records this person has for AI voice calls.')
     connect_user = fields.Many2one('connect.user', compute='_get_connect_user')
-    if release.version_info[0] >= 19:
-        mobile = fields.Char()
+    mobile = fields.Char()
 
     def _get_connect_user(self):
         for rec in self:
@@ -250,14 +249,8 @@ class Partner(models.Model):
                 )
 
     def _phone_format(self, number=None, country=None, company=None, force_format='E164', **kwargs):
-        version_info = release.version_info
-        if version_info[0] < 16:
-            return super(Partner, self)._phone_format(number, country=country, company=company)
-        elif version_info[0] == 16:
-            return super(Partner, self)._phone_format(number, country=country, company=company, force_format=force_format)
-        else:
-            fname = kwargs.get('fname', False)
-            return super(Partner, self)._phone_format(fname=fname, number=number, country=country, force_format=force_format)
+        fname = kwargs.get('fname', False)
+        return super(Partner, self)._phone_format(fname=fname, number=number, country=country, force_format=force_format)
 
     @api.model
     def api_get_partner(self, number):

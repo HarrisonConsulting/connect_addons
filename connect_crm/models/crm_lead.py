@@ -2,7 +2,7 @@
 import logging
 from phonenumbers import phonenumberutil
 import phonenumbers
-from odoo import api, models, tools, fields, release
+from odoo import api, models, tools, fields
 from odoo.exceptions import ValidationError, UserError
 from odoo.addons.connect.models.settings import debug, MAX_EXTEN_LEN
 from odoo.addons.connect.models.res_partner import strip_number
@@ -32,8 +32,7 @@ class Lead(models.Model):
         return self.create(data)
 
     connect_calls = fields.One2many('connect.call', 'lead')
-    if release.version_info[0] >= 19:
-        mobile = fields.Char()
+    mobile = fields.Char()
     connect_calls_count = fields.Integer(
         compute='_get_connect_calls_count', string='Calls', store=True)
     phone_normalized = fields.Char(compute='_get_phone_normalized',
@@ -44,19 +43,13 @@ class Lead(models.Model):
     def write(self, values):
         res = super(Lead, self).write(values)
         if res:
-            if release.version_info[0] >= 17:
-                self.env.registry.clear_cache()
-            else:
-                self.clear_caches()
+            self.env.registry.clear_cache()
         return res
 
     def unlink(self):
         res = super(Lead, self).unlink()
         if res:
-            if release.version_info[0] >= 17:
-                self.env.registry.clear_cache()
-            else:
-                self.clear_caches()
+            self.env.registry.clear_cache()
         return res
 
     @api.model_create_multi
@@ -75,44 +68,20 @@ class Lead(models.Model):
         else:
             recs = super(Lead, self).create(vals_list)
         if recs:
-            if release.version_info[0] >= 17:
-                self.env.registry.clear_cache()
-            else:
-                self.clear_caches()
+            self.env.registry.clear_cache()
         return recs
 
     @api.depends('phone', 'mobile', 'country_id', 'partner_id', 'partner_id.phone', 'partner_id.mobile')
     def _get_phone_normalized(self):
         for rec in self:
-            if release.version_info[0] >= 14:
-                if rec.phone:
-                    rec.phone_normalized = self.env['res.partner']._normalize_phone(rec.phone)
-                else:
-                    rec.phone_normalized = False
-                if rec.mobile:
-                    rec.mobile_normalized = self.env['res.partner']._normalize_phone(rec.mobile)
-                else:
-                    rec.mobile_normalized = False
+            if rec.phone:
+                rec.phone_normalized = self.env['res.partner']._normalize_phone(rec.phone)
             else:
-                if rec.partner_id:
-                    if rec.partner_address_phone:
-                        rec.phone_normalized = self.env['res.partner']._normalize_phone(
-                            rec.partner_address_phone)
-                    else:
-                        rec.phone_normalized = False
-                    if rec.mobile:
-                        rec.mobile_normalized = self.env['res.partner']._normalize_phone(rec.mobile)
-                    else:
-                        rec.mobile_normalized = False
-                else:
-                    if rec.phone:
-                        rec.phone_normalized = self.env['res.partner']._normalize_phone(rec.phone)
-                    else:
-                        rec.phone_normalized = False
-                    if rec.mobile:
-                        rec.mobile_normalized = self.env['res.partner']._normalize_phone(rec.mobile)
-                    else:
-                        rec.mobile_normalized = False
+                rec.phone_normalized = False
+            if rec.mobile:
+                rec.mobile_normalized = self.env['res.partner']._normalize_phone(rec.mobile)
+            else:
+                rec.mobile_normalized = False
 
     @api.depends('connect_calls')
     def _get_connect_calls_count(self):

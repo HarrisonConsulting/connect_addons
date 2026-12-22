@@ -5,15 +5,14 @@ import logging
 
 from werkzeug.exceptions import Unauthorized
 
-from odoo import http, release
+from odoo import http
 from odoo.addons.connect_elevenlabs.controllers.main import ConnectElevenlabsController
 
 logger = logging.getLogger(__name__)
-route_type = "json" if release.version_info[0] < 19.0 else 'jsonrpc'
 
 class ConnectElevenlabsSaleController(ConnectElevenlabsController):
 
-    @http.route('/connect_elevenlabs_sale/create_partner', methods=['POST'], type=route_type,
+    @http.route('/connect_elevenlabs_sale/create_partner', methods=['POST'], type='jsonrpc',
                 auth='connect_elevenlabs_tool', csrf=False)
     def create_partner(self):
         if not self.check_tool_token():
@@ -39,7 +38,7 @@ class ConnectElevenlabsSaleController(ConnectElevenlabsController):
         }
 
 
-    @http.route('/connect_elevenlabs_sale/get_products', methods=['POST'], type=route_type,
+    @http.route('/connect_elevenlabs_sale/get_products', methods=['POST'], type='jsonrpc',
                 auth='connect_elevenlabs_tool', csrf=False)
     def get_products(self):
         if not self.check_tool_token():
@@ -59,7 +58,7 @@ class ConnectElevenlabsSaleController(ConnectElevenlabsController):
         logger.info('Available products: %s', json.dumps(res, indent=2))
         return res
 
-    @http.route('/connect_elevenlabs_sale/create_order', methods=['POST'], type=route_type,
+    @http.route('/connect_elevenlabs_sale/create_order', methods=['POST'], type='jsonrpc',
                 auth='connect_elevenlabs_tool', csrf=False)
     def create_order(self):
         if not self.check_tool_token():
@@ -92,7 +91,7 @@ class ConnectElevenlabsSaleController(ConnectElevenlabsController):
         return {'order_name': order.name}
 
 
-    @http.route('/connect_elevenlabs_sale/get_order', methods=['POST'], type=route_type,
+    @http.route('/connect_elevenlabs_sale/get_order', methods=['POST'], type='jsonrpc',
                 auth='connect_elevenlabs_tool', csrf=False)
     def get_order(self):
         if not self.check_tool_token():
@@ -137,7 +136,7 @@ class ConnectElevenlabsSaleController(ConnectElevenlabsController):
         logger.info('Sale Order data for partner %s: %s', data.get('partner_id'), json.dumps(orders))
         return json.dumps(orders)
 
-    @http.route('/connect_elevenlabs_sale/get_orders', methods=['POST'], type=route_type,
+    @http.route('/connect_elevenlabs_sale/get_orders', methods=['POST'], type='jsonrpc',
                 auth='connect_elevenlabs_tool', csrf=False)
     def get_orders(self):
         if not self.check_tool_token():

@@ -1,9 +1,8 @@
 import logging
 import random
 import uuid
-from odoo import models, fields, api, tools, release
-if release.version_info[0] >= 19:
-    from odoo.models import Constraint
+from odoo import models, fields, api, tools
+from odoo.models import Constraint
 
 logger = logging.getLogger(__name__)
 
@@ -22,12 +21,7 @@ class ResUser(models.Model):
         'connect.user', compute='_get_connect_user', compute_sudo=True)
     pin_code = fields.Char(string='PIN code')
 
-    if release.version_info[0] >= 19:
-        _user_pin_code_unique = Constraint('UNIQUE(pin_code)', 'This PIN code is already used!')
-    else:
-        _sql_constraints = [
-            ('user_pin_code_unique', 'UNIQUE(pin_code)', 'This PIN code is already used!'),
-        ]
+    _user_pin_code_unique = Constraint('UNIQUE(pin_code)', 'This PIN code is already used!')
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -54,25 +48,14 @@ class ResUser(models.Model):
         if not notify_uid:
             notify_uid = self.env.uid
 
-        if release.version_info[0] < 15:
-            self.env['bus.bus'].sendone(
-                'connect_actions_{}'.format(notify_uid),
-                {
-                    'action': 'notify',
-                    'message': message,
-                    'title': title,
-                    'sticky': sticky,
-                    'warning': warning
-                })
-        else:
-            self.env['bus.bus']._sendone(
-                'connect_actions_{}'.format(notify_uid),
-                'connect_notify',
-                {
-                    'message': message,
-                    'title': title,
-                    'sticky': sticky,
-                    'warning': warning
-                })
+        self.env['bus.bus']._sendone(
+            'connect_actions_{}'.format(notify_uid),
+            'connect_notify',
+            {
+                'message': message,
+                'title': title,
+                'sticky': sticky,
+                'warning': warning
+            })
 
         return True

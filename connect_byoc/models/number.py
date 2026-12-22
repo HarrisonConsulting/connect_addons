@@ -3,7 +3,7 @@
 import logging
 import re
 from urllib.parse import urljoin
-from odoo import fields, models, api, release
+from odoo import fields, models, api
 from odoo.exceptions import ValidationError
 from twilio.twiml.voice_response import Client, Dial, VoiceResponse
 from odoo.addons.connect.models.settings import format_connect_response, debug

@@ -2,7 +2,7 @@
 import logging
 
 import requests
-from odoo import fields, models, api, release
+from odoo import fields, models, api
 from odoo.exceptions import ValidationError
 
 from . import s3_utils
@@ -346,8 +346,5 @@ class Settings(models.Model):
                 )
         if changed_fields:
             self.with_context(skip_protected_fields=True).sudo().write(changed_fields)
-        if release.version_info[0] >= 17:
-            self.env.registry.clear_cache()
-        else:
-            self.clear_caches()
+        self.env.registry.clear_cache()
         return res

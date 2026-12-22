@@ -5,16 +5,15 @@ import logging
 
 from werkzeug.exceptions import Unauthorized
 
-from odoo import http, release
+from odoo import http
 from odoo.addons.connect_elevenlabs.controllers.main import ConnectElevenlabsController
 
 logger = logging.getLogger(__name__)
-route_type = "json" if release.version_info[0] < 19.0 else 'jsonrpc'
 
 
 class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
 
-    @http.route('/connect_elevenlabs_helpdesk/create_ticket', methods=['POST'], type=route_type,
+    @http.route('/connect_elevenlabs_helpdesk/create_ticket', methods=['POST'], type='jsonrpc',
                 auth='connect_elevenlabs_tool', csrf=False)
     def helpdesk_create_ticket(self):
         if not self.check_tool_token():
@@ -54,7 +53,7 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
             'message': 'Ticket created successfully'
         }
 
-    @http.route('/connect_elevenlabs_helpdesk/search_tickets', methods=['POST'], type=route_type,
+    @http.route('/connect_elevenlabs_helpdesk/search_tickets', methods=['POST'], type='jsonrpc',
                 auth='connect_elevenlabs_tool', csrf=False)
     def helpdesk_search_tickets(self):
         if not self.check_tool_token():
@@ -83,7 +82,7 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
         logger.info('Found %s tickets for partner %s', len(result), partner_id)
         return {'tickets': result}
 
-    @http.route('/connect_elevenlabs_helpdesk/fetch_ticket', methods=['POST'], type=route_type,
+    @http.route('/connect_elevenlabs_helpdesk/fetch_ticket', methods=['POST'], type='jsonrpc',
                 auth='connect_elevenlabs_tool', csrf=False)
     def helpdesk_fetch_ticket(self):
         if not self.check_tool_token():
@@ -112,7 +111,7 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
         logger.info('Fetched ticket %s: %s', ticket_id, result)
         return result
 
-    @http.route('/connect_elevenlabs_helpdesk/update_ticket', methods=['POST'], type=route_type,
+    @http.route('/connect_elevenlabs_helpdesk/update_ticket', methods=['POST'], type='jsonrpc',
                 auth='connect_elevenlabs_tool', csrf=False)
     def helpdesk_update_ticket(self):
         if not self.check_tool_token():
@@ -143,7 +142,7 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
             return {'message': 'Ticket updated successfully', 'ticket_id': ticket.id}
         return {'message': 'No updates provided', 'ticket_id': ticket.id}
 
-    @http.route('/connect_elevenlabs_helpdesk/ticket_activity', methods=['POST'], type=route_type,
+    @http.route('/connect_elevenlabs_helpdesk/ticket_activity', methods=['POST'], type='jsonrpc',
                 auth='connect_elevenlabs_tool', csrf=False)
     def helpdesk_ticket_activity(self):
         if not self.check_tool_token():

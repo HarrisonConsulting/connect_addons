@@ -1,7 +1,7 @@
 import logging
 from datetime import timedelta
 from .media_html import audio_player
-from odoo import fields, models, api, release, SUPERUSER_ID
+from odoo import fields, models, api, SUPERUSER_ID
 from .settings import debug
 from ..tools.contact_contract import CATEGORIES
 
@@ -26,10 +26,7 @@ class Call(models.Model):
         compute='_compute_recording_transcription_error', string='Transcript failed',
         help='Why the latest recording could not be transcribed.')
     transcript = fields.Text(default='')
-    if release.version_info[0] >= 17.0:
-        recording_widget = fields.Html(compute='_get_recording_data', sanitize=False)
-    else:
-        recording_widget = fields.Char(compute='_get_recording_data')
+    recording_widget = fields.Html(compute='_get_recording_data', sanitize=False)
     recording_icon = fields.Html(compute='_get_recording_data', string='R')
     summary = fields.Html()
     called = fields.Char(readonly=True)
@@ -72,10 +69,7 @@ class Call(models.Model):
     voicemail_url = fields.Char(readonly=True)
     voicemail_duration = fields.Integer(readonly=True)
     voicemail_icon = fields.Html(compute='_get_voicemail_icon', string='V', store=True)
-    if release.version_info[0] >= 17.0:
-        voicemail_widget = fields.Html(compute='_get_voicemail_widget', string='VoiceMail', sanitize=False)
-    else:
-        voicemail_widget = fields.Char(compute='_get_voicemail_widget', string='VoiceMail')
+    voicemail_widget = fields.Html(compute='_get_voicemail_widget', string='VoiceMail', sanitize=False)
     ref = fields.Reference(selection=[('res.partner', 'Partner')], compute='_get_ref')
     # The record a click-to-call was started from (any mail.thread model).
     # Its chatter, and its contact's, receive the call log and the summary.
@@ -554,10 +548,7 @@ class Call(models.Model):
 
     def register_summary_to_rec(self, rec, summary):
         try:
-            if release.version_info[0] < 14:
-                rec.sudo(SUPERUSER_ID).message_post(body=summary)
-            else:
-                rec.with_user(SUPERUSER_ID).message_post(body=summary)
+            rec.with_user(SUPERUSER_ID).message_post(body=summary)
         except Exception as e:
             logger.error('Cannot register summary: %s', e)
 

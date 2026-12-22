@@ -1,4 +1,4 @@
-from odoo import models, fields, release, api
+from odoo import models, fields, api
 
 
 class Call(models.Model):
@@ -8,10 +8,7 @@ class Call(models.Model):
     elevenlabs_summary = fields.Html(readonly=True)
     elevenlabs_transcript = fields.Text(compute='_get_elevenlabs_recording_data')
     elevenlabs_conversation_id = fields.Char(readonly=True)
-    if release.version_info[0] >= 17.0:
-        elevenlabs_recording_widget = fields.Html(compute='_get_elevenlabs_recording_data', sanitize=False, string='Agent Recording')
-    else:
-        elevenlabs_recording_widget = fields.Char(compute='_get_elevenlabs_recording_data', string='Agent Recording')
+    elevenlabs_recording_widget = fields.Html(compute='_get_elevenlabs_recording_data', sanitize=False, string='Agent Recording')
 
 
     def _get_recording_data(self):

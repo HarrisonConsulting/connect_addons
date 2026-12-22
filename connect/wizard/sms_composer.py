@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
-import re
 
-from odoo import api, fields, models, release
+from odoo import api, fields, models
 
 
 class SendSMS(models.TransientModel):
@@ -56,10 +55,7 @@ class SendSMS(models.TransientModel):
 
     def _action_send_sms(self):
         number = self.recipient_single_number or self.recipient_single_number_itf
-        if release.version_info[0] < 17:
-            number = re.sub(r"[^\d+]+", "", number)
-        else:
-            number = self._phone_format(number=number)
+        number = self._phone_format(number=number)
         self.env['connect.message'].send(
             number, self.body, self.res_id, self.res_model,
             self._outgoing_callerid_to_send())

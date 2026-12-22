@@ -3,7 +3,7 @@
 import logging
 from phonenumbers import phonenumberutil
 import phonenumbers
-from odoo import api, models, tools, fields, release
+from odoo import api, models, tools, fields
 from odoo.exceptions import ValidationError, UserError
 from odoo.addons.connect.models.settings import debug, MAX_EXTEN_LEN
 from odoo.addons.connect.models.res_partner import strip_number
@@ -31,10 +31,7 @@ class Ticket(models.Model):
             call = self.env['connect.call'].sudo().browse(self.env.context['connect_call_id'])
             call.ticket = recs[0]
         if recs:
-            if release.version_info[0] >= 17:
-                self.env.registry.clear_cache()
-            else:
-                self.clear_caches()
+            self.env.registry.clear_cache()
         return recs
 
     @api.depends('partner_phone')

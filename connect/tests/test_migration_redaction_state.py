@@ -8,7 +8,7 @@ from odoo.tests import TransactionCase, tagged
 
 
 def _migration():
-    path = Path(__file__).parents[1] / 'migrations' / '19.0.4.8.0' / 'post-migrate.py'
+    path = Path(__file__).parents[1] / 'migrations' / '19.0.4.8.2' / 'post-migrate.py'
     spec = importlib.util.spec_from_file_location('connect_redaction_state_migration', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """connect_portal message-handling tests.
 
-The portal reuses connect_enqueue's chat/email controllers and bus. The
+The portal reuses the queue engine's chat/email controllers and bus. The
 security-critical property is that the IDOR on the agent action routes
 (chat resolve / email mark-done) is closed: a request may only act on a
 task the caller actually holds. These tests pin that boundary down.
@@ -56,7 +56,7 @@ class TestPortalMessages(HttpCase):
     def test_chat_resolve_forbidden_for_non_owner(self):
         """Agent A cannot resolve agent B's chat task (IDOR closed)."""
         self.authenticate('msga@example.com', 'msga@example.com')
-        res = self._call('/connect_enqueue/chat/resolve',
+        res = self._call('/connect/queue/chat/resolve',
                          {'task_id': self.chat_task.id})
         self.assertFalse(res.get('success'))
         self.assertEqual(res.get('error'), 'forbidden')
@@ -65,20 +65,20 @@ class TestPortalMessages(HttpCase):
         """Agent B (the holder) passes the ownership gate (no reservation →
         noop, but not forbidden)."""
         self.authenticate('msgb@example.com', 'msgb@example.com')
-        res = self._call('/connect_enqueue/chat/resolve',
+        res = self._call('/connect/queue/chat/resolve',
                          {'task_id': self.chat_task.id})
         self.assertTrue(res.get('success'))
 
     def test_email_mark_done_forbidden_for_non_owner(self):
         self.authenticate('msga@example.com', 'msga@example.com')
-        res = self._call('/connect_enqueue/email/mark_done',
+        res = self._call('/connect/queue/email/mark_done',
                          {'task_id': self.email_task.id})
         self.assertFalse(res.get('success'))
         self.assertEqual(res.get('error'), 'forbidden')
 
     def test_email_mark_read_forbidden_for_non_owner(self):
         self.authenticate('msga@example.com', 'msga@example.com')
-        res = self._call('/connect_enqueue/email/mark_read',
+        res = self._call('/connect/queue/email/mark_read',
                          {'task_id': self.email_task.id})
         self.assertEqual(res.get('error'), 'forbidden')
 
@@ -92,7 +92,7 @@ class TestPortalMessages(HttpCase):
         })
         self.env.flush_all()
         self.authenticate('noagent@example.com', 'noagent@example.com')
-        res = self._call('/connect_enqueue/chat/resolve',
+        res = self._call('/connect/queue/chat/resolve',
                          {'task_id': self.chat_task.id})
         self.assertEqual(res.get('error'), 'forbidden')
 

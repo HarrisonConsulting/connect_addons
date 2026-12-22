@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """connect_portal agent-console tests.
 
-The console reuses the existing connect_enqueue agent/work controllers and the
+The console reuses the existing queue engine agent/work controllers and the
 bus channel; the portal only adds the gated page + frontend shell. These tests
 assert the page renders for an agent and that the reused agent controller is
 reachable by a portal agent (the reuse claim — no new data endpoints).
@@ -42,11 +42,11 @@ class TestPortalConsole(HttpCase):
         self.assertEqual(resp.status_code, 200)
 
     def test_reused_agent_controller_reachable(self):
-        """A portal agent reaches the existing /connect_enqueue/agent/state
+        """A portal agent reaches the existing /connect/queue/agent/state
         controller unchanged — the reuse the console depends on."""
         self.authenticate('consagent@example.com', 'consagent@example.com')
         resp = self.url_open(
-            '/connect_enqueue/agent/state',
+            '/connect/queue/agent/state',
             data=json.dumps({'jsonrpc': '2.0', 'method': 'call', 'params': {}}),
             headers={'Content-Type': 'application/json'})
         self.assertEqual(resp.status_code, 200)

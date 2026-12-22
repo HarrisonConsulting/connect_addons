@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Connect Portal',
-    'version': '19.0.1.2.16',
+    'version': '19.0.2.0.0',
     'category': 'Phone',
     'summary': 'Third-party phone support: external portal agents on the Connect queue engine',
     'description': """
@@ -19,13 +19,13 @@ Included: the ``group_connect_portal_agent`` security boundary (group, ACLs,
 self-scoped record rules) and ``res.users`` access gate; backend provisioning
 wizard; the voicemail portal (list, detail, play, transcript, stage, assign,
 email-to-voicemail); the agent console (presence, work items) reusing the
-relocated connect_enqueue components; and an in-portal softphone for answering
+queue engine's agent components; and an in-portal softphone for answering
 queue calls.
     """,
     'author': 'Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
     'license': 'Other proprietary',
-    'depends': ['connect', 'connect_pbx', 'connect_enqueue', 'portal', 'website'],
+    'depends': ['connect', 'connect_pbx', 'portal', 'website'],
     'data': [
         # Security: groups → ACLs → record rules
         'security/connect_portal_groups.xml',
@@ -43,21 +43,22 @@ queue calls.
             'connect_portal/static/src/components/portal_shell/*.xml',
             'connect_portal/static/src/components/voicemail/*.js',
             'connect_portal/static/src/components/voicemail/*.xml',
-            # Shared agent components, authored once in connect_enqueue's
-            # core/common and compiled here into the frontend bundle too.
-            'connect_enqueue/static/src/core/common/activity/agent_activity_service.js',
-            'connect_enqueue/static/src/core/common/activity/activity.js',
-            'connect_enqueue/static/src/core/common/activity/activity.xml',
-            'connect_enqueue/static/src/core/common/activity/activity.scss',
-            'connect_enqueue/static/src/core/common/work_console/work_console.js',
-            'connect_enqueue/static/src/core/common/work_console/work_console.xml',
-            'connect_enqueue/static/src/core/common/work_console/work_console.scss',
-            'connect_enqueue/static/src/core/common/chat_panel/chat_panel.js',
-            'connect_enqueue/static/src/core/common/chat_panel/chat_panel.xml',
-            'connect_enqueue/static/src/core/common/chat_panel/chat_panel.scss',
-            'connect_enqueue/static/src/core/common/email_panel/email_panel.js',
-            'connect_enqueue/static/src/core/common/email_panel/email_panel.xml',
-            'connect_enqueue/static/src/core/common/email_panel/email_panel.scss',
+            # Shared agent components, authored once in connect's queue
+            # engine (the chat panel in connect_twilio) and compiled here into
+            # the frontend bundle too.
+            'connect/static/src/queue/core/common/activity/agent_activity_service.js',
+            'connect/static/src/queue/core/common/activity/activity.js',
+            'connect/static/src/queue/core/common/activity/activity.xml',
+            'connect/static/src/queue/core/common/activity/activity.scss',
+            'connect/static/src/queue/core/common/work_console/work_console.js',
+            'connect/static/src/queue/core/common/work_console/work_console.xml',
+            'connect/static/src/queue/core/common/work_console/work_console.scss',
+            'connect_twilio/static/src/queue/chat_panel/chat_panel.js',
+            'connect_twilio/static/src/queue/chat_panel/chat_panel.xml',
+            'connect_twilio/static/src/queue/chat_panel/chat_panel.scss',
+            'connect/static/src/queue/core/common/email_panel/email_panel.js',
+            'connect/static/src/queue/core/common/email_panel/email_panel.xml',
+            'connect/static/src/queue/core/common/email_panel/email_panel.scss',
             'connect_portal/static/src/components/cti/*.js',
             'connect_portal/static/src/components/console/*.js',
             'connect_portal/static/src/components/console/*.xml',

@@ -29,7 +29,7 @@ class TestPortalSupervision(TransactionCase):
         cls.supervisor = cls.env['res.users'].create({
             'name': 'Supervisor', 'login': 'supervisor@example.com',
             'group_ids': [Command.link(
-                cls.env.ref('connect_enqueue.group_connect_supervisor').id)],
+                cls.env.ref('connect.group_connect_supervisor').id)],
         })
         cls.team.write({'supervisor_ids': [Command.link(cls.supervisor.id)]})
 
@@ -52,7 +52,7 @@ class TestPortalSupervision(TransactionCase):
 
     def test_supervisor_is_team_scoped(self):
         self.assertIn(
-            self.env.ref('connect_enqueue.group_connect_supervisor_scoped'),
+            self.env.ref('connect.group_connect_supervisor_scoped'),
             self.supervisor.all_group_ids,
             'supervisor with a team should land in the scoped derived group')
 

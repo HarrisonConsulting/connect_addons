@@ -57,7 +57,7 @@
 
     <menuitem id="menu_connect_portal_agent_invite"
               name="Invite Portal Agent"
-              parent="connect_enqueue.agent_menu_root"
+              parent="connect.agent_menu_root"
               action="connect_portal_agent_invite_action"
               sequence="90"
               groups="connect.group_admin"/>

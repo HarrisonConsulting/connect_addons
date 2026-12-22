@@ -6,7 +6,7 @@
         Self-scoped record rules for group_connect_portal_agent.
 
         These MIRROR the group_connect_user self-only rules in
-        connect_enqueue/security/agent_record_rules.xml and connect's
+        connect/security/queue/agent_record_rules.xml and connect's
         user_record_rules.xml, but attached to the portal group. They are
         REQUIRED, not optional: a portal agent is in none of the existing
         Connect groups, so without a group-specific rule for a model the agent
@@ -21,7 +21,7 @@
         <!-- connect.agent: own row only -->
         <record id="portal_agent_self" model="ir.rule">
             <field name="name">Portal Agent: own agent row only</field>
-            <field name="model_id" ref="connect_enqueue.model_connect_agent"/>
+            <field name="model_id" ref="connect.model_connect_agent"/>
             <field name="domain_force">[('user_id', '=', user.id)]</field>
             <field name="groups" eval="[Command.link(ref('group_connect_portal_agent'))]"/>
             <field name="perm_read" eval="True"/>
@@ -33,7 +33,7 @@
         <!-- connect.agent.activity.log: own logs -->
         <record id="portal_agent_activity_log_self" model="ir.rule">
             <field name="name">Portal Agent: own activity logs</field>
-            <field name="model_id" ref="connect_enqueue.model_connect_agent_activity_log"/>
+            <field name="model_id" ref="connect.model_connect_agent_activity_log"/>
             <field name="domain_force">[('agent_id.user_id', '=', user.id)]</field>
             <field name="groups" eval="[Command.link(ref('group_connect_portal_agent'))]"/>
             <field name="perm_read" eval="True"/>
@@ -45,7 +45,7 @@
         <!-- connect.agent.queue: own assignments -->
         <record id="portal_agent_queue_self" model="ir.rule">
             <field name="name">Portal Agent: own queue assignments</field>
-            <field name="model_id" ref="connect_enqueue.model_connect_agent_queue"/>
+            <field name="model_id" ref="connect.model_connect_agent_queue"/>
             <field name="domain_force">[('agent_id.user_id', '=', user.id)]</field>
             <field name="groups" eval="[Command.link(ref('group_connect_portal_agent'))]"/>
             <field name="perm_read" eval="True"/>
@@ -57,7 +57,7 @@
         <!-- connect.agent.skill: own skills -->
         <record id="portal_agent_skill_self" model="ir.rule">
             <field name="name">Portal Agent: own skills</field>
-            <field name="model_id" ref="connect_enqueue.model_connect_agent_skill"/>
+            <field name="model_id" ref="connect.model_connect_agent_skill"/>
             <field name="domain_force">[('agent_id.user_id', '=', user.id)]</field>
             <field name="groups" eval="[Command.link(ref('group_connect_portal_agent'))]"/>
             <field name="perm_read" eval="True"/>
@@ -69,7 +69,7 @@
         <!-- connect.agent.channel.capacity: own capacities -->
         <record id="portal_agent_channel_capacity_self" model="ir.rule">
             <field name="name">Portal Agent: own channel capacities</field>
-            <field name="model_id" ref="connect_enqueue.model_connect_agent_channel_capacity"/>
+            <field name="model_id" ref="connect.model_connect_agent_channel_capacity"/>
             <field name="domain_force">[('agent_id.user_id', '=', user.id)]</field>
             <field name="groups" eval="[Command.link(ref('group_connect_portal_agent'))]"/>
             <field name="perm_read" eval="True"/>
@@ -81,7 +81,7 @@
         <!-- connect.task: own assigned / last-agent tasks -->
         <record id="portal_task_self" model="ir.rule">
             <field name="name">Portal Agent: own assigned tasks</field>
-            <field name="model_id" ref="connect_enqueue.model_connect_task"/>
+            <field name="model_id" ref="connect.model_connect_task"/>
             <field name="domain_force">['|', ('assigned_agent_id.user_id', '=', user.id), ('last_agent_id.user_id', '=', user.id)]</field>
             <field name="groups" eval="[Command.link(ref('group_connect_portal_agent'))]"/>
             <field name="perm_read" eval="True"/>
@@ -93,7 +93,7 @@
         <!-- connect.task.reservation: own reservations -->
         <record id="portal_task_reservation_self" model="ir.rule">
             <field name="name">Portal Agent: own reservations</field>
-            <field name="model_id" ref="connect_enqueue.model_connect_task_reservation"/>
+            <field name="model_id" ref="connect.model_connect_task_reservation"/>
             <field name="domain_force">[('agent_id.user_id', '=', user.id)]</field>
             <field name="groups" eval="[Command.link(ref('group_connect_portal_agent'))]"/>
             <field name="perm_read" eval="True"/>

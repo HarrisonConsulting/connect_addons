@@ -3,19 +3,19 @@ import { Component, useState, onWillStart } from "@odoo/owl";
 import { registry } from "@web/core/registry";
 import { rpc } from "@web/core/network/rpc";
 import { PortalShell } from "../portal_shell/portal_shell";
-import { ActivityToggle } from "@connect_enqueue/core/common/activity/activity";
-import { WorkConsole } from "@connect_enqueue/core/common/work_console/work_console";
-import { ChatPanel } from "@connect_enqueue/core/common/chat_panel/chat_panel";
-import { EmailPanel } from "@connect_enqueue/core/common/email_panel/email_panel";
+import { ActivityToggle } from "@connect/queue/core/common/activity/activity";
+import { WorkConsole } from "@connect/queue/core/common/work_console/work_console";
+import { ChatPanel } from "@connect_twilio/queue/chat_panel/chat_panel";
+import { EmailPanel } from "@connect/queue/core/common/email_panel/email_panel";
 import { PortalSoftphone } from "./softphone";
 
 /**
  * Portal agent console — presence + work panes, no audio.
  *
  * Mounts the SAME ActivityToggle and WorkConsole components that the backend
- * softphone uses (relocated to connect_enqueue/static/src/core/common and
+ * softphone uses (relocated to connect/static/src/queue/core/common and
  * compiled into both bundles). They self-fetch via the existing
- * /connect_enqueue/agent/* and /work/* jsonrpc routes and subscribe to the
+ * /connect/queue/agent/* and /work/* jsonrpc routes and subscribe to the
  * connect_agent_{id} bus channel — all reused unchanged. This component only
  * provides the portal shell + layout around them.
  */

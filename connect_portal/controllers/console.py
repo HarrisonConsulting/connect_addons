@@ -2,8 +2,8 @@
 """Portal agent console page.
 
 Renders the OWL console that mounts the relocated ActivityToggle + WorkConsole.
-Presence and work-item data flow through the existing connect_enqueue
-controllers (/connect_enqueue/agent/*, /connect_enqueue/work/*) and the
+Presence and work-item data flow through the existing queue engine
+controllers (/connect/queue/agent/*, /connect/queue/work/*) and the
 connect_agent_{id} bus channel — reused unchanged. This controller only serves
 the gated page shell.
 """

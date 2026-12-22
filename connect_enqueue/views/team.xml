@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="team_action" model="ir.actions.act_window">
+        <field name="name">Teams</field>
+        <field name="path">connect-teams</field>
+        <field name="res_model">connect.team</field>
+        <field name="view_mode">list,form,kanban</field>
+    </record>
+
+    <record id="team_list" model="ir.ui.view">
+        <field name="name">connect.team_list</field>
+        <field name="model">connect.team</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="company_id" optional="hide"
+                       groups="base.group_multi_company"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Kanban view: each card summarizes membership counts (supervisors /
+         agents / queues) so admins get a glanceable team roster.
+         sample="1" renders pseudo-data when no real teams exist. -->
+    <record id="team_kanban" model="ir.ui.view">
+        <field name="name">connect.team_kanban</field>
+        <field name="model">connect.team</field>
+        <field name="arch" type="xml">
+            <kanban class="o_kanban_dashboard o_connect_team_kanban" sample="1">
+                <field name="name"/>
+                <field name="color"/>
+                <field name="active"/>
+                <field name="agent_count"/>
+                <field name="queue_count"/>
+                <field name="supervisor_count"/>
+                <templates>
+                    <t t-name="card">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <strong class="fs-5"><field name="name"/></strong>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-4 text-center">
+                                <div class="fw-bold fs-5"><field name="supervisor_count"/></div>
+                                <div class="text-muted small">Supervisors</div>
+                            </div>
+                            <div class="col-4 text-center">
+                                <div class="fw-bold fs-5"><field name="agent_count"/></div>
+                                <div class="text-muted small">Agents</div>
+                            </div>
+                            <div class="col-4 text-center">
+                                <div class="fw-bold fs-5"><field name="queue_count"/></div>
+                                <div class="text-muted small">Queues</div>
+                            </div>
+                        </div>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
+    <record id="team_form" model="ir.ui.view">
+        <field name="name">connect.team_form</field>
+        <field name="model">connect.team</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
+                    <!-- Statinfo buttons drill into the team's
+                         supervisors / agents / queues. -->
+                    <div class="oe_button_box" name="button_box">
+                        <button class="oe_stat_button" type="object"
+                                name="action_view_supervisors" icon="fa-user-secret"
+                                invisible="supervisor_count == 0">
+                            <field string="Supervisors" name="supervisor_count" widget="statinfo"/>
+                        </button>
+                        <button class="oe_stat_button" type="object"
+                                name="action_view_agents" icon="fa-users"
+                                invisible="agent_count == 0">
+                            <field string="Agents" name="agent_count" widget="statinfo"/>
+                        </button>
+                        <button class="oe_stat_button" type="object"
+                                name="action_view_queues" icon="fa-phone"
+                                invisible="queue_count == 0">
+                            <field string="Queues" name="queue_count" widget="statinfo"/>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" placeholder="e.g. Sales / Support / Retention / Billing"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="active" invisible="1"/>
+                            <field name="sequence"/>
+                            <field name="color" widget="color_picker"/>
+                        </group>
+                        <group>
+                            <field name="company_id"
+                                   groups="base.group_multi_company"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Supervisors" name="supervisors">
+                            <field name="supervisor_ids" widget="many2many_tags"/>
+                        </page>
+                        <page string="Agents" name="agents">
+                            <field name="agent_ids">
+                                <list>
+                                    <field name="display_name"/>
+                                    <field name="activity_id"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Queues" name="queues" invisible="not queue_ids">
+                            <field name="queue_ids" readonly="1">
+                                <list>
+                                    <field name="name"/>
+                                    <field name="strategy"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Description" name="description">
+                            <group col="1" colspan="2">
+                                <field name="description" nolabel="1"/>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="team_search" model="ir.ui.view">
+        <field name="name">connect.team_search</field>
+        <field name="model">connect.team</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="supervisor_ids"/>
+                <field name="agent_ids"/>
+                <filter name="active" string="Active"
+                        domain="[('active','=',True)]"/>
+                <filter name="archived" string="Archived"
+                        domain="[('active','=',False)]"/>
+            </search>
+        </field>
+    </record>
+
+    <menuitem id="team_menu"
+              parent="agent_menu_root"
+              name="Teams"
+              sequence="20"
+              action="team_action"
+              groups="connect.group_admin"/>
+
+</odoo>

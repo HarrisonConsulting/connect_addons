@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data>
+        <record id="park_slot_action" model="ir.actions.act_window">
+            <field name="name">Park Slots</field>
+            <field name="path">connect-park-slots</field>
+            <field name="res_model">connect.park_slot</field>
+            <field name="view_mode">list,form</field>
+        </record>
+
+        <menuitem id="park_slot_menu"
+                  sequence="40"
+                  parent="connect.connect_voice_menu"
+                  name="Park Slots"
+                  action="park_slot_action"/>
+
+        <record id="connect_park_slot_list" model="ir.ui.view">
+            <field name="name">connect.park_slot.list</field>
+            <field name="model">connect.park_slot</field>
+            <field name="arch" type="xml">
+                <list create="false" edit="false"
+                      decoration-success="is_occupied"
+                      decoration-danger="is_occupied and park_duration &gt; 240">
+                    <field name="is_occupied" column_invisible="1"/>
+                    <field name="park_duration" column_invisible="1"/>
+                    <field name="name" string="Slot"/>
+                    <field name="caller_display" invisible="not is_occupied"/>
+                    <field name="parked_by" invisible="not is_occupied"/>
+                    <field name="parked_at" invisible="not is_occupied"/>
+                    <field name="park_duration" string="Duration (s)" widget="integer"
+                           invisible="not is_occupied"/>
+                </list>
+            </field>
+        </record>
+
+        <record id="connect_park_slot_form" model="ir.ui.view">
+            <field name="name">connect.park_slot.form</field>
+            <field name="model">connect.park_slot</field>
+            <field name="arch" type="xml">
+                <form create="false">
+                    <sheet>
+                        <div class="oe_title">
+                            <h1><field name="name" string="Slot" readonly="1"/></h1>
+                        </div>
+                        <group>
+                            <field name="is_occupied"/>
+                        </group>
+                        <group invisible="not is_occupied">
+                            <group string="Caller">
+                                <field name="caller_display"/>
+                                <field name="call"/>
+                            </group>
+                            <group string="Parked">
+                                <field name="parked_by"/>
+                                <field name="parked_at"/>
+                                <field name="park_duration" string="Duration (s)"/>
+                            </group>
+                        </group>
+                        <group string="Carrier" groups="base.group_no_one"
+                               invisible="not is_occupied">
+                            <field name="caller_channel_sid"/>
+                            <field name="conference_sid"/>
+                            <field name="conference_name"/>
+                        </group>
+                    </sheet>
+                </form>
+            </field>
+        </record>
+
+        <record id="connect_park_slot_search" model="ir.ui.view">
+            <field name="name">connect.park_slot.search</field>
+            <field name="model">connect.park_slot</field>
+            <field name="arch" type="xml">
+                <search>
+                    <field name="name" string="Slot"/>
+                    <field name="parked_by"/>
+                    <field name="call" string="Caller"
+                           filter_domain="['|', ('call.partner.name', 'ilike', self), ('call.caller', 'ilike', self)]"/>
+                    <filter name="occupied" string="Occupied" domain="[('call', '!=', False)]"/>
+                    <filter name="empty" string="Empty" domain="[('call', '=', False)]"/>
+                </search>
+            </field>
+        </record>
+    </data>
+</odoo>

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="connect.action_connect_call" model="ir.actions.act_window">
+        <field name="path">connect-call</field>
+        <field name="domain" eval="False"/>
+        <field name="context">{'search_default_filter_today': 1, 'search_default_hide_agent_calls': 1}</field>
+    </record>
+
+    <record id="connect_call_search_enqueue" model="ir.ui.view">
+        <field name="name">connect.call.search.enqueue</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect.connect_call_search"/>
+        <field name="arch" type="xml">
+            <filter name="has_error" position="after">
+                <filter string="Customer Calls Only" name="hide_agent_calls"
+                        domain="[('parent_call', '=', False)]"
+                        help="Hide queue agent dial attempts"/>
+                <separator/>
+                <filter string="Queue Agent Calls" name="show_agent_calls"
+                        domain="[('parent_call', '!=', False)]"
+                        help="Show only queue agent dial attempts"/>
+            </filter>
+        </field>
+    </record>
+
+</odoo>

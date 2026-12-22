@@ -6,9 +6,52 @@ Twilio/telephony integrations without making real API calls.
 """
 
 from contextlib import contextmanager
+from functools import wraps
 from unittest.mock import patch, MagicMock
 
+from odoo.modules.module import get_manifest
 from odoo.tests import TransactionCase, tagged
+from odoo.tools import mute_logger
+
+
+def _dependency_closure(module):
+    seen, todo = set(), [module]
+    while todo:
+        name = todo.pop()
+        if name not in seen:
+            seen.add(name)
+            todo.extend(get_manifest(name).get('depends', ()))
+    return seen
+
+
+def extension_loggers(model, module, *methods):
+    """The package loggers of installed modules outside ``module``'s dependencies that
+    override one of ``methods`` on ``model``.
+
+    A test that drives such a method mutes these so an extension's own log lines stay out of
+    the run, without the test naming an extension it does not depend on. In a database
+    without extensions the list is empty and nothing is muted.
+    """
+    inside = _dependency_closure(module)
+    names = set()
+    for klass in type(model).mro():
+        parts = klass.__module__.split('.')
+        if (len(parts) > 2 and parts[:2] == ['odoo', 'addons'] and parts[2] not in inside
+                and any(method in vars(klass) for method in methods)):
+            names.add('odoo.addons.' + parts[2])
+    return sorted(names)
+
+
+def mute_extensions(module, model_name, *methods, also=()):
+    """Decorate a test to mute ``also`` plus :func:`extension_loggers` for ``model_name``."""
+    def decorate(test):
+        @wraps(test)
+        def run(self, *args, **kwargs):
+            loggers = extension_loggers(self.env[model_name], module, *methods)
+            with mute_logger(*also, *loggers):
+                return test(self, *args, **kwargs)
+        return run
+    return decorate
 
 
 class MockTwilioResponse:

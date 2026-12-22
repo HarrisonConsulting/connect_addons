@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <!--
+        Every caller-audible <Say>/.say() is backed by an
+        operator-managed connect.audio. These seeds are the out-of-box
+        defaults. Per-queue audio fields are NULL by default; the code falls
+        back to the matching seed below (env.ref) and finally to a literal, so
+        a missing or mis-rendered record never drops a caller prompt.
+
+        All TTS; "P. I. N." is spelled with periods so Twilio reads it
+        letter-by-letter. None of these use {field.path} tokens, so is_dynamic
+        stays False:
+          - {position} (audio_queue_position) is a SYNTHETIC token with no
+            connect.task field, substituted in code via str.format
+            (models/queue.py::_position_verb_xml). Setting is_dynamic=True here
+            would trip the connect.audio unknown-token validator.
+    -->
+
+    <!-- Standard wait path (entry greeting + position announcement) -->
+    <record id="audio_queue_greeting" model="connect.audio">
+        <field name="name">Queue: Entry Greeting</field>
+        <field name="system_key">enqueue.greeting</field>
+        <field name="source">twilio_tts</field>
+        <field name="static_text">Thank you for calling. All of our agents are currently busy. Please hold and the next available agent will assist you.</field>
+    </record>
+
+    <record id="audio_queue_position" model="connect.audio">
+        <field name="name">Queue: Position Announcement</field>
+        <field name="system_key">enqueue.position</field>
+        <field name="source">twilio_tts</field>
+        <field name="static_text">You are number {position} in the queue.</field>
+    </record>
+
+    <!-- Callback and overflow caller prompts -->
+    <record id="audio_overflow_callback" model="connect.audio">
+        <field name="name">Queue: Overflow Callback</field>
+        <field name="system_key">enqueue.overflow_callback</field>
+        <field name="source">twilio_tts</field>
+        <field name="static_text">You will receive a callback when an agent becomes available. Goodbye.</field>
+    </record>
+
+    <record id="audio_callback_pin_saved" model="connect.audio">
+        <field name="name">Queue: Callback Saved (PIN rejoin)</field>
+        <field name="system_key">enqueue.callback_pin_saved</field>
+        <field name="source">twilio_tts</field>
+        <field name="static_text">Your position in the queue has been saved. We will send you a message with your P. I. N. Call back and enter your P. I. N. to rejoin at your saved position. Thank you.</field>
+    </record>
+
+    <record id="audio_callback_saved" model="connect.audio">
+        <field name="name">Queue: Callback Saved (direct connect)</field>
+        <field name="system_key">enqueue.callback_saved</field>
+        <field name="source">twilio_tts</field>
+        <field name="static_text">Your position in the queue has been saved. We will call you back when an agent is available. Thank you.</field>
+    </record>
+
+    <record id="audio_pin_entry_prompt" model="connect.audio">
+        <field name="name">Queue: PIN Entry Prompt</field>
+        <field name="system_key">enqueue.pin_entry_prompt</field>
+        <field name="source">twilio_tts</field>
+        <field name="static_text">Welcome back. Please enter your six digit P. I. N.</field>
+    </record>
+
+    <!-- GLOBAL / system prompts (rendered by xmlid, no queue field) -->
+    <record id="audio_sys_no_queue" model="connect.audio">
+        <field name="name">System: No Queue Available</field>
+        <field name="system_key">enqueue.sys_no_queue</field>
+        <field name="source">twilio_tts</field>
+        <field name="static_text">Sorry, no queue is available right now.</field>
+    </record>
+
+    <record id="audio_sys_no_queue_entry" model="connect.audio">
+        <field name="name">System: No Queue Entry Found</field>
+        <field name="system_key">enqueue.sys_no_queue_entry</field>
+        <field name="source">twilio_tts</field>
+        <field name="static_text">Sorry, we could not find your queue entry.</field>
+    </record>
+
+    <record id="audio_sys_callback_error" model="connect.audio">
+        <field name="name">System: Callback Request Error</field>
+        <field name="system_key">enqueue.sys_callback_error</field>
+        <field name="source">twilio_tts</field>
+        <field name="static_text">Sorry, there was an error processing your callback request.</field>
+    </record>
+
+    <record id="audio_sys_please_hold" model="connect.audio">
+        <field name="name">System: Please Hold</field>
+        <field name="system_key">enqueue.sys_please_hold</field>
+        <field name="source">twilio_tts</field>
+        <field name="static_text">Please hold.</field>
+    </record>
+
+</odoo>

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="voicemail_connect_call_form" model="ir.ui.view">
+        <field name="name">view_voicemail_connect_call_form</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect.view_connect_call_form"/>
+        <field name="arch" type="xml">
+            <field name="voicemail_widget" position="after">
+                <field name="voicemail_transcript" string="Transcript" invisible="not voicemail_transcript"/>
+                <field name="voicemail_transcription_error" invisible="not voicemail_transcription_error" string="Transcript failed"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="voicemail_form_transcription_error" model="ir.ui.view">
+        <field name="name">connect.call.voicemail.form.transcription.error</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect_pbx.voicemail_form"/>
+        <field name="arch" type="xml">
+            <button name="action_transcribe" position="attributes">
+                <attribute name="invisible">not voicemail_url or voicemail_transcription_error</attribute>
+            </button>
+            <button name="action_transcribe" position="after">
+                <button name="action_transcribe" string="Retry transcription" type="object"
+                        icon="fa-refresh" groups="connect.group_user"
+                        invisible="not voicemail_url or not voicemail_transcription_error"/>
+            </button>
+            <group name="transcript_group" position="before">
+                <group name="transcript_error_group" invisible="not voicemail_transcription_error">
+                    <field name="voicemail_transcription_error" string="Transcript failed"
+                           class="text-danger" colspan="2"/>
+                </group>
+            </group>
+        </field>
+    </record>
+
+</odoo>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="connect_enqueue.IconField">
+        <div class="o_connect_icon_field">
+            <i t-attf-class="fa fa-fw {{ value }}" t-att-title="value" role="img"/>
+            <input t-if="!props.readonly"
+                   type="text"
+                   class="o_input"
+                   t-ref="input"
+                   t-att-id="props.id"
+                   t-att-placeholder="props.placeholder"/>
+        </div>
+    </t>
+
+</templates>

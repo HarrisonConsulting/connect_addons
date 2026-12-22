@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- priority 1020: Connect's own app is added at 1000, Twilio's block at 1010. -->
+    <record id="res_config_settings_view_form_connect_voicetel" model="ir.ui.view">
+        <field name="name">res.config.settings.view.form.inherit.connect.voicetel</field>
+        <field name="model">res.config.settings</field>
+        <field name="priority" eval="1020"/>
+        <field name="inherit_id" ref="base.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//app[@name='connect']" position="inside">
+                <block title="VoiceTel" name="connect_voicetel_account" invisible="not module_connect_voicetel">
+                    <setting string="Account" help="The Account SID and API key VoiceTel gave you. The key is saved as a system parameter and never shown again. Leave it empty to keep what is saved.">
+                        <div class="content-group">
+                            <div class="row">
+                                <label for="connect_voicetel_account_sid" string="Account SID" class="col-lg-3 o_light_label"/>
+                                <field name="connect_voicetel_account_sid"/>
+                                <div class="text-muted offset-lg-3" name="connect_voicetel_sid_state">
+                                    <field name="connect_voicetel_sid_status" readonly="1"/>
+                                </div>
+                            </div>
+                            <div class="row">
+                                <label for="connect_voicetel_api_key_input" string="API key" class="col-lg-3 o_light_label"/>
+                                <field name="connect_voicetel_api_key_input" password="True" autocomplete="new-password"/>
+                                <div class="text-muted offset-lg-3" name="connect_voicetel_key_state">
+                                    <field name="connect_voicetel_key_status" readonly="1"/>
+                                </div>
+                            </div>
+                            <field name="connect_voicetel_key_saved" invisible="1"/>
+                            <button name="action_connect_voicetel_remove_key" type="object"
+                                    string="Remove" class="btn-link o_voicetel_remove_key"
+                                    invisible="not connect_voicetel_key_saved"
+                                    confirm="Remove the saved API key? VoiceTel calls and texts stop until a key is saved again. If an older key is still on this database, that one is used instead."/>
+                        </div>
+                    </setting>
+                    <setting string="Set up" help="One step at a time: set up VoiceTel for this database, then each person who calls on it.">
+                        <div class="content-group">
+                            <button name="%(connect_voicetel.action_voicetel_onboarding)d" type="action"
+                                    string="Set up VoiceTel" class="btn-link o_voicetel_company_deck"/>
+                            <button name="%(connect_voicetel.action_voicetel_person_onboarding)d" type="action"
+                                    string="Add a person" class="btn-link o_voicetel_person_deck"/>
+                            <button name="%(connect_voicetel.voicetel_settings_action)d" type="action"
+                                    string="More VoiceTel settings" class="btn-link o_voicetel_more_settings"/>
+                        </div>
+                    </setting>
+                </block>
+            </xpath>
+        </field>
+    </record>
+</odoo>

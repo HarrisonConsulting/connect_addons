@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="schedule_list" model="ir.ui.view">
+        <field name="name">connect.queue.schedule_list</field>
+        <field name="model">connect.queue.schedule</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="queue_id"/>
+                <field name="agent_id"/>
+                <field name="timezone"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="schedule_form" model="ir.ui.view">
+        <field name="name">connect.queue.schedule_form</field>
+        <field name="model">connect.queue.schedule</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
+                    <group>
+                        <group>
+                            <field name="name"/>
+                            <field name="active" invisible="1"/>
+                            <field name="timezone"/>
+                        </group>
+                        <group>
+                            <field name="queue_id"/>
+                            <field name="agent_id"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Periods" name="periods">
+                            <field name="period_ids">
+                                <list editable="bottom">
+                                    <field name="day_of_week"/>
+                                    <field name="start_time" widget="float_time"/>
+                                    <field name="end_time" widget="float_time"/>
+                                    <field name="expected_category"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="schedule_search" model="ir.ui.view">
+        <field name="name">connect.queue.schedule_search</field>
+        <field name="model">connect.queue.schedule</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="queue_id"/>
+                <field name="agent_id"/>
+                <filter name="active" string="Active"
+                        domain="[('active', '=', True)]"/>
+                <filter name="queue_schedules" string="Queue Schedules"
+                        domain="[('queue_id', '!=', False)]"/>
+                <filter name="agent_schedules" string="Agent Schedules"
+                        domain="[('agent_id', '!=', False)]"/>
+                <group>
+                    <filter string="Queue" name="group_queue"
+                            context="{'group_by': 'queue_id'}"/>
+                    <filter string="Agent" name="group_agent"
+                            context="{'group_by': 'agent_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="schedule_action" model="ir.actions.act_window">
+        <field name="name">Schedules</field>
+        <field name="path">connect-queue-schedules</field>
+        <field name="res_model">connect.queue.schedule</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <menuitem id="menu_schedule"
+              parent="queue_policy_menu"
+              name="Queue Schedules"
+              sequence="40"
+              action="schedule_action"
+              groups="connect.group_admin"/>
+
+</odoo>

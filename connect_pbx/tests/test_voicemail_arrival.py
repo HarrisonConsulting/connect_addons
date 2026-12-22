@@ -1,0 +1,301 @@
+# -*- coding: utf-8 -*-
+"""Voicemail arrival filing and the backlog backfill."""
+
+import importlib.util
+import os
+from unittest.mock import MagicMock, patch
+
+from odoo.exceptions import AccessError
+from odoo.modules.module import get_module_path
+from odoo.service.model import get_public_method
+from odoo.tests import tagged
+
+from odoo.addons.connect.tests.common import ConnectTestCase
+
+SID_A = 'RE' + 'a' * 32
+SID_B = 'RE' + 'b' * 32
+URL_A = 'https://api.twilio.com/2010-04-01/Accounts/AC' + '0' * 32 + '/Recordings/' + SID_A
+CALL = 'odoo.addons.connect_pbx.models.call.Call'
+
+
+def _make_user(env, name, login):
+    return env['res.users'].create({
+        'name': name, 'login': login, 'email': login,
+        'group_ids': [(4, env.ref('connect.group_user').id)],
+    })
+
+
+@tagged('post_install', '-at_install')
+class TestVoicemailArrival(ConnectTestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.Call = cls.env['connect.call']
+        cls.Stage = cls.env['connect.voicemail_stage']
+        cls.alice = _make_user(cls.env, 'Alice VM', 'alice_vm@example.com')
+        cls.bob = _make_user(cls.env, 'Bob VM', 'bob_vm@example.com')
+        cls.carol = _make_user(cls.env, 'Carol VM', 'carol_vm@example.com')
+        for user, enabled in ((cls.alice, True), (cls.bob, False)):
+            cls.env['connect.user'].create({
+                'user': user.id, 'voicemail_email_enabled': enabled,
+            }) if not user.connect_user else user.connect_user.write(
+                {'voicemail_email_enabled': enabled})
+        cls.env['connect.settings'].sudo().set_param('recording_storage', 'twilio')
+
+    def _fixture(self, **extra):
+        call = self._create_test_call(
+            direction='incoming', status='no-answer',
+            called_users=[(6, 0, [self.alice.id, self.bob.id])], **extra)
+        channel = self.env['connect.channel'].create({
+            'call': call.id,
+            'sid': 'CA_arrival_%s' % call.id,
+            'caller': '+15551234567', 'called': '+15559876543',
+            'status': 'no-answer', 'technical_direction': 'inbound',
+        })
+        return call, channel
+
+    def _params(self, channel, sid=SID_A, url=URL_A, **over):
+        params = {'CallSid': channel.sid, 'RecordingUrl': url,
+                  'RecordingDuration': '12', 'RecordingSid': sid}
+        params.update(over)
+        return params
+
+    def _deliver(self, params):
+        with patch.object(type(self.env['bus.bus']), '_sendone') as bus:
+            return self.Call.on_vm_recording_status(params), bus
+
+    def test_arrival_files_the_voicemail(self):
+        call, channel = self._fixture()
+        res, _bus = self._deliver(self._params(channel))
+        self.assertTrue(res)
+        call.invalidate_recordset()
+        self.assertEqual(call.voicemail_stage_id, self.Stage.search([], limit=1))
+        self.assertEqual(call.voicemail_assignee_ids, self.alice | self.bob)
+        self.assertEqual(call.voicemail_sid, SID_A)
+        self.assertEqual(call.status, 'voicemail')
+        self.assertEqual(call.call_result, 'voicemail')
+        self.assertEqual(call.voicemail_duration, 12)
+
+    def test_existing_stage_and_assignees_are_kept(self):
+        stage = self.Stage.search([], offset=2, limit=1) or self.Stage.search([], limit=1)
+        call, channel = self._fixture(
+            voicemail_stage_id=stage.id,
+            voicemail_assignee_ids=[(6, 0, [self.bob.id])])
+        self._deliver(self._params(channel))
+        call.invalidate_recordset()
+        self.assertEqual(call.voicemail_stage_id, stage)
+        self.assertEqual(call.voicemail_assignee_ids, self.bob)
+
+    def test_duplicate_recording_sid_is_ignored(self):
+        call, channel = self._fixture()
+        self._deliver(self._params(channel))
+        with patch.object(type(self.env['bus.bus']), '_sendone') as bus, \
+                patch(CALL + '._store_voicemail_as_attachment') as store, \
+                patch(CALL + '._send_voicemail_email') as mail, \
+                patch(CALL + '.write') as write:
+            res = self.Call.on_vm_recording_status(self._params(channel))
+        self.assertTrue(res)
+        bus.assert_not_called()
+        store.assert_not_called()
+        mail.assert_not_called()
+        write.assert_not_called()
+
+    def test_new_recording_sid_refiles(self):
+        call, channel = self._fixture()
+        self._deliver(self._params(channel))
+        with patch.object(type(self.env['bus.bus']), '_sendone'), \
+                patch(CALL + '._send_voicemail_email') as mail:
+            self.Call.on_vm_recording_status(self._params(
+                channel, sid=SID_B, url=URL_A.replace(SID_A, SID_B)))
+        call.invalidate_recordset()
+        self.assertEqual(call.voicemail_sid, SID_B)
+        mail.assert_called_once()
+
+    def test_answered_call_keeps_status(self):
+        call, channel = self._fixture()
+        call.write({'answered_user': self.alice.id})
+        call.status = 'completed'
+        self._deliver(self._params(channel))
+        call.invalidate_recordset()
+        self.assertEqual(call.status, 'completed')
+        self.assertEqual(call.voicemail_url, URL_A)
+        self.assertEqual(call.voicemail_sid, SID_A)
+
+        call2, channel2 = self._fixture()
+        call2.status = 'answered'
+        self._deliver(self._params(channel2, sid=SID_B, url=URL_A.replace(SID_A, SID_B)))
+        call2.invalidate_recordset()
+        self.assertEqual(call2.status, 'answered')
+        self.assertEqual(call2.voicemail_sid, SID_B)
+
+    def test_storage_hook_follows_recording_storage(self):
+        settings = self.env['connect.settings'].sudo()
+        call, channel = self._fixture()
+        with patch(CALL + '._store_voicemail_as_attachment') as store:
+            self._deliver(self._params(channel))
+            store.assert_not_called()
+        settings.set_param('recording_storage', 'odoo_filestore')
+        self.addCleanup(settings.set_param, 'recording_storage', 'twilio')
+        call2, channel2 = self._fixture()
+        with patch(CALL + '._store_voicemail_as_attachment') as store:
+            self._deliver(self._params(channel2, sid=SID_B, url=URL_A.replace(SID_A, SID_B)))
+            store.assert_called_once()
+
+    def test_bus_notifies_assignees_and_box_members(self):
+        box = self.env['connect.voicemail_box'].create({
+            'name': 'Arrival Box', 'member_ids': [(6, 0, [self.carol.id])]})
+        call, channel = self._fixture(voicemail_box_id=box.id)
+        _res, bus = self._deliver(self._params(channel))
+        sent = {(c.args[0], c.args[1]) for c in bus.call_args_list}
+        for user in (self.alice, self.bob, self.carol):
+            self.assertIn(('connect_actions_%s' % user.id, 'voicemail_new'), sent)
+
+    def test_email_only_to_enabled_called_users(self):
+        call, channel = self._fixture()
+        Template = self.env['mail.template'].__class__
+        with patch.object(type(self.env['bus.bus']), '_sendone'), \
+                patch.object(Template, 'send_mail', autospec=True) as send:
+            self.Call.on_vm_recording_status(self._params(channel))
+        send.assert_called_once()
+        self.assertEqual(send.call_args.kwargs['email_values']['email_to'], self.alice.email)
+        self.assertEqual(send.call_args.args[0].env.context.get('voicemail_listen_url'), URL_A)
+
+    def test_side_effect_failures_do_not_break_the_webhook(self):
+        self.env['connect.settings'].sudo().set_param('recording_storage', 'odoo_filestore')
+        self.addCleanup(self.env['connect.settings'].sudo().set_param,
+                        'recording_storage', 'twilio')
+        call, channel = self._fixture()
+        with patch.object(type(self.env['bus.bus']), '_sendone', side_effect=RuntimeError('bus')), \
+                patch(CALL + '._store_voicemail_as_attachment', side_effect=RuntimeError('store')), \
+                patch(CALL + '._send_voicemail_email', side_effect=RuntimeError('mail')):
+            res = self.Call.on_vm_recording_status(self._params(channel))
+        self.assertTrue(res)
+        call.invalidate_recordset()
+        self.assertTrue(call.voicemail_stage_id)
+        self.assertEqual(call.voicemail_sid, SID_A)
+
+    def test_unknown_callsid_and_channel_without_call_are_harmless(self):
+        self.assertTrue(self.Call.on_vm_recording_status(
+            {'CallSid': 'CA_nope', 'RecordingUrl': URL_A, 'RecordingDuration': '1'}))
+        channel = self.env['connect.channel'].create({
+            'sid': 'CA_nocall_1', 'caller': '+15551234567', 'called': '+15559876543',
+            'status': 'no-answer', 'technical_direction': 'inbound'})
+        self.assertTrue(self.Call.on_vm_recording_status(self._params(channel)))
+
+    def test_sid_parsed_from_url_when_param_missing(self):
+        call, channel = self._fixture()
+        params = self._params(channel)
+        del params['RecordingSid']
+        self._deliver(params)
+        call.invalidate_recordset()
+        self.assertEqual(call.voicemail_sid, SID_A)
+
+    def test_handler_is_private(self):
+        with self.assertRaises(AccessError):
+            get_public_method(self.env['connect.call'], 'on_vm_recording_status')
+
+    def test_store_voicemail_as_attachment_base(self):
+        call = self._create_test_call(direction='incoming', voicemail_url=URL_A)
+        response = MagicMock(content=b'fake')
+        settings_cls = type(self.env['connect.settings'])
+        with patch('odoo.addons.connect_pbx.models.call.requests.get',
+                   return_value=response) as get, \
+                patch.object(settings_cls, '_is_trusted_media_url', return_value=True), \
+                patch.object(settings_cls, '_get_media_auth', return_value=('u', 'p')):
+            call._store_voicemail_as_attachment()
+        get.assert_called_once()
+        self.assertTrue(call.voicemail_attachment_id)
+        self.assertEqual(call.voicemail_attachment_id.res_id, call.id)
+        call.voicemail_attachment_id = False
+        with patch('odoo.addons.connect_pbx.models.call.requests.get') as get, \
+                patch.object(settings_cls, '_is_trusted_media_url', return_value=False):
+            call._store_voicemail_as_attachment()
+        get.assert_not_called()
+        self.assertFalse(call.voicemail_attachment_id)
+
+
+@tagged('post_install', '-at_install')
+class TestVoicemailBacklog(ConnectTestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.Call = cls.env['connect.call']
+        cls.user = _make_user(cls.env, 'Dana VM', 'dana_vm@example.com')
+        cls.stage = cls.env['connect.voicemail_stage'].search([], limit=1)
+        cls.other_stage = cls.env['connect.voicemail_stage'].search([], offset=1, limit=1) or cls.stage
+        called = [(6, 0, [cls.user.id])]
+        after, before = '2026-11-22 12:00:00', '2026-11-19 12:00:00'
+        cls.a = cls._vm(URL_A, called, after)
+        cls.b = cls._vm(URL_A.replace(SID_A, SID_B), called, after,
+                        voicemail_stage_id=cls.other_stage.id)
+        cls.c = cls._vm(URL_A, called, before)
+        cls.d = cls._vm('https://api.twilio.com/r/plain.mp3', called, after)
+        cls.all = cls.a | cls.b | cls.c | cls.d
+        cls.statuses = {c.id: c.status for c in cls.all}
+
+    @classmethod
+    def _vm(cls, url, called, created, **kw):
+        call = cls.env['connect.call'].create({
+            'direction': 'incoming', 'status': 'completed',
+            'caller': '+15551234567', 'called': '+15559876543',
+            'voicemail_url': url, 'called_users': called, **kw})
+        cls.env.cr.execute(
+            'UPDATE connect_call SET create_date=%s WHERE id=%s', (created, call.id))
+        call.invalidate_recordset()
+        return call
+
+    CUTOFF = '2026-11-20 00:00:00'
+
+    def test_backfill_files_backlog(self):
+        n = self.Call._file_voicemail_backlog(self.CUTOFF)
+        self.assertEqual(n, 3)
+        self.all.invalidate_recordset()
+        self.assertEqual(self.a.voicemail_stage_id, self.stage)
+        self.assertEqual(self.a.voicemail_assignee_ids, self.user)
+        self.assertEqual(self.a.voicemail_sid, SID_A)
+        self.assertEqual(self.b.voicemail_stage_id, self.other_stage)
+        self.assertEqual(self.b.voicemail_sid, SID_B)
+        self.assertFalse(self.c.voicemail_stage_id)
+        self.assertFalse(self.c.voicemail_sid)
+        self.assertEqual(self.d.voicemail_stage_id, self.stage)
+        self.assertFalse(self.d.voicemail_sid)
+        for call in self.all:
+            self.assertEqual(call.status, self.statuses[call.id])
+
+    def test_backfill_sends_nothing(self):
+        before = self.env['mail.message'].search_count([('model', '=', 'connect.call')])
+        with patch.object(type(self.env['bus.bus']), '_sendone') as bus, \
+                patch.object(type(self.env['mail.template']), 'send_mail') as send, \
+                patch.object(type(self.env['mail.mail']), 'create') as mail_create, \
+                patch(CALL + '._store_voicemail_as_attachment') as store, \
+                patch(CALL + '._send_voicemail_email') as email:
+            self.Call._file_voicemail_backlog(self.CUTOFF)
+        for mock in (bus, send, mail_create, store, email):
+            mock.assert_not_called()
+        after = self.env['mail.message'].search_count([('model', '=', 'connect.call')])
+        self.assertEqual(before, after)
+
+    def test_backfill_is_idempotent(self):
+        self.Call._file_voicemail_backlog(self.CUTOFF)
+        self.all.invalidate_recordset()
+        stamps = {c.id: c.write_date for c in self.all}
+        self.assertEqual(self.Call._file_voicemail_backlog(self.CUTOFF), 0)
+        self.all.invalidate_recordset()
+        self.assertEqual({c.id: c.write_date for c in self.all}, stamps)
+
+    def test_migration_entrypoint(self):
+        path = os.path.join(get_module_path('connect_pbx'), 'migrations',
+                            '19.0.1.0.11', 'post-migration.py')
+        spec = importlib.util.spec_from_file_location('vm_post_migration', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.migrate(self.env.cr, None)
+        self.a.invalidate_recordset()
+        self.assertFalse(self.a.voicemail_stage_id)
+        module.migrate(self.env.cr, '19.0.1.0.10')
+        self.all.invalidate_recordset()
+        self.assertEqual(self.a.voicemail_stage_id, self.stage)
+        self.assertEqual(self.a.voicemail_sid, SID_A)
+        self.assertFalse(self.c.voicemail_stage_id)

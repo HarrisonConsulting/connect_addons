@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_voicetel_onboarding_form" model="ir.ui.view">
+        <field name="name">connect.voicetel.onboarding.form</field>
+        <field name="model">connect.voicetel.onboarding</field>
+        <field name="arch" type="xml">
+            <form string="Set up VoiceTel">
+                <header>
+                    <field name="step" widget="statusbar" statusbar_visible="1,2,3,4,5"/>
+                </header>
+                <sheet>
+                    <field name="finished" invisible="1"/>
+                    <field name="notice" invisible="1"/>
+                    <div class="alert alert-warning" role="status" invisible="not notice">
+                        <field name="notice" nolabel="1"/>
+                    </div>
+                    <group class="o_voicetel_step o_voicetel_step_1" invisible="step != '1'" string="Your VoiceTel account">
+                        <div colspan="2">VoiceTel gives you an Account SID and an API key when your account is ready.
+                            Save them on the Settings screen, under Connect. Only someone at your company types these.</div>
+                        <field name="account_saved" readonly="1"/>
+                    </group>
+                    <group class="o_voicetel_step o_voicetel_step_2" invisible="step != '2'" string="Check the connection">
+                        <div colspan="2">This asks VoiceTel whether it knows your account. It only reads, and changes nothing.</div>
+                        <button name="action_check_connection" type="object" string="Check the connection" class="btn-secondary" colspan="2"/>
+                    </group>
+                    <group class="o_voicetel_step o_voicetel_step_3" invisible="step != '3'" string="Bring in your numbers">
+                        <div colspan="2">This brings in your numbers and caller IDs, and points your numbers at this database,
+                            so their calls and texts start coming here. Do it only on the database you use for real calls.
+                            If Connect already knows your numbers, you can skip it.</div>
+                        <field name="number_count" readonly="1"/>
+                        <field name="confirm_sync"/>
+                        <button name="action_bring_in_account" type="object" string="Bring in my account" class="btn-secondary" colspan="2"/>
+                    </group>
+                    <group class="o_voicetel_step o_voicetel_step_4" invisible="step != '4'" string="Name your phone system">
+                        <field name="system_found" readonly="1" invisible="not system_found"/>
+                        <div colspan="2" invisible="not system_found">You already have one, so nothing needs naming here.</div>
+                        <field name="system_name" invisible="system_found"/>
+                    </group>
+                    <group class="o_voicetel_step o_voicetel_step_5" invisible="step != '5'" string="Try a call">
+                        <div colspan="2">Add yourself as the first person, then reload this page, open the phone and call a phone of your own.
+                            This screen does not place a call and cannot tell whether one worked, so listen to it yourself.</div>
+                        <button name="%(connect_voicetel.action_voicetel_person_onboarding)d" type="action"
+                                string="Add a person" class="btn-secondary o_voicetel_deck_person" colspan="2"/>
+                    </group>
+                    <group string="So far">
+                        <field name="summary" nolabel="1" colspan="2"/>
+                    </group>
+                </sheet>
+                <footer>
+                    <button name="action_back" type="object" string="Back" invisible="step == '1' or finished"/>
+                    <button name="action_continue" type="object" string="Continue" class="btn-primary" invisible="step == '5'"/>
+                    <button name="action_finish" type="object" string="Finish" class="btn-primary" invisible="step != '5' or finished"/>
+                    <button string="Close" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+    <record id="action_voicetel_onboarding" model="ir.actions.act_window">
+        <field name="name">Set up VoiceTel</field>
+        <field name="res_model">connect.voicetel.onboarding</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="group_ids" eval="[(4, ref('base.group_system'))]"/>
+    </record>
+</odoo>

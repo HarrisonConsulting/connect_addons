@@ -19,7 +19,7 @@ class TestCallReview(TransactionCase):
             node = arch.xpath('//page[@name="%s"]' % name)[0]
             self.assertIn('base.group_no_one', node.get('groups', ''))
         # This catches a downstream inherit replacing the media condition with
-        # transcript-only visibility, including modelnexus diarized transcripts.
+        # transcript-only visibility, including an extension's diarized transcripts.
         hidden = pages[0].get('invisible')
         values = {'recording_widget': '<audio/>', 'transcript': False,
                   'html_transcript': False, 'elevenlabs_recording_widget': False,

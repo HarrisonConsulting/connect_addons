@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Standalone pivot view: skill × level × count -->
+
+    <record id="agent_skill_action" model="ir.actions.act_window">
+        <field name="name">Agent Skill Distribution</field>
+        <field name="path">connect-agent-skills</field>
+        <field name="res_model">connect.agent.skill</field>
+        <field name="view_mode">pivot,list,form</field>
+    </record>
+
+    <record id="agent_skill_pivot" model="ir.ui.view">
+        <field name="name">connect.agent.skill.pivot</field>
+        <field name="model">connect.agent.skill</field>
+        <field name="arch" type="xml">
+            <pivot string="Skill Distribution">
+                <field name="skill_id" type="row"/>
+                <field name="level" type="col"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="agent_skill_list" model="ir.ui.view">
+        <field name="name">connect.agent.skill.list</field>
+        <field name="model">connect.agent.skill</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="agent_id"/>
+                <field name="skill_id"/>
+                <field name="level"/>
+                <field name="certified_at"/>
+                <field name="expires_at"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="agent_skill_form" model="ir.ui.view">
+        <field name="name">connect.agent.skill.form</field>
+        <field name="model">connect.agent.skill</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="agent_id"/>
+                            <field name="skill_id"/>
+                            <field name="level"/>
+                        </group>
+                        <group>
+                            <field name="certified_at"/>
+                            <field name="expires_at"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="agent_skill_search" model="ir.ui.view">
+        <field name="name">connect.agent.skill.search</field>
+        <field name="model">connect.agent.skill</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="agent_id"/>
+                <field name="skill_id"/>
+                <field name="level"/>
+                <group>
+                    <filter string="Skill"
+                            name="group_skill"
+                            context="{'group_by': 'skill_id'}"/>
+                    <filter string="Level"
+                            name="group_level"
+                            context="{'group_by': 'level'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <menuitem id="agent_skill_menu"
+              parent="agent_menu_root"
+              name="Skill Distribution"
+              action="agent_skill_action"
+              sequence="50"
+              groups="connect.group_admin"/>
+
+</odoo>

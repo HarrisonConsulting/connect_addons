@@ -543,11 +543,11 @@ class Recording(models.Model):
         return self._format_transcription_price(price)
 
     def _get_transcription_model(self):
-        """Transcription model name; modelnexus_connect returns the configured one."""
+        """Transcription model name; an extension may return its configured one."""
         return self._TRANSCRIPTION_MODEL
 
     def _get_completion_model(self):
-        """Summary model name; modelnexus_connect returns the configured one."""
+        """Summary model name; an extension may return its configured one."""
         return (
             os.environ.get('OPENAI_COMPLETION_MODEL')
             or self.env['connect.settings'].get_param(

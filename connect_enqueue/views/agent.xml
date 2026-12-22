@@ -1,0 +1,477 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- =========================================================
+         connect.agent — admin views
+         ========================================================= -->
+
+    <record id="agent_action" model="ir.actions.act_window">
+        <field name="name">Agents</field>
+        <field name="path">connect-agents</field>
+        <field name="res_model">connect.agent</field>
+        <field name="view_mode">kanban,list,form</field>
+        <!-- My Teams chip default-active. The filter's domain scopes by
+             uid (supervisor_ids), matching core's pattern (project.my_tasks,
+             hr_holidays.my_team). Action context is JS-evaluated and
+             has no `user` in scope. -->
+        <field name="context">{'search_default_my_teams': 1}</field>
+    </record>
+
+    <record id="agent_list" model="ir.ui.view">
+        <field name="name">connect.agent.list</field>
+        <field name="model">connect.agent</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="display_name"/>
+                <field name="username"/>
+                <field name="activity_id"/>
+                <field name="activity_changed_at"/>
+                <field name="user_id"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- Agent kanban grouped by activity for supervisor at-a-glance.
+         Card shows display_name + activity badge + time since
+         activity_changed_at. Precedent: kanban groupable by m2o
+         /mnt/odoo/19.0/enterprise/helpdesk/views/helpdesk_team_views.xml. -->
+    <record id="agent_kanban" model="ir.ui.view">
+        <field name="name">connect.agent.kanban</field>
+        <field name="model">connect.agent</field>
+        <field name="arch" type="xml">
+            <kanban default_group_by="activity_id" sample="1"
+                    group_create="false"
+                    class="o_kanban_small_column">
+                <field name="display_name"/>
+                <field name="username"/>
+                <field name="activity_id"/>
+                <field name="activity_changed_at"/>
+                <field name="user_id"/>
+                <templates>
+                    <t t-name="card">
+                        <div class="fw-bold">
+                            <field name="display_name"/>
+                        </div>
+                        <div class="text-muted small">
+                            <field name="username"/>
+                        </div>
+                        <footer class="pt-1">
+                            <field name="activity_id" widget="badge"/>
+                            <div class="ms-auto small text-muted">
+                                <field name="activity_changed_at"/>
+                            </div>
+                        </footer>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
+    <record id="agent_form" model="ir.ui.view">
+        <field name="name">connect.agent.form</field>
+        <field name="model">connect.agent</field>
+        <field name="arch" type="xml">
+            <form create="0">
+                <!-- Runtime fields (activity_id + change tracking) are
+                     readonly so admins can't bypass
+                     _apply_transition()'s advisory lock + open-
+                     reservation revoke (models/agent.py). Recovery is
+                     supervisor-gated via `Force Not Ready` button below.
+                     Admin/HR fields (Queues / Skills / Capacity) stay
+                     editable — those are day-2 master data, not state. -->
+                <header>
+                    <button name="action_force_not_ready"
+                            type="object"
+                            string="Force Not Ready"
+                            class="btn-warning"
+                            groups="connect_enqueue.group_connect_supervisor"
+                            confirm="Force this agent into Not Ready? Any open reservation will be revoked."/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="display_name" readonly="1"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Identity">
+                            <field name="connect_user_id"/>
+                            <field name="username" readonly="1"/>
+                            <field name="user_id" readonly="1"/>
+                        </group>
+                        <group string="Current State">
+                            <field name="activity_id" readonly="1"/>
+                            <field name="activity_changed_at" readonly="1"/>
+                            <field name="current_log_id" readonly="1" groups="base.group_no_one"/>
+                        </group>
+                    </group>
+                    <group string="Availability">
+                        <field name="auto_observe_meetings"
+                               help="When enabled, this agent is automatically moved to 'In Meeting' while a busy calendar event is active. Calls route to voicemail during meetings. The agent returns to Ready when the event ends."/>
+                        <field name="ready_liveness_timeout_seconds"/>
+                    </group>
+                    <notebook>
+                        <page string="Queues" name="queues">
+                            <field name="queue_ids">
+                                <list editable="bottom">
+                                    <field name="queue_id"/>
+                                    <field name="weight"/>
+                                    <field name="is_preferred"/>
+                                    <field name="enabled"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Teams" name="teams">
+                            <field name="team_ids" widget="many2many_tags"/>
+                        </page>
+                        <page string="Skills" name="skills">
+                            <field name="skill_ids">
+                                <list editable="bottom">
+                                    <field name="skill_id"/>
+                                    <field name="level"/>
+                                    <field name="certified_at"/>
+                                    <field name="expires_at"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Channel Capacity" name="capacity">
+                            <field name="channel_capacity_ids">
+                                <list editable="bottom">
+                                    <field name="channel"/>
+                                    <field name="max_concurrent"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Activity History" name="history"
+                              invisible="not activity_log_ids">
+                            <field name="activity_log_ids" readonly="1">
+                                <list>
+                                    <field name="started_at"/>
+                                    <field name="ended_at"/>
+                                    <field name="activity_id"/>
+                                    <field name="reason_id"/>
+                                    <field name="duration_sec"/>
+                                    <field name="source"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Attributes" name="attributes" groups="base.group_no_one">
+                            <field name="attributes" widget="json"/>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="agent_search" model="ir.ui.view">
+        <field name="name">connect.agent.search</field>
+        <field name="model">connect.agent</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="display_name"/>
+                <field name="username"/>
+                <field name="activity_id"/>
+                <filter string="Available"
+                        name="filter_available"
+                        domain="[('activity_id.category', '=', 'available')]"/>
+                <filter string="Busy / On Call"
+                        name="filter_busy"
+                        domain="[('activity_id.category', '=', 'busy')]"/>
+                <filter string="Offline"
+                        name="filter_offline"
+                        domain="[('activity_id.category', '=', 'offline')]"/>
+                <separator/>
+                <!-- My Teams chip on M2M team_ids. It includes teams
+                     where the current user participates as a
+                     supervisor or agent member. No `+ [False]` on M2M
+                     domains — see agent_record_rules.xml:140
+                     commentary. -->
+                <filter name="my_teams" string="My Teams"
+                        groups="connect.group_user"
+                        domain="['|', ('team_ids.supervisor_ids', '=', uid), ('team_ids.agent_ids.user_id', '=', uid)]"/>
+                <group>
+                    <filter string="Activity"
+                            name="group_activity"
+                            context="{'group_by': 'activity_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- =========================================================
+         connect.agent.activity — admin catalog views
+         ========================================================= -->
+
+    <record id="agent_activity_action" model="ir.actions.act_window">
+        <field name="name">Agent Activities</field>
+        <field name="path">connect-agent-activities</field>
+        <field name="res_model">connect.agent.activity</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="agent_activity_list" model="ir.ui.view">
+        <field name="name">connect.agent.activity.list</field>
+        <field name="model">connect.agent.activity</field>
+        <field name="arch" type="xml">
+            <list decoration-muted="not active">
+                <field name="sequence" widget="handle"/>
+                <field name="icon" widget="connect_icon" string="Icon"/>
+                <field name="name"/>
+                <field name="category"/>
+                <field name="can_be_assigned"/>
+                <field name="requires_reason"/>
+                <field name="timeout_seconds"/>
+                <field name="next_activity_id"/>
+                <field name="is_system"/>
+                <field name="is_machine_state"/>
+                <field name="agent_selectable" widget="boolean_toggle"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="agent_activity_form" model="ir.ui.view">
+        <field name="name">connect.agent.activity.form</field>
+        <field name="model">connect.agent.activity</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger"
+                            invisible="active"/>
+                    <div class="oe_title">
+                        <h1><field name="name" placeholder="Activity name..."/></h1>
+                    </div>
+                    <field name="active" invisible="1"/>
+                    <group>
+                        <group string="Classification">
+                            <field name="category"/>
+                            <field name="can_be_assigned" readonly="1"/>
+                            <field name="sequence"/>
+                            <field name="is_system" readonly="1"/>
+                            <field name="is_machine_state" readonly="1"/>
+                            <field name="agent_selectable"/>
+                        </group>
+                        <group string="Behavior">
+                            <field name="requires_reason"/>
+                            <field name="timeout_seconds"/>
+                            <field name="next_activity_id"
+                                   invisible="timeout_seconds == 0"
+                                   required="timeout_seconds &gt; 0"/>
+                            <field name="color" widget="color_picker"/>
+                            <field name="icon" widget="connect_icon"
+                                   placeholder="fa-coffee"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Reasons" name="reasons"
+                              invisible="not requires_reason">
+                            <field name="reason_ids">
+                                <list editable="bottom">
+                                    <field name="code"/>
+                                    <field name="name"/>
+                                    <field name="paid"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- =========================================================
+         connect.agent.activity.reason — standalone view
+         ========================================================= -->
+
+    <record id="agent_activity_reason_action" model="ir.actions.act_window">
+        <field name="name">Activity Reason Codes</field>
+        <field name="path">connect-agent-reason-codes</field>
+        <field name="res_model">connect.agent.activity.reason</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="agent_activity_reason_list" model="ir.ui.view">
+        <field name="name">connect.agent.activity.reason.list</field>
+        <field name="model">connect.agent.activity.reason</field>
+        <field name="arch" type="xml">
+            <list editable="bottom">
+                <field name="activity_id"/>
+                <field name="code"/>
+                <field name="name"/>
+                <field name="paid"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="agent_activity_reason_form" model="ir.ui.view">
+        <field name="name">connect.agent.activity.reason.form</field>
+        <field name="model">connect.agent.activity.reason</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <group>
+                        <field name="activity_id"/>
+                        <field name="code"/>
+                        <field name="name"/>
+                        <field name="paid"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <!-- =========================================================
+         connect.agent.activity.log — pivot + list (history/reporting)
+         ========================================================= -->
+
+    <record id="agent_activity_log_action" model="ir.actions.act_window">
+        <field name="name">Agent Activity Log</field>
+        <field name="path">connect-agent-activity-log</field>
+        <field name="res_model">connect.agent.activity.log</field>
+        <field name="view_mode">list,pivot,form</field>
+    </record>
+
+    <record id="agent_activity_log_list" model="ir.ui.view">
+        <field name="name">connect.agent.activity.log.list</field>
+        <field name="model">connect.agent.activity.log</field>
+        <field name="arch" type="xml">
+            <list create="0" delete="0">
+                <field name="name"/>
+                <field name="started_at"/>
+                <field name="ended_at"/>
+                <field name="agent_id"/>
+                <field name="activity_id"/>
+                <field name="reason_id"/>
+                <field name="duration_sec" sum="Total Seconds"/>
+                <field name="source"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="agent_activity_log_pivot" model="ir.ui.view">
+        <field name="name">connect.agent.activity.log.pivot</field>
+        <field name="model">connect.agent.activity.log</field>
+        <field name="arch" type="xml">
+            <pivot string="Activity Utilization">
+                <field name="agent_id" type="row"/>
+                <field name="started_at" type="row" interval="day"/>
+                <field name="activity_id" type="col"/>
+                <field name="duration_sec" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="agent_activity_log_form" model="ir.ui.view">
+        <field name="name">connect.agent.activity.log.form</field>
+        <field name="model">connect.agent.activity.log</field>
+        <field name="arch" type="xml">
+            <form create="0" delete="0">
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" readonly="1"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="agent_id"/>
+                            <field name="activity_id"/>
+                            <field name="reason_id"/>
+                            <field name="source"/>
+                        </group>
+                        <group>
+                            <field name="started_at"/>
+                            <field name="ended_at"/>
+                            <field name="duration_sec"/>
+                        </group>
+                    </group>
+                    <group string="Notes" col="1" colspan="2">
+                        <field name="notes" nolabel="1"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="agent_activity_log_search" model="ir.ui.view">
+        <field name="name">connect.agent.activity.log.search</field>
+        <field name="model">connect.agent.activity.log</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="agent_id"/>
+                <field name="activity_id"/>
+                <field name="reason_id"/>
+                <field name="source"/>
+                <filter string="Open"
+                        name="filter_open"
+                        domain="[('ended_at', '=', False)]"/>
+                <separator/>
+                <!-- Search-domain date strings use `'today'` and
+                     `'today -Nd +1d'` per core idiom (e.g.
+                     /mnt/odoo/19.0/odoo/addons/rating/views/rating_rating_views.xml).
+                     The relativedelta()/context_today() form works in
+                     `decoration-*` attributes but is not the canonical
+                     domain-side primitive. -->
+                <filter name="started_today" string="Started Today"
+                        domain="[('started_at', '&gt;=', 'today')]"/>
+                <filter name="started_week" string="Last 7 Days"
+                        domain="[('started_at', '&gt;', 'today -7d +1d')]"/>
+                <group>
+                    <filter string="Agent"
+                            name="group_agent"
+                            context="{'group_by': 'agent_id'}"/>
+                    <filter string="Activity"
+                            name="group_activity"
+                            context="{'group_by': 'activity_id'}"/>
+                    <filter string="Reason"
+                            name="group_reason"
+                            context="{'group_by': 'reason_id'}"/>
+                    <filter string="Day"
+                            name="group_started_at_day"
+                            context="{'group_by': 'started_at:day'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <!-- =========================================================
+         Menu integration
+         ========================================================= -->
+
+    <menuitem id="agent_menu_root"
+              parent="connect.menu_connect_settings"
+              name="Agents"
+              sequence="40"
+              groups="connect.group_admin"/>
+
+    <menuitem id="agent_menu"
+              parent="agent_menu_root"
+              name="Agents"
+              action="agent_action"
+              sequence="10"
+              groups="connect.group_admin"/>
+
+    <menuitem id="agent_activity_menu"
+              parent="agent_menu_root"
+              name="Activities"
+              action="agent_activity_action"
+              sequence="70"
+              groups="connect.group_admin"/>
+
+    <menuitem id="agent_activity_reason_menu"
+              parent="agent_menu_root"
+              name="Reason Codes"
+              action="agent_activity_reason_action"
+              sequence="80"
+              groups="connect.group_admin"/>
+
+    <menuitem id="agent_activity_log_menu"
+              parent="queue_observability_menu"
+              name="Activity Log"
+              action="agent_activity_log_action"
+              sequence="50"
+              groups="connect_enqueue.group_connect_supervisor"/>
+
+</odoo>

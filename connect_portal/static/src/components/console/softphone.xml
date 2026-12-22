@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="connect_portal.softphone">
+        <div class="o_cp_softphone" t-att-class="'o_cp_sp_' + state.status">
+            <div class="o_cp_sp_status" role="status" aria-live="polite">
+                <span class="o_cp_sp_dot" aria-hidden="true"/>
+                <span t-esc="statusLabel"/>
+            </div>
+            <div t-if="state.caller" class="o_cp_sp_caller">
+                <t t-esc="state.caller"/>
+            </div>
+            <div t-if="state.error" class="o_cp_sp_error" t-esc="state.error"/>
+            <div t-if="isHost and (state.status === 'error' or state.status === 'offline')"
+                 class="o_cp_sp_retry">
+                <button t-on-click="() => this.retry()"
+                        t-att-disabled="state.status === 'loading' ? 'disabled' : undefined">Retry</button>
+            </div>
+            <div class="o_cp_sp_controls">
+                <button t-if="state.status === 'ringing'" class="o_cp_sp_accept"
+                        t-ref="accept" t-on-click="() => this.accept()">Accept</button>
+                <button t-if="state.status === 'ringing'" class="o_cp_sp_reject"
+                        t-on-click="() => this.reject()">Reject</button>
+                <button t-if="state.status === 'incall'" class="o_cp_sp_mute"
+                        t-on-click="() => this.toggleMute()"
+                        t-esc="state.muted ? 'Unmute' : 'Mute'"/>
+                <button t-if="state.status === 'incall'" class="o_cp_sp_hangup"
+                        t-on-click="() => this.hangup()">Hang up</button>
+            </div>
+        </div>
+    </t>
+
+</templates>

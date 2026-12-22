@@ -1,0 +1,165 @@
+/* Connect Portal — minimal frontend chrome for external agents. */
+.o_cp_shell {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background: #f0f2f5;
+    color: #1a1d24;
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+.o_cp_topbar {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 24px;
+    background: #2c6e9b;
+    color: #fff;
+}
+.o_cp_brand { font-weight: 700; }
+.o_cp_nav { display: flex; gap: 4px; }
+.o_cp_navlink { color: #dce8f1; text-decoration: none; padding: 6px 12px; border-radius: 6px; font-size: 14px; }
+.o_cp_navlink:hover { background: rgba(255,255,255,0.12); color: #fff; }
+.o_cp_navlink_active { background: rgba(255,255,255,0.2); color: #fff; font-weight: 600; }
+.o_cp_title { font-size: 18px; flex: 1; }
+.o_cp_user { opacity: 0.9; font-size: 14px; }
+.o_cp_logout { color: #fff; text-decoration: none; font-size: 14px; border: 1px solid rgba(255,255,255,0.4); padding: 5px 12px; border-radius: 6px; }
+.o_cp_logout:hover { background: rgba(255,255,255,0.12); }
+.o_cp_content { padding: 24px; max-width: 1100px; width: 100%; margin: 0 auto; }
+.o_cp_mailbox_config {
+    background: #fff;
+    border: 1px solid #e4e7ec;
+    border-radius: 8px;
+    padding: 16px 20px;
+    margin-bottom: 20px;
+}
+.o_cp_mailbox_config h3, .o_cp_voicemail_list h3 { margin: 0 0 10px; font-size: 16px; }
+.o_cp_box_name { color: #5b6470; margin-bottom: 8px; font-size: 14px; }
+.o_cp_toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.o_cp_list_head { display: flex; align-items: center; justify-content: space-between; }
+.o_cp_table_wrap { overflow-x: auto; }
+.o_cp_table { width: 100%; border-collapse: collapse; background: #fff; min-width: 720px; }
+.o_cp_table th, .o_cp_table td {
+    border: 1px solid #e4e7ec;
+    padding: 8px 10px;
+    text-align: left;
+    vertical-align: middle;
+    font-size: 14px;
+}
+.o_cp_table th { background: #f7f9fb; }
+.o_cp_transcript { background: #fafbfc; color: #33404e; white-space: pre-wrap; }
+.o_cp_link, .o_cp_assign {
+    background: none;
+    border: 1px solid #cfd6dd;
+    border-radius: 5px;
+    padding: 2px 8px;
+    cursor: pointer;
+    font-size: 12.5px;
+    color: #2c6e9b;
+}
+.o_cp_link { border: none; padding: 0 0 0 8px; text-decoration: underline; }
+.o_cp_loading, .o_cp_empty { color: #5b6470; padding: 16px 0; }
+.o_cp_console { display: grid; grid-template-columns: 320px 1fr; gap: 20px; align-items: start; }
+.o_cp_console section { background: #fff; border: 1px solid #e4e7ec; border-radius: 8px; padding: 16px 20px; }
+.o_cp_console h3 { margin: 0 0 12px; font-size: 16px; }
+@media (max-width: 800px) { .o_cp_console { grid-template-columns: 1fr; } }
+.o_cp_softphone { margin-top: 14px; padding-top: 14px; border-top: 1px solid #e4e7ec; }
+.o_cp_sp_status { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.o_cp_sp_dot { width: 9px; height: 9px; border-radius: 50%; background: #9aa4af; display: inline-block; }
+.o_cp_sp_ready .o_cp_sp_dot { background: #2f7a4d; }
+.o_cp_sp_ringing .o_cp_sp_dot { background: #b4541a; animation: o_cp_pulse 1s infinite; }
+.o_cp_sp_incall .o_cp_sp_dot { background: #2c6e9b; }
+.o_cp_sp_error .o_cp_sp_dot, .o_cp_sp_offline .o_cp_sp_dot { background: #b4541a; }
+@keyframes o_cp_pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .o_cp_sp_ringing .o_cp_sp_dot { animation: none; } }
+.o_cp_sp_retry { margin: 8px 0; }
+.o_cp_sp_retry button { border: 1px solid #cfd6dd; border-radius: 6px; padding: 5px 14px; cursor: pointer; background: #fff; }
+.o_cp_pager { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.o_cp_pager_info { color: #5b6470; font-size: 13px; }
+.o_cp_pager button[disabled], .o_cp_link[disabled], .o_cp_assign[disabled] { opacity: 0.5; cursor: default; }
+.o_cp_vm_detail { max-width: 700px; }
+.o_cp_vm_card { background: #fff; border: 1px solid #e4e7ec; border-radius: 8px; padding: 20px 24px; margin-top: 14px; }
+.o_cp_vm_meta { display: grid; grid-template-columns: 120px 1fr; gap: 4px 12px; margin: 12px 0; }
+.o_cp_vm_meta dt { color: #5b6470; }
+.o_cp_vm_meta dd { margin: 0; }
+.o_cp_vm_actions { display: flex; gap: 16px; align-items: center; margin: 14px 0; flex-wrap: wrap; }
+.o_cp_vm_player { margin: 14px 0; }
+.o_cp_vm_transcript { white-space: pre-wrap; }
+.o_cp_sp_caller { margin: 6px 0; font-size: 15px; }
+.o_cp_sp_error { margin: 6px 0; color: #b4541a; font-size: 13px; }
+.o_cp_sp_controls { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.o_cp_sp_controls button { border: 1px solid #cfd6dd; border-radius: 6px; padding: 6px 14px; cursor: pointer; font-size: 14px; }
+.o_cp_sp_accept { background: #2f7a4d; color: #fff; border-color: #2f7a4d; }
+.o_cp_sp_hangup, .o_cp_sp_reject { background: #b4541a; color: #fff; border-color: #b4541a; }
+
+/* Screen-reader-only helper (matches Bootstrap .visually-hidden semantics). */
+.o_cp_visually_hidden {
+    position: absolute !important;
+    width: 1px; height: 1px;
+    padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0, 0, 0, 0);
+    white-space: nowrap; border: 0;
+}
+
+/* Floating dialer — always-on mirror, fixed bottom-right on every page.
+   z-index sits above page content / fixed headers but BELOW Bootstrap's modal
+   backdrop (1050), so a site modal cleanly takes over instead of the pill
+   floating on top of the dimmed backdrop. */
+.o_cp_float {
+    position: fixed;
+    right: 18px;
+    bottom: 18px;
+    z-index: 1035;
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+.o_cp_float_bar { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.o_cp_float_pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #2c6e9b;
+    color: #fff;
+    border: none;
+    border-radius: 24px;
+    padding: 10px 16px;
+    cursor: pointer;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.22);
+}
+.o_cp_float_pill:hover { background: #25618a; }
+.o_cp_float_pill_label { font-weight: 600; white-space: nowrap; }
+/* Not-ready: a muted slate pill so "phone off / offline / error" never reads as
+   a calm ready state (status is conveyed by shape + text, not color alone). */
+.o_cp_float_nohost .o_cp_float_pill { background: #5b6470; }
+.o_cp_float_nohost .o_cp_float_pill:hover { background: #4c545e; }
+.o_cp_float_dot {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: #9aa4af; display: inline-block; flex: 0 0 auto;
+}
+.o_cp_float_dot_ready { background: #6ee79e; }
+.o_cp_float_dot_incall { background: #8fc6ff; }
+.o_cp_float_dot_ringing { background: #ffd27a; animation: o_cp_pulse 1s infinite; }
+.o_cp_float_dot_error { background: #ff7a59; }
+.o_cp_float_dot_offline { background: #ffb38f; }
+.o_cp_float_dot_no_host { background: #c8cfd6; }
+.o_cp_float_dot_loading { background: #aeb6bf; }
+.o_cp_float_ring .o_cp_float_pill { animation: o_cp_float_attn 1s infinite; }
+@keyframes o_cp_float_attn { 0%,100% { box-shadow: 0 4px 16px rgba(0,0,0,0.22); } 50% { box-shadow: 0 0 0 4px rgba(180,84,26,0.5); } }
+@media (prefers-reduced-motion: reduce) {
+    .o_cp_float_ring .o_cp_float_pill { animation: none; outline: 3px solid #b4541a; }
+    .o_cp_float_dot_ringing { animation: none; }
+}
+.o_cp_float_body {
+    width: 280px;
+    background: #fff;
+    color: #1a1d24;
+    border: 1px solid #e4e7ec;
+    border-radius: 12px;
+    padding: 14px 16px;
+    margin-bottom: 10px;
+    box-shadow: 0 6px 24px rgba(0,0,0,0.22);
+}
+.o_cp_float_body .o_cp_softphone { margin-top: 0; padding-top: 0; border-top: none; }
+.o_cp_float_open { margin-top: 12px; }
+@media (max-width: 480px) {
+    .o_cp_float { right: 12px; bottom: 12px; left: 12px; }
+    .o_cp_float_body { width: auto; }
+}

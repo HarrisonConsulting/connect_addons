@@ -74,13 +74,13 @@ test("a long unbroken name stays inside the phone and the call button remains vi
     onRpc("connect.user", "search_directory", () => [])
     onRpc("res.partner", "search_read", () => [{
         id: 9,
-        name: "david.porter@voraventures.com",
-        email: "david.porter@voraventures.com",
-        phone: "+1 216-501-0317",
+        name: "jordan.example@example.com",
+        email: "jordan.example@example.com",
+        phone: "+1 216-555-0117",
         mobile: false,
-        commercial_company_name: "Yoder Connections, LLC",
+        commercial_company_name: "Example Connections, LLC",
     }])
-    await search("dav")
+    await search("jor")
     const panel = document.querySelector(".o_contacts_panel")
     const shell = document.createElement("div")
     const body = document.createElement("div")
@@ -102,7 +102,7 @@ test("a long unbroken name stays inside the phone and the call button remains vi
         const input = panel.querySelector(".o_phone_number_input")
         input.parentElement.classList.remove("o_hide")
         expect(getComputedStyle(input).fontSize).toBe("14px")
-        expect(panel.querySelector(".o_contact_name_text")).toHaveText("david.porter@voraventures.com")
+        expect(panel.querySelector(".o_contact_name_text")).toHaveText("jordan.example@example.com")
     } finally {
         shell.remove()
     }

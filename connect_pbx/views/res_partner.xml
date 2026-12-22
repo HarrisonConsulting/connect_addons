@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- A contact's Texts opens that contact's conversations on every
+         line, not the raw message log. -->
+    <record id="view_partner_form_connect_conversations" model="ir.ui.view">
+        <field name="name">res.partner.form.connect.conversations</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="connect.view_partner_form_connect"/>
+        <field name="arch" type="xml">
+            <xpath expr="//button[field[@name='connect_messages_count']]" position="attributes">
+                <attribute name="type">object</attribute>
+                <attribute name="name">action_connect_conversations</attribute>
+                <attribute name="icon">fa-comments</attribute>
+            </xpath>
+        </field>
+    </record>
+</odoo>

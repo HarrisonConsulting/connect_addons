@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <!--
+        Per-channel default SL targets. Created disabled so a fresh install
+        doesn't surprise an operator with alerts; admin enables per queue.
+
+        Voice  — 80% in 20s
+        Chat   — 80% in 60s
+        SMS    — 80% in 5min
+        Email  — 90% in 4hr
+
+        These are TEMPLATES — they get cloned per queue by the post-init
+        hook. The hook only creates rows when no SL target exists for
+        (queue, channel).
+        -->
+    </data>
+</odoo>

@@ -6,7 +6,7 @@
     'version': '1.1.1',
     'category': 'Phone',
     'live_test_url': 'https://connect-demo-18.oduist.com/',
-    'author': 'Oduist',
+    'author': 'Oduist, Harrison Consulting, LLC',
     'license': 'Other proprietary',
     'installable': True,
     'application': False,

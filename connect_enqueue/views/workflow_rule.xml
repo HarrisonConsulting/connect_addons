@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="workflow_rule_action" model="ir.actions.act_window">
+        <field name="name">Workflow Rules</field>
+        <field name="path">connect-workflow-rules</field>
+        <field name="res_model">connect.workflow.rule</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="workflow_rule_list" model="ir.ui.view">
+        <field name="name">connect.workflow.rule_list</field>
+        <field name="model">connect.workflow.rule</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="sequence" widget="handle"/>
+                <field name="workflow_id"/>
+                <field name="name"/>
+                <field name="enabled" widget="boolean_toggle"/>
+                <field name="terminal" widget="boolean_toggle"/>
+                <field name="condition_domain"/>
+                <field name="priority_boost"/>
+                <field name="move_to_queue_id"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="workflow_rule_search" model="ir.ui.view">
+        <field name="name">connect.workflow.rule_search</field>
+        <field name="model">connect.workflow.rule</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="workflow_id"/>
+                <filter name="enabled" string="Enabled"
+                        domain="[('enabled', '=', True)]"/>
+                <filter name="terminal" string="Terminal"
+                        domain="[('terminal', '=', True)]"/>
+                <filter name="boosts_priority" string="Boosts Priority"
+                        domain="[('priority_boost', '!=', 0)]"/>
+                <filter name="moves_queue" string="Moves Queue"
+                        domain="[('move_to_queue_id', '!=', False)]"/>
+                <group>
+                    <filter string="Workflow" name="group_workflow"
+                            context="{'group_by': 'workflow_id'}"/>
+                    <filter string="Move-to Queue" name="group_move_to_queue"
+                            context="{'group_by': 'move_to_queue_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="workflow_rule_form" model="ir.ui.view">
+        <field name="name">connect.workflow.rule_form</field>
+        <field name="model">connect.workflow.rule</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <label class="oe_edit_only" for="name"/>
+                            <field name="name" placeholder="Rule name..."/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Scope">
+                            <field name="workflow_id"/>
+                            <field name="sequence"/>
+                            <field name="enabled"/>
+                            <field name="terminal"/>
+                        </group>
+                        <group string="Condition">
+                            <!-- Explicit help listing virtual fields and
+                             examples. The rule engine evaluates the
+                             domain against a dict of virtual fields
+                             built per task. -->
+                            <field name="condition_domain"
+                                   placeholder="[('caller_is_vip', '=', True)]"
+                                   help="Odoo domain evaluated per task. Available virtual fields:&#10;  wait_seconds (int) — seconds since task entered queue&#10;  caller_is_vip (bool) — caller_partner_id has VIP tag&#10;  time_of_day (str) — 'HH:MM' in queue timezone&#10;  day_of_week (int 0-6) — Monday=0&#10;  queue_pending_count (int) — pending tasks in this queue&#10;  agent_count_ready (int) — ready agents on this queue&#10;  task_channel (str) — voice|chat|sms|email&#10;  priority (int) — base task priority&#10;Examples:&#10;  [('caller_is_vip','=',True)]&#10;  [('wait_seconds','&gt;',300)]&#10;  ['|',('time_of_day','&lt;','08:00'),('time_of_day','&gt;','18:00')]&#10;  [('queue_pending_count','&gt;',20),('agent_count_ready','=',0)]"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group string="Priority Effects">
+                            <field name="priority_boost"/>
+                            <field name="has_priority_floor"/>
+                            <field name="set_priority_floor"
+                                   invisible="not has_priority_floor"/>
+                            <field name="has_priority_ceiling"/>
+                            <field name="set_priority_ceiling"
+                                   invisible="not has_priority_ceiling"/>
+                        </group>
+                        <group string="Routing Effects">
+                            <field name="move_to_queue_id"/>
+                            <field name="additional_eligible_queue_ids" widget="many2many_tags"/>
+                            <field name="require_all_skills" widget="many2many_tags"/>
+                            <field name="inject_skill_level"
+                                   invisible="not require_all_skills"/>
+                        </group>
+                    </group>
+                    <group>
+                        <field name="description"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+</odoo>

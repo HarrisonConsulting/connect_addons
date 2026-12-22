@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="connect_enqueue.ChatPanel">
+        <div class="o_connect_chat_panel" t-if="state.sessions.length">
+            <div class="o_connect_chat_header">
+                <span class="o_connect_chat_title">Chat / SMS</span>
+                <span class="o_connect_chat_count badge text-bg-info">
+                    <t t-esc="state.sessions.length"/>
+                </span>
+            </div>
+            <ul class="o_connect_chat_list">
+                <t t-foreach="state.sessions" t-as="s" t-key="s.reservation_id">
+                    <li class="o_connect_chat_item">
+                        <div class="o_connect_chat_item_head">
+                            <span class="o_connect_chat_state badge text-bg-secondary">
+                                <t t-esc="s.state"/>
+                            </span>
+                            <span class="o_connect_chat_channel badge text-bg-light">
+                                <t t-esc="s.channel"/>
+                            </span>
+                            <span class="o_connect_chat_task">
+                                Task #<t t-esc="s.task_id"/>
+                            </span>
+                            <span class="o_connect_chat_caller" t-if="s.caller_number">
+                                <t t-esc="s.caller_number"/>
+                            </span>
+                        </div>
+                        <div class="o_connect_chat_item_messages">
+                            <span class="o_connect_chat_last_activity"
+                                  t-if="s.last_activity_at"
+                                  t-att-title="s.last_activity_at">
+                                Last activity: <t t-esc="s.last_activity_at"/>
+                            </span>
+                        </div>
+                        <div class="o_connect_chat_item_actions">
+                            <button class="btn btn-sm btn-secondary o_connect_chat_resolve"
+                                    t-on-click="() =&gt; this.onResolveClick(s)">
+                                Mark Resolved
+                            </button>
+                        </div>
+                    </li>
+                </t>
+            </ul>
+        </div>
+    </t>
+
+</templates>

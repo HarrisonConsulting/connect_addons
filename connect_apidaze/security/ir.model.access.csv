@@ -1,0 +1,13 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_apidaze_config_system,APIdaze configuration admin,model_connect_apidaze_config,base.group_system,1,1,1,0
+access_apidaze_endpoint_system,APIdaze endpoint admin,model_connect_apidaze_endpoint,base.group_system,1,1,1,0
+access_apidaze_intent_system,APIdaze intent audit,model_connect_apidaze_intent,base.group_system,1,0,0,0
+access_apidaze_number_system,APIdaze number admin,model_connect_apidaze_number,base.group_system,1,1,1,0
+access_apidaze_onboarding_system,APIdaze company setup,model_connect_apidaze_onboarding,base.group_system,1,1,1,1
+access_apidaze_person_onboarding_system,APIdaze person setup,model_connect_apidaze_person_onboarding,base.group_system,1,1,1,1
+access_apidaze_inbound_system,APIdaze incoming call audit,model_connect_apidaze_inbound,base.group_system,1,0,0,0
+access_apidaze_callflow_system,APIdaze callflow admin,model_connect_apidaze_callflow,base.group_system,1,1,1,1
+access_apidaze_callflow_step_system,APIdaze callflow step admin,model_connect_apidaze_callflow_step,base.group_system,1,1,1,1
+access_apidaze_recording_system,APIdaze recording audit,model_connect_apidaze_recording,base.group_system,1,0,0,0
+access_apidaze_join_system,APIdaze browser pass audit,model_connect_apidaze_join,base.group_system,1,0,0,0
+access_connect_apidaze_outbound_switch,APIdaze move calls out,model_connect_apidaze_outbound_switch,base.group_system,1,1,1,0

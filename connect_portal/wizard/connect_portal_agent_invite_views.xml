@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="connect_portal_agent_invite_form" model="ir.ui.view">
+        <field name="name">connect.portal.agent.invite.form</field>
+        <field name="model">connect.portal.agent.invite</field>
+        <field name="arch" type="xml">
+            <form string="Invite Portal Agent">
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="partner_id" placeholder="Select a contact..."/>
+                        </h1>
+                    </div>
+                    <group string="Person">
+                        <field name="email"/>
+                        <field name="domain_id"/>
+                        <field name="username"/>
+                    </group>
+                    <notebook>
+                        <page string="Assignment" name="assignment">
+                            <group>
+                                <group string="Routing">
+                                    <field name="queue_ids" widget="many2many_tags"/>
+                                    <field name="skill_ids" widget="many2many_tags"/>
+                                    <field name="team_id"/>
+                                </group>
+                                <group string="Channel capacity">
+                                    <field name="cap_voice"/>
+                                    <field name="cap_chat"/>
+                                    <field name="cap_email"/>
+                                    <field name="cap_sms"/>
+                                </group>
+                            </group>
+                            <group>
+                                <field name="create_voicemail_box"/>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+                <footer>
+                    <button name="action_invite" type="object" string="Invite"
+                            class="btn-primary"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="connect_portal_agent_invite_action" model="ir.actions.act_window">
+        <field name="name">Invite Portal Agent</field>
+        <field name="path">connect-portal-agent-invite</field>
+        <field name="res_model">connect.portal.agent.invite</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <menuitem id="menu_connect_portal_agent_invite"
+              name="Invite Portal Agent"
+              parent="connect_enqueue.agent_menu_root"
+              action="connect_portal_agent_invite_action"
+              sequence="90"
+              groups="connect.group_admin"/>
+
+</odoo>

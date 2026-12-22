@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="connect_portal.floating_dialer">
+        <div class="o_cp_float"
+             t-att-class="{ 'o_cp_float_expanded': !state.collapsed, 'o_cp_float_ring': ringing, 'o_cp_float_nohost': noHost }">
+
+            <!--
+                The softphone (and its coordination bus) is ALWAYS mounted so the
+                mirror tracks the host and can auto-expand on a ring even while
+                collapsed. We only hide its body with CSS; we never unmount it.
+            -->
+            <div class="o_cp_float_body" t-att-class="{ 'd-none': state.collapsed }">
+                <PortalSoftphone canHost="false" onStatus="(s) => this.onStatus(s)"/>
+                <button class="o_cp_float_open btn btn-sm btn-primary w-100" type="button"
+                        t-on-click="() => this.openConsole()">
+                    <i class="fa fa-external-link me-1" aria-hidden="true" title="Open console"/>
+                    Open console
+                </button>
+            </div>
+
+            <div class="o_cp_float_bar">
+                <button class="o_cp_float_pill" type="button"
+                        t-on-click="() => this.toggle()"
+                        t-att-aria-expanded="state.collapsed ? 'false' : 'true'"
+                        t-att-aria-label="ariaLabel">
+                    <span class="o_cp_float_dot" t-att-class="statusDotClass" aria-hidden="true"/>
+                    <i class="fa fa-headset" aria-hidden="true" title="Agent phone"/>
+                    <span class="o_cp_float_pill_label" t-esc="pillLabel"/>
+                </button>
+                <!--
+                    When collapsed and no host is online, calls cannot ring
+                    anywhere. Surface a one-tap way to bring the console online
+                    without first having to expand the widget.
+                -->
+                <button t-if="state.collapsed and noHost" type="button"
+                        class="o_cp_float_quickopen btn btn-sm btn-primary"
+                        t-on-click="() => this.openConsole()">
+                    <i class="fa fa-power-off me-1" aria-hidden="true"/>
+                    Go online
+                </button>
+            </div>
+
+            <!-- Single persistent live region: announces an incoming call even
+                 while the body is hidden. -->
+            <div class="o_cp_visually_hidden" role="status" aria-live="assertive"
+                 t-esc="announce"/>
+        </div>
+    </t>
+
+</templates>

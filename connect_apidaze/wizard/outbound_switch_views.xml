@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_apidaze_outbound_switch_form" model="ir.ui.view">
+        <field name="name">connect.apidaze.outbound.switch.form</field>
+        <field name="model">connect.apidaze.outbound.switch</field>
+        <field name="arch" type="xml">
+            <form string="Move calls out">
+                <header>
+                    <button name="action_switch" type="object" string="Make this their first line for calls"
+                            class="btn-primary" invisible="result"/>
+                    <button name="action_put_back" type="object" string="Put their old first line back"
+                            invisible="not result"/>
+                </header>
+                <sheet>
+                    <field name="notice" invisible="1"/>
+                    <field name="result" invisible="1"/>
+                    <field name="allowed_tool_ids" invisible="1"/>
+                    <div class="alert alert-warning" role="status" invisible="not notice">
+                        <field name="notice" nolabel="1"/>
+                    </div>
+                    <div class="alert alert-success" role="status" invisible="not result">
+                        <field name="result" nolabel="1"/>
+                    </div>
+                    <group name="who">
+                        <field name="config_id" readonly="1" options="{'no_open': True}"/>
+                        <field name="user_id" readonly="1" options="{'no_open': True}"/>
+                        <field name="target_tool_id" readonly="result" options="{'no_create': True, 'no_open': True}"/>
+                    </group>
+                    <group name="orders">
+                        <field name="before_order"/>
+                        <field name="after_order"/>
+                        <field name="preview" nolabel="1" colspan="2"/>
+                    </group>
+                    <group name="confirm" invisible="result">
+                        <field name="confirm_switch"/>
+                    </group>
+                </sheet>
+                <footer>
+                    <button string="Close" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

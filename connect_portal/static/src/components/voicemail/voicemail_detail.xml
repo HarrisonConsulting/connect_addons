@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="connect_portal.voicemail_detail">
+        <PortalShell title="'Voicemail'" userName="state.userName" navItems="navItems">
+            <div class="o_cp_vm_detail">
+                <a class="o_cp_link" href="/connect-portal/voicemail">&#8592; Back to voicemails</a>
+                <div t-if="state.loading" class="o_cp_loading" role="status">Loading…</div>
+                <div t-elif="!state.vm" class="o_cp_empty">
+                    This voicemail is not available.
+                </div>
+                <div t-else="" class="o_cp_vm_card">
+                    <h2 t-esc="state.vm.partner_name or state.vm.caller"/>
+                    <dl class="o_cp_vm_meta">
+                        <dt>From</dt><dd t-esc="state.vm.caller"/>
+                        <dt>Received</dt><dd t-esc="state.vm.received"/>
+                        <dt>Duration</dt><dd t-esc="state.vm.duration_human"/>
+                        <dt>Box</dt><dd t-esc="state.vm.box_name"/>
+                    </dl>
+                    <div class="o_cp_vm_actions">
+                        <label>Stage:
+                            <select aria-label="Voicemail stage"
+                                    t-att-disabled="state.busy"
+                                    t-att-value="state.vm.stage_id ? String(state.vm.stage_id) : ''"
+                                    t-on-change="(ev) => this.onStageChange(ev)">
+                                <option value="">—</option>
+                                <t t-foreach="state.stages" t-as="st" t-key="st.id">
+                                    <option t-att-value="String(st.id)" t-esc="st.name"/>
+                                </t>
+                            </select>
+                        </label>
+                        <button class="o_cp_assign" t-att-disabled="state.busy"
+                                t-on-click="() => this.toggleAssign()"
+                                t-esc="state.vm.assigned_to_me ? 'Unassign me' : 'Assign me'"/>
+                    </div>
+                    <div class="o_cp_vm_player" t-if="state.vm.has_audio">
+                        <audio controls="controls" preload="none"
+                               t-att-aria-label="'Voicemail from ' + (state.vm.partner_name or state.vm.caller)"
+                               t-att-src="audioUrl"/>
+                    </div>
+                    <div class="o_cp_vm_transcript" t-if="state.vm.transcript">
+                        <h3>Transcript</h3>
+                        <p t-esc="state.vm.transcript"/>
+                    </div>
+                </div>
+            </div>
+        </PortalShell>
+    </t>
+
+</templates>

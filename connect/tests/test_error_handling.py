@@ -4,10 +4,9 @@
 from unittest.mock import patch, MagicMock
 
 from odoo.tests import tagged
-from odoo.tools import mute_logger
 from odoo.exceptions import ValidationError
 
-from .common import ConnectTestCase
+from .common import ConnectTestCase, mute_extensions
 
 
 @tagged('post_install', '-at_install')
@@ -68,8 +67,8 @@ class TestRecordingTranscriptionErrors(ConnectTestCase):
         vals.update(kwargs)
         return self.Recording.with_context(skip_transcription=True).create(vals)
 
-    @mute_logger('odoo.addons.connect.models.recording',
-                 'odoo.addons.modelnexus_connect.models.recording')
+    @mute_extensions('connect', 'connect.recording', 'transcribe_recording',
+                     also=('odoo.addons.connect.models.recording',))
     def test_transcription_api_timeout(self):
         """Transcription handles API timeout gracefully -- error captured, not raised."""
         rec = self._create_recording(
@@ -100,9 +99,8 @@ class TestRecordingTranscriptionErrors(ConnectTestCase):
     def test_transcription_file_too_large(self):
         """Transcription rejects files over 26MB limit."""
         self.skipTest(
-            'connect no longer enforces a transcription size limit (dropped in '
-            'the NG landing); modelnexus_connect splits oversize audio at '
-            'silences instead. See its chunked-transcription tests.')
+            'connect enforces no transcription size limit; an extension that '
+            'overrides transcribe_recording may split oversize audio itself.')
         rec = self._create_recording(
             sid='RE_large_' + 'l' * 24,
             media_url='https://example.com/big.mp3',
@@ -119,11 +117,11 @@ class TestRecordingTranscriptionErrors(ConnectTestCase):
         self.assertIn('size limit', rec.transcription_error)
         self.assertFalse(rec.transcript)
 
-    # modelnexus_connect layers its own dispatch on transcribe_recording and logs
-    # the failure. connect does not depend on it, so the line is not guaranteed
-    # to exist -- assertLogs would fail where that module is absent.
-    @mute_logger('odoo.addons.connect.models.recording',
-                 'odoo.addons.modelnexus_connect.models.recording')
+    # An extension that layers its own dispatch on transcribe_recording may log
+    # the failure too. connect does not depend on one, so the line is not
+    # guaranteed to exist -- assertLogs would fail where none is installed.
+    @mute_extensions('connect', 'connect.recording', 'transcribe_recording',
+                     also=('odoo.addons.connect.models.recording',))
     def test_recording_download_network_error(self):
         """Recording download handles network failures -- error captured on record."""
         rec = self._create_recording(

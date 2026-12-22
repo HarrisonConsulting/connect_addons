@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="connect_portal.voicemail_manager">
+        <PortalShell title="'Voicemail'" userName="state.userName" navItems="navItems">
+            <div class="o_cp_voicemail">
+                <section class="o_cp_mailbox_config">
+                    <h3>My Mailbox</h3>
+                    <div class="o_cp_box_name" t-if="state.mailbox.box_name">
+                        Box: <span t-esc="state.mailbox.box_name"/>
+                    </div>
+                    <label class="o_cp_toggle">
+                        <input type="checkbox"
+                               t-att-checked="state.mailbox.email_enabled"
+                               t-att-disabled="state.emailBusy"
+                               t-on-change="() => this.toggleEmail()"/>
+                        Email me new voicemails
+                    </label>
+                </section>
+
+                <section class="o_cp_voicemail_list">
+                    <div class="o_cp_list_head">
+                        <h3>Voicemails</h3>
+                        <button class="o_cp_link" t-on-click="() => this.refresh()"
+                                aria-label="Refresh voicemails">Refresh</button>
+                    </div>
+                    <div t-if="state.loading" class="o_cp_loading" role="status">Loading…</div>
+                    <div t-elif="!state.voicemails.length" class="o_cp_empty">
+                        No voicemails in your boxes.
+                    </div>
+                    <div t-else="" class="o_cp_table_wrap">
+                        <table class="o_cp_table">
+                            <thead>
+                                <tr>
+                                    <th>From</th>
+                                    <th>Received</th>
+                                    <th>Duration</th>
+                                    <th>Box</th>
+                                    <th>Stage</th>
+                                    <th>Assigned</th>
+                                    <th>Audio</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <t t-foreach="state.voicemails" t-as="vm" t-key="vm.id">
+                                    <tr>
+                                        <td>
+                                            <a t-attf-href="/connect-portal/voicemail/{{vm.id}}"
+                                               t-esc="vm.partner_name or vm.caller"/>
+                                            <button class="o_cp_link"
+                                                    t-if="vm.transcript"
+                                                    t-att-aria-expanded="state.expandedId === vm.id ? 'true' : 'false'"
+                                                    t-on-click="() => this.toggleTranscript(vm.id)">
+                                                transcript
+                                            </button>
+                                        </td>
+                                        <td t-esc="vm.received"/>
+                                        <td t-esc="vm.duration_human"/>
+                                        <td t-esc="vm.box_name"/>
+                                        <td>
+                                            <select aria-label="Voicemail stage"
+                                                    t-att-disabled="state.busyId === vm.id"
+                                                    t-att-value="vm.stage_id ? String(vm.stage_id) : ''"
+                                                    t-on-change="(ev) => this.onStageChange(vm, ev)">
+                                                <option value="">—</option>
+                                                <t t-foreach="state.stages" t-as="st" t-key="st.id">
+                                                    <option t-att-value="String(st.id)" t-esc="st.name"/>
+                                                </t>
+                                            </select>
+                                        </td>
+                                        <td>
+                                            <button class="o_cp_assign"
+                                                    t-att-disabled="state.busyId === vm.id"
+                                                    t-att-aria-label="vm.assigned_to_me ? 'Unassign this voicemail from me' : 'Assign this voicemail to me'"
+                                                    t-on-click="() => this.toggleAssign(vm)"
+                                                    t-esc="vm.assigned_to_me ? 'Unassign' : 'Assign me'"/>
+                                        </td>
+                                        <td>
+                                            <audio t-if="vm.has_audio" controls="controls"
+                                                   preload="none"
+                                                   t-att-aria-label="'Voicemail from ' + (vm.partner_name or vm.caller)"
+                                                   t-att-src="audioUrl(vm)"/>
+                                            <span t-else="">—</span>
+                                        </td>
+                                    </tr>
+                                    <tr t-if="state.expandedId === vm.id">
+                                        <td colspan="7" class="o_cp_transcript" t-esc="vm.transcript"/>
+                                    </tr>
+                                </t>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="o_cp_pager" t-if="state.total > 0">
+                        <span class="o_cp_pager_info">
+                            <t t-esc="state.offset + 1"/>–<t t-esc="pageEnd"/> of <t t-esc="state.total"/>
+                        </span>
+                        <button class="o_cp_link" t-att-disabled="state.offset === 0"
+                                t-on-click="() => this.prevPage()" aria-label="Previous page">Prev</button>
+                        <button class="o_cp_link" t-att-disabled="pageEnd >= state.total"
+                                t-on-click="() => this.nextPage()" aria-label="Next page">Next</button>
+                    </div>
+                </section>
+            </div>
+        </PortalShell>
+    </t>
+
+</templates>

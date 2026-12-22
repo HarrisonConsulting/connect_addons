@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="sl_target_list" model="ir.ui.view">
+        <field name="name">connect.sl.target_list</field>
+        <field name="model">connect.sl.target</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="queue_id"/>
+                <field name="task_channel"/>
+                <field name="answered_within"/>
+                <field name="unit"/>
+                <field name="target_pct"/>
+                <field name="alert_pct"/>
+                <field name="enabled" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="sl_target_form" model="ir.ui.view">
+        <field name="name">connect.sl.target_form</field>
+        <field name="model">connect.sl.target</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" readonly="1"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Target">
+                            <field name="queue_id"/>
+                            <field name="task_channel"/>
+                            <field name="enabled"/>
+                        </group>
+                        <group string="Threshold">
+                            <field name="answered_within"/>
+                            <field name="unit"/>
+                            <field name="target_pct"/>
+                            <field name="alert_pct"/>
+                        </group>
+                    </group>
+                    <group string="Notes" col="1" colspan="2">
+                        <field name="notes" nolabel="1"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="sl_target_search" model="ir.ui.view">
+        <field name="name">connect.sl.target_search</field>
+        <field name="model">connect.sl.target</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="queue_id"/>
+                <field name="task_channel"/>
+                <filter name="enabled" string="Enabled"
+                        domain="[('enabled', '=', True)]"/>
+                <group>
+                    <filter string="Queue" name="group_queue"
+                            context="{'group_by': 'queue_id'}"/>
+                    <filter string="Channel" name="group_channel"
+                            context="{'group_by': 'task_channel'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="sl_target_action" model="ir.actions.act_window">
+        <field name="name">SL Targets</field>
+        <field name="path">connect-sl-targets</field>
+        <field name="res_model">connect.sl.target</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <menuitem id="menu_sl_target"
+              parent="queue_policy_menu"
+              name="SL Targets"
+              sequence="30"
+              action="sl_target_action"
+              groups="connect.group_admin"/>
+
+</odoo>

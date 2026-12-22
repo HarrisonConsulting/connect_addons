@@ -2,7 +2,7 @@
 {
     'name': 'Twilio Odoo CRM integration',
     'version': '1.0.15',
-    'author': 'Oduist',
+    'author': 'Oduist, Harrison Consulting, LLC',
     'price': 0,
     'currency': 'EUR',
     'maintainer': 'Oduist',

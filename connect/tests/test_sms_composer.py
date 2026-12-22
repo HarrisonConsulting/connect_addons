@@ -15,25 +15,25 @@ class TestSmsComposerFrom(TransactionCase):
 
     def test_a_line_the_provider_cannot_send_is_replaced(self):
         Composer = type(self.env['sms.composer'])
-        allowed = [('+15745646338', '+15745646338')]
+        allowed = [('+15745550138', '+15745550138')]
         with patch.object(Composer, '_list_all_numbers', return_value=allowed), \
-                patch.object(Composer, '_default_outgoing_callerid', return_value='+15745646338'):
+                patch.object(Composer, '_default_outgoing_callerid', return_value='+15745550138'):
             values = self.env['sms.composer'].with_context(
-                default_outgoing_callerid='+15743383149',
+                default_outgoing_callerid='+15745550149',
             ).default_get(['outgoing_callerid'])
-        self.assertEqual(values['outgoing_callerid'], '+15745646338')
+        self.assertEqual(values['outgoing_callerid'], '+15745550138')
 
     def test_send_drops_a_stored_line_the_provider_cannot_use(self):
         Composer = type(self.env['sms.composer'])
-        with patch.object(Composer, '_list_all_numbers', return_value=[('+15743383149', '+15743383149')]):
+        with patch.object(Composer, '_list_all_numbers', return_value=[('+15745550149', '+15745550149')]):
             composer = self.env['sms.composer'].create({
                 'body': 'Did you get this message?',
                 'composition_mode': 'numbers',
-                'outgoing_callerid': '+15743383149',
+                'outgoing_callerid': '+15745550149',
             })
-        with patch.object(Composer, '_list_all_numbers', return_value=[('+15745646338', '+15745646338')]), \
-                patch.object(Composer, '_default_outgoing_callerid', return_value='+15745646338'):
-            self.assertEqual(composer._outgoing_callerid_to_send(), '+15745646338')
+        with patch.object(Composer, '_list_all_numbers', return_value=[('+15745550138', '+15745550138')]), \
+                patch.object(Composer, '_default_outgoing_callerid', return_value='+15745550138'):
+            self.assertEqual(composer._outgoing_callerid_to_send(), '+15745550138')
 
     def test_send_passes_the_line_the_provider_can_use(self):
         Composer = type(self.env['sms.composer'])
@@ -42,13 +42,13 @@ class TestSmsComposerFrom(TransactionCase):
         def send(model, recipient, body, res_id, res_model, outgoing_callerid):
             seen['outgoing'] = outgoing_callerid
 
-        with patch.object(Composer, '_list_all_numbers', return_value=[('+15745646338', '+15745646338')]):
+        with patch.object(Composer, '_list_all_numbers', return_value=[('+15745550138', '+15745550138')]):
             composer = self.env['sms.composer'].create({
                 'body': 'Did you get this message?',
                 'composition_mode': 'numbers',
-                'numbers': '+12704733663',
-                'outgoing_callerid': '+15745646338',
+                'numbers': '+12705550163',
+                'outgoing_callerid': '+15745550138',
             })
             with patch.object(type(self.env['connect.message']), 'send', send):
                 composer._action_send_sms()
-        self.assertEqual(seen['outgoing'], '+15745646338')
+        self.assertEqual(seen['outgoing'], '+15745550138')

@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_textable_onboarding_form" model="ir.ui.view">
+        <field name="name">connect.textable.onboarding.form</field>
+        <field name="model">connect.textable.onboarding</field>
+        <field name="arch" type="xml">
+            <form string="Set up Textable">
+                <header>
+                    <field name="step" widget="statusbar" statusbar_visible="1,2,3,4,5"/>
+                </header>
+                <sheet>
+                    <field name="finished" invisible="1"/>
+                    <field name="relay_ready" invisible="1"/>
+                    <field name="verify_status" invisible="1"/>
+                    <field name="organization_id" invisible="1"/>
+                    <field name="campaign_state" invisible="1"/>
+                    <field name="sender_active" invisible="1"/>
+
+                    <!-- 1 · Number -->
+                    <div class="o_textable_step o_textable_step_1" name="step_number" invisible="step != '1'">
+                        <h2>Which number are you setting up?</h2>
+                        <p class="text-muted">Pick the Textable number. Odoo uses its Textable user for everything that follows.</p>
+                        <group>
+                            <field name="company_id" options="{'no_create': True}" groups="base.group_multi_company"/>
+                            <field name="number_id" domain="[('company_id', '=', company_id)]"
+                                   context="{'active_test': False}" options="{'no_create': True, 'no_open': True}"
+                                   placeholder="Pick a number"/>
+                            <field name="sender" invisible="not number_id"/>
+                            <field name="intended_account" string="Textable user ID" readonly="1" force_save="1"
+                                   invisible="not number_id"/>
+                            <field name="tenant_host" widget="url" invisible="not tenant_host"/>
+                            <field name="provider_name" invisible="not provider_name"/>
+                            <field name="provider_url" widget="url" invisible="not provider_url"/>
+                        </group>
+                        <div class="alert alert-warning" role="alert" invisible="not number_id or sender_active">
+                            This number is archived. Restore it, or pick another number.
+                        </div>
+                        <div class="alert alert-warning" role="alert"
+                             invisible="not number_id or not sender_active or campaign_state == 'approved'">
+                            This number's 10DLC campaign is not marked approved, so it cannot send the
+                            verification text in step 4. Mark the campaign approved on the number first.
+                        </div>
+                        <div class="alert alert-warning" role="alert" invisible="tenant_host">
+                            The Textable address is not set. Add it under Connect, Configuration, Textable, Settings.
+                        </div>
+                        <div class="d-flex gap-2">
+                            <button name="action_check_connection" type="object" string="Check connection"
+                                    class="btn-secondary" invisible="not number_id"/>
+                            <button name="action_create_number" type="object" string="Add a number (new tab)"
+                                    class="btn-link" groups="connect.group_admin"/>
+                        </div>
+                        <p class="text-muted small mt-2">Check connection makes one read-only request with the
+                            number's token; nothing is sent. Adding a number opens Numbers in a new tab. Save it there,
+                            then come back to this tab and pick it.</p>
+                    </div>
+
+                    <!-- 2 · Address -->
+                    <div class="o_textable_step o_textable_step_2" name="step_address" invisible="step != '2'">
+                        <h2>Where should Textable send your texts?</h2>
+                        <p class="text-muted">Textable posts every text this number sends or receives to this address.
+                            Pick one Textable can reach directly. If your main website sits behind a bot filter,
+                            pick your odoo.com address instead.</p>
+                        <field name="relay_origin" widget="radio" required="step == '2'"/>
+                        <p class="text-muted small" invisible="relay_origin">No https address is available. Set your
+                            website domain, or this database's web.base.url, to an https address first.</p>
+                    </div>
+
+                    <!-- 3 · Install in Textable -->
+                    <div class="o_textable_step o_textable_step_3" name="step_install" invisible="step != '3'">
+                        <h2>Paste the relay URL into Textable</h2>
+                        <div class="alert alert-info" role="status">
+                            This one step is done by hand in Textable. Textable refuses to let Odoo save the relay
+                            for this number's login, so Odoo makes the URL and you paste it in once.
+                        </div>
+                        <div invisible="relay_url or not relay_ready">
+                            <p>This number's Textable user already has a relay URL, created
+                                <field name="relay_rotated_at" class="d-inline" readonly="1"/>
+                                <span invisible="not relay_issued_on"> on <field name="relay_issued_on" class="d-inline" readonly="1" nolabel="1"/></span>.
+                                If it is already in Textable, press Continue.</p>
+                            <p class="text-muted small">Replacing it stops the old URL at once, for every number this
+                                Textable user holds, until the new one is pasted into Textable.</p>
+                        </div>
+                        <button name="action_issue_relay" type="object" string="Create relay URL"
+                                class="btn-primary" invisible="relay_url or relay_ready"/>
+                        <div invisible="not relay_url">
+                            <ol class="o_textable_install mt-3">
+                                <li class="mb-3">Open Textable and sign in as the user who holds
+                                    <strong><field name="sender" class="d-inline" readonly="1"/></strong>.
+                                    <div class="mt-1"><field name="tenant_host" widget="url" readonly="1"/></div>
+                                    <div class="text-muted small">Textable user ID:
+                                        <field name="sender_account" widget="CopyClipboardChar" readonly="1" nolabel="1"/></div>
+                                </li>
+                                <li class="mb-3">Go to <strong>Integrations</strong> and open <strong>Message Relay</strong>.</li>
+                                <li class="mb-3">Paste this URL into its webhook URL field:
+                                    <div class="mt-1"><field name="relay_url" widget="CopyClipboardChar" readonly="1"/></div>
+                                </li>
+                                <li>Save it in Textable, then come back here and press Continue.</li>
+                            </ol>
+                            <div class="alert alert-warning" role="alert">
+                                Copy it now: this URL is shown only here, once. Odoo keeps just a fingerprint of it.
+                                If you lose it, press Replace relay URL and paste the new one.
+                            </div>
+                        </div>
+                        <div class="mt-2">
+                            <button name="action_issue_relay" type="object" string="Replace relay URL"
+                                    class="btn-secondary" invisible="not relay_ready"
+                                    confirm="The current relay URL stops working at once, for every number this Textable user holds. Create a new one?"/>
+                        </div>
+                    </div>
+
+                    <!-- 4 · Verify -->
+                    <div class="o_textable_step o_textable_step_4" name="step_verify" invisible="step != '4'">
+                        <h2>Check that texts reach Odoo</h2>
+                        <p class="text-muted">Odoo sends one short text from
+                            <field name="sender" class="d-inline" readonly="1"/> to your mobile. Textable passes a copy
+                            back through the relay URL, which proves the relay works. You do not need to reply.</p>
+                        <group invisible="verify_status in ('confirm', 'verified')">
+                            <field name="test_recipient" placeholder="+13125550123"/>
+                        </group>
+                        <button name="action_verify_relay" type="object" string="Send verification text"
+                                class="btn-primary" invisible="verify_status not in ('idle', 'failed')"/>
+                        <div class="alert alert-info" role="status" invisible="verify_status != 'waiting'">
+                            Text sent. Waiting for it to come back through Textable. Press Refresh in a few seconds.
+                            <div class="mt-2 d-flex gap-2">
+                                <button name="action_refresh_relay" type="object" string="Refresh" class="btn-primary"/>
+                                <button name="action_verify_relay" type="object" string="Send again" class="btn-link"/>
+                            </div>
+                            <div class="small mt-2">Nothing after a minute? Check the URL pasted in Textable's Message
+                                Relay matches the one from step 3, then send again.</div>
+                        </div>
+                        <div class="alert alert-info" role="status"
+                             invisible="verify_status != 'confirm' or organization_id">
+                            It came back. Textable says your organization ID is
+                            <strong><field name="observed_organization" class="d-inline" readonly="1"/></strong>.
+                            Confirm it so Odoo accepts texts from your organization.
+                            <div class="mt-2">
+                                <button name="action_confirm_organization" type="object" string="Confirm organization ID"
+                                        class="btn-primary"/>
+                            </div>
+                        </div>
+                        <div class="alert alert-info" role="status"
+                             invisible="verify_status != 'confirm' or not organization_id">
+                            It came back.
+                            <button name="action_refresh_relay" type="object" string="Finish the check" class="btn-primary ms-2"/>
+                        </div>
+                        <div class="alert alert-success" role="status" invisible="verify_status != 'verified'">
+                            Verified. Texts to and from this number now reach Odoo. To see one arrive, reply to the
+                            text from your phone and open Connect, Messages.
+                        </div>
+                        <div class="alert alert-danger" role="alert" invisible="verify_status != 'failed'">
+                            Textable did not take the verification text. The reason is in the progress below.
+                        </div>
+                    </div>
+
+                    <!-- 5 · Done -->
+                    <div class="o_textable_step o_textable_step_5" name="step_done" invisible="step != '5'">
+                        <h2>Textable is set up</h2>
+                        <group>
+                            <field name="sender" readonly="1"/>
+                            <field name="relay_host" readonly="1"/>
+                            <field name="organization_id" readonly="1"/>
+                        </group>
+                    </div>
+
+                    <group string="Progress" name="progress" class="mt-4">
+                        <field name="summary" nolabel="1" colspan="2" class="text-muted small"/>
+                    </group>
+                </sheet>
+                <footer>
+                    <button name="action_continue" type="object" string="Continue" class="btn-primary"
+                            invisible="step == '5' or (step == '4' and verify_status != 'verified')"/>
+                    <button name="action_finish" type="object" string="Finish" class="btn-primary"
+                            invisible="step != '5'"/>
+                    <button name="action_back" type="object" string="Back" invisible="step == '1'"/>
+                    <button string="Cancel" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+    <record id="action_textable_onboarding" model="ir.actions.act_window">
+        <field name="name">Set up Textable</field>
+        <field name="res_model">connect.textable.onboarding</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="group_ids" eval="[(4, ref('base.group_system'))]"/>
+    </record>
+</odoo>

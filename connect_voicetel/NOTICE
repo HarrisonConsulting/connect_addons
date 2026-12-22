@@ -1,0 +1,7 @@
+Original work by Michael Mavroudis, VoiceTel Communications, contributed as oduist/connect_addons_ng pull request #230 (head a3f94860). Adapted and extended by Harrison Consulting, LLC; Harrison Consulting, LLC is the Licensor of its modifications under the Business Source License 1.1 in LICENSE.
+
+Portions follow Oduist Connect Twilio (connect_twilio), Business Source License 1.1, © Oduist OÜ; see connect_twilio/LICENSE and connect_twilio/NOTICE.
+
+Bundles JsSIP 3.10.1 (MIT License).
+
+Requires the voiceml Python SDK by VoiceTel Communications, distributed under the MIT License with the Commons Clause, which restricts selling a product whose value derives substantially from the SDK.

@@ -46,7 +46,7 @@ class TestTwilioSmsFrom(TwilioTestCommon):
         def create(**kwargs):
             error = Exception('transport')
             error.msg = (
-                "Unable to create record: 'From' +15743383149 is not a "
+                "Unable to create record: 'From' +15745550149 is not a "
                 "Twilio phone number or Short Code country mismatch")
             raise error
 
@@ -55,8 +55,8 @@ class TestTwilioSmsFrom(TwilioTestCommon):
         with patch.object(Settings, 'get_client', return_value=client):
             with self.assertRaises(ValidationError) as caught:
                 self.env['connect.message'].client_send(
-                    '+12704733663', '+15743383149', 'Did you get this message?')
-        self.assertIn('+15743383149 is not a Twilio phone number', str(caught.exception))
+                    '+12705550163', '+15745550149', 'Did you get this message?')
+        self.assertIn('+15745550149 is not a Twilio phone number', str(caught.exception))
         self.assertNotIn('Contact admin', str(caught.exception))
 
     def test_a_provider_error_code_names_the_reason(self):
@@ -70,7 +70,7 @@ class TestTwilioSmsFrom(TwilioTestCommon):
         Settings = type(self.env['connect.settings'])
         with patch.object(Settings, 'get_client', return_value=client):
             with self.assertRaisesRegex(ValidationError, 'not a Twilio number'):
-                self.env['connect.message'].client_send('+12704733663', '+15745646338', 'hi')
+                self.env['connect.message'].client_send('+12705550163', '+15745550138', 'hi')
 
     def test_whatsapp_refusal_leaves_sms_to_be_tried(self):
         def create(**kwargs):
@@ -80,5 +80,5 @@ class TestTwilioSmsFrom(TwilioTestCommon):
         Settings = type(self.env['connect.settings'])
         with patch.object(Settings, 'get_client', return_value=client):
             sent = self.env['connect.message'].client_send(
-                '+12704733663', '+15745646338', 'hi', whatsapp=True)
+                '+12705550163', '+15745550138', 'hi', whatsapp=True)
         self.assertFalse(sent)

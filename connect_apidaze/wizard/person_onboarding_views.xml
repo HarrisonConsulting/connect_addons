@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_apidaze_person_onboarding_form" model="ir.ui.view">
+        <field name="name">connect.apidaze.person.onboarding.form</field>
+        <field name="model">connect.apidaze.person.onboarding</field>
+        <field name="arch" type="xml">
+            <form string="Add a person">
+                <header>
+                    <button name="action_check_first_call" type="object" string="Check for a call" class="btn-primary"
+                            invisible="not finished"/>
+                    <button name="action_open_outbound_switch" type="object"
+                            string="Also make this their first line for calls" invisible="not finished"/>
+                    <field name="step" widget="statusbar" statusbar_visible="1,2,3,4"/>
+                </header>
+                <sheet>
+                    <field name="finished" invisible="1"/>
+                    <field name="notice" invisible="1"/>
+                    <field name="company_id" invisible="1"/>
+                    <div class="alert alert-warning" role="status" invisible="not notice">
+                        <field name="notice" nolabel="1"/>
+                    </div>
+                    <group class="o_apidaze_person_step o_apidaze_person_step_1" invisible="step != '1'" string="Choose the person">
+                        <field name="config_id" options="{'no_create': True, 'no_open': True}"/>
+                        <field name="user_id" domain="[('share', '=', False), ('company_ids', 'in', company_id)]"
+                               options="{'no_create': True, 'no_open': True}"/>
+                        <div colspan="2">What they use for calls and texts today stays as it is. This plan is added beside it.</div>
+                    </group>
+                    <group class="o_apidaze_person_step o_apidaze_person_step_2" invisible="step != '2'" string="Which number people see">
+                        <div colspan="2">Choose the number people see when this person calls. If the one you want is missing,
+                            your provider has to assign it to your plan first. Then press Read my numbers.</div>
+                        <div colspan="2" class="o_apidaze_provider" invisible="not provider_name">Your provider is
+                            <field name="provider_name" class="oe_inline" readonly="1"/><span invisible="not provider_url">:
+                            <field name="provider_url" widget="url" class="oe_inline" readonly="1"/></span></div>
+                        <field name="caller_number_id" domain="[('config_id', '=', config_id), ('listed', '=', True)]"
+                               options="{'no_create': True, 'no_open': True}"/>
+                        <button name="action_read_numbers" type="object" string="Read my numbers" class="btn-secondary" colspan="2"/>
+                    </group>
+                    <group class="o_apidaze_person_step o_apidaze_person_step_3" invisible="step != '3'" string="Their SIP phone">
+                        <div colspan="2">When this person presses Call, Connect rings their SIP phone first. When they pick
+                            up, Connect calls the other person. It has to be their own phone, signed in to the address
+                            below.</div>
+                        <field name="sip_address" placeholder="name@domain"/>
+                        <div colspan="2"><small>Enter the SIP address exactly as their phone service shows it. The phone
+                            needs to be signed in to it to ring.</small></div>
+                    </group>
+                    <group class="o_apidaze_person_step o_apidaze_person_step_4" invisible="step != '4'" string="Check and confirm">
+                        <div colspan="2" invisible="finished">Their SIP phone is set. Nothing is approved yet. Press Add this person to approve it and save the rest at once.</div>
+                        <div colspan="2" invisible="not finished">This person is added.</div>
+                        <field name="try_how" nolabel="1" colspan="2" invisible="not finished or not try_how"/>
+                        <field name="try_result" nolabel="1" colspan="2" invisible="not try_result"/>
+                        <field name="plan_calling" readonly="1"/>
+                        <div colspan="2" invisible="plan_calling">They cannot call on this plan until Set up calling has turned calling on.</div>
+                    </group>
+                    <group string="So far">
+                        <field name="summary" nolabel="1" colspan="2"/>
+                    </group>
+                </sheet>
+                <footer>
+                    <button name="action_back" type="object" string="Back" invisible="step == '1' or finished"/>
+                    <button name="action_continue" type="object" string="Continue" class="btn-primary" invisible="step == '4'"/>
+                    <button name="action_finish" type="object" string="Add this person" class="btn-primary" invisible="step != '4' or finished"/>
+                    <button string="Close" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+    <record id="action_apidaze_person_onboarding" model="ir.actions.act_window">
+        <field name="name">Add a person</field>
+        <field name="res_model">connect.apidaze.person.onboarding</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="group_ids" eval="[(4, ref('base.group_system'))]"/>
+    </record>
+</odoo>

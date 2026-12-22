@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!--
+        Portal pages mount a single OWL public component on a full-bleed
+        website.layout, following a dealer portal pattern.
+    -->
+    <template id="voicemail_page" name="Connect Portal - Voicemail">
+        <t t-call="website.layout">
+            <t t-set="no_header" t-value="true"/>
+            <t t-set="no_footer" t-value="true"/>
+            <owl-component name="connect_portal.voicemail"/>
+        </t>
+    </template>
+
+    <template id="voicemail_detail_page" name="Connect Portal - Voicemail Detail">
+        <t t-call="website.layout">
+            <t t-set="no_header" t-value="true"/>
+            <t t-set="no_footer" t-value="true"/>
+            <owl-component name="connect_portal.voicemail_detail"/>
+        </t>
+    </template>
+
+    <template id="console_page" name="Connect Portal - Agent Console">
+        <t t-call="website.layout">
+            <t t-set="no_header" t-value="true"/>
+            <t t-set="no_footer" t-value="true"/>
+            <owl-component name="connect_portal.console"/>
+        </t>
+    </template>
+
+    <!--
+        Always-on floating dialer. Injected into every frontend page's
+        #wrapwrap and auto-mounted by the public.interactions system. We inherit
+        portal.frontend_layout (the common parent of both website pages and the
+        portal /my pages) so the widget follows the agent across the whole
+        frontend, not just website-served pages. Gated by the same access
+        predicate as the dropdown, and suppressed on the /connect-portal/* pages
+        (the console IS the host there, so a mirror beside it would be
+        redundant). A public/non-agent user gets nothing.
+    -->
+    <template id="floating_dialer_mount" name="Connect Portal floating dialer"
+              inherit_id="portal.frontend_layout">
+        <xpath expr="//div[@id='wrapwrap']" position="inside">
+            <t t-if="request.env.user._can_access_connect_portal() and not request.httprequest.path.startswith('/connect-portal')">
+                <owl-component name="connect_portal.floating_dialer"/>
+            </t>
+        </xpath>
+    </template>
+
+    <!-- Portal dropdown entry, gated by the access predicate. -->
+    <template id="portal_my_home_connect" name="Connect Portal link"
+              inherit_id="portal.user_dropdown">
+        <xpath expr="//*[@id='o_logout_divider']" position="before">
+            <t t-if="request.env.user._can_access_connect_portal()">
+                <a href="/connect-portal/console" role="menuitem"
+                   class="dropdown-item ps-3">
+                    <i class="fa fa-headset me-1 small text-primary" aria-hidden="true"/>
+                    Agent Console
+                </a>
+                <a href="/connect-portal/voicemail" role="menuitem"
+                   class="dropdown-item ps-3">
+                    <i class="fa fa-voicemail me-1 small text-primary" aria-hidden="true"/>
+                    Voicemail
+                </a>
+            </t>
+        </xpath>
+    </template>
+
+</odoo>

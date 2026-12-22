@@ -3,7 +3,7 @@
 {
     'name': 'Connect Odoo Helpdesk module',
     'version': '1.0.8',
-    'author': 'Oduist',
+    'author': 'Oduist, Harrison Consulting, LLC',
     'price': 0,
     'currency': 'EUR',
     'maintainer': 'Oduist',

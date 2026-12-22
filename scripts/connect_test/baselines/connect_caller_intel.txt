@@ -1,0 +1,2 @@
+FAIL TestRingPipeline.test_declined_call_keeps_the_ring_evidence_and_reads_the_reputation
+FAIL TestRingTour.test_spam_ring_is_cleared_by_staff

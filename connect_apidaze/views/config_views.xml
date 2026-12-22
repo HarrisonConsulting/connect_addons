@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_connect_apidaze_config_list" model="ir.ui.view">
+        <field name="name">connect.apidaze.config.list</field>
+        <field name="model">connect.apidaze.config</field>
+        <field name="arch" type="xml">
+            <list delete="0">
+                <field name="name"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="tool_id"/>
+                <field name="region"/>
+                <field name="talk_limit"/>
+                <field name="callback_ready"/>
+                <field name="enabled"/>
+                <field name="dial_enabled" string="Calling on" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_connect_apidaze_config_form" model="ir.ui.view">
+        <field name="name">connect.apidaze.config.form</field>
+        <field name="model">connect.apidaze.config</field>
+        <field name="arch" type="xml">
+            <form delete="0">
+                <header>
+                    <button name="action_sync_numbers" type="object" string="Read numbers from the phone service"
+                            groups="base.group_system" invisible="not id"/>
+                    <button name="action_check_account" type="object" string="Check the account"
+                            groups="base.group_system" invisible="not id"/>
+                    <button name="action_retry_ledger" type="object" string="Write the waiting calls again"
+                            groups="base.group_system" invisible="health_state != 'ledger'"/>
+                    <button name="action_add_person" type="object" string="Add a person"
+                            groups="base.group_system" invisible="not id"/>
+                    <button name="action_turn_off_calling" type="object" string="Turn off calling"
+                            groups="base.group_system" invisible="not dial_enabled"
+                            confirm="Stop new calls on this plan? Calls already placed can still be ended. Turning it back on is the last step of Set up calling."/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name" placeholder="Application name"/></h1>
+                    </div>
+                    <group>
+                        <group string="Application" name="application">
+                            <field name="company_id"/>
+                            <field name="tool_id" domain="[('adapter', '=', 'apidaze'), ('company_id', '=', company_id)]"/>
+                            <field name="region"/>
+                            <field name="customer_identity"/>
+                        </group>
+                        <group string="Calls" name="calls">
+                            <field name="enabled"/>
+                            <field name="dial_enabled" readonly="1"/>
+                            <div colspan="2">
+                                <small>Your SIP phone rings first. When you pick up, Connect calls the number you
+                                    dialed and shows your line's number.</small>
+                            </div>
+                        </group>
+                        <group string="Limits" name="limits">
+                            <div colspan="2">
+                                <small>These are the starting values. Change them to suit you.</small>
+                            </div>
+                            <field name="destination_scope"/>
+                            <field name="ring_limit"/>
+                            <field name="answer_window"/>
+                            <field name="talk_limit"/>
+                            <field name="calls_per_user_hour"/>
+                            <field name="calls_per_config_day"/>
+                        </group>
+                        <group string="Connection" name="callback">
+                            <div colspan="2">
+                                <small>The key and secret are entered in Settings, under Connect, and are not
+                                    kept on this plan. Connect keeps only a fingerprint of the secret address the
+                                    phone service uses to reach it.</small>
+                            </div>
+                            <field name="callback_configured" string="Address set"/>
+                            <field name="callback_ready"/>
+                        </group>
+                        <group string="Health" name="health">
+                            <field name="health_state"/>
+                            <field name="health_checked_at"/>
+                            <field name="provider_contact_email"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_connect_apidaze_config_search" model="ir.ui.view">
+        <field name="name">connect.apidaze.config.search</field>
+        <field name="model">connect.apidaze.config</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="tool_id"/>
+                <filter string="Enabled" name="enabled" domain="[('enabled', '=', True)]"/>
+                <group>
+                    <filter string="Company" name="group_company" context="{'group_by': 'company_id'}"/>
+                    <filter string="Region" name="group_region" context="{'group_by': 'region'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_connect_apidaze_config" model="ir.actions.act_window">
+        <field name="name">APIdaze Applications</field>
+        <field name="path">connect-apidaze-config</field>
+        <field name="res_model">connect.apidaze.config</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Add an APIdaze application</p>
+            <p>One application per company, bound to an APIdaze Connect tool.</p>
+        </field>
+    </record>
+
+    <record id="view_connect_apidaze_endpoint_list" model="ir.ui.view">
+        <field name="name">connect.apidaze.endpoint.list</field>
+        <field name="model">connect.apidaze.endpoint</field>
+        <field name="arch" type="xml">
+            <list delete="0" create="0">
+                <field name="identity_display"/>
+                <field name="endpoint_type"/>
+                <field name="user_id"/>
+                <field name="config_id"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="caller_id" widget="phone"/>
+                <field name="approved" string="Allowed"/>
+                <field name="first_call_at" string="First call" optional="show" invisible="endpoint_type != 'browser'"/>
+                <field name="ready_at" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_connect_apidaze_endpoint_form" model="ir.ui.view">
+        <field name="name">connect.apidaze.endpoint.form</field>
+        <field name="model">connect.apidaze.endpoint</field>
+        <field name="arch" type="xml">
+            <form delete="0" create="0">
+                <header>
+                    <button name="action_open_outbound_switch" type="object" string="Make calls go out here"
+                            groups="base.group_system" invisible="not approved or endpoint_type != 'sipaccount'"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group string="Phone" name="endpoint">
+                            <field name="config_id" readonly="id"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="user_id" readonly="id"/>
+                            <field name="endpoint_type" readonly="1"/>
+                            <field name="identity_display"/>
+                        </group>
+                        <group string="Calls" name="calls">
+                            <field name="caller_id" readonly="id and endpoint_type != 'browser'"/>
+                            <field name="approved" string="Allowed" readonly="endpoint_type == 'browser'"/>
+                            <field name="first_call_at" string="First call" readonly="1" invisible="endpoint_type != 'browser'"/>
+                            <field name="ready_at" readonly="1" invisible="endpoint_type != 'browser'"/>
+                            <field name="mic_ok" readonly="1" groups="base.group_no_one"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_connect_apidaze_endpoint_search" model="ir.ui.view">
+        <field name="name">connect.apidaze.endpoint.search</field>
+        <field name="model">connect.apidaze.endpoint</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="user_id"/>
+                <field name="config_id"/>
+                <filter string="Not allowed" name="not_approved" domain="[('approved', '=', False)]"/>
+                <filter string="Not called yet" name="not_called_yet"
+                        domain="[('approved', '=', True), ('endpoint_type', '=', 'browser'), ('first_call_at', '=', False)]"/>
+                <group>
+                    <filter string="Application" name="group_config" context="{'group_by': 'config_id'}"/>
+                    <filter string="Owner" name="group_user" context="{'group_by': 'user_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_connect_apidaze_endpoint" model="ir.actions.act_window">
+        <field name="name">APIdaze Endpoints</field>
+        <field name="path">connect-apidaze-endpoint</field>
+        <field name="res_model">connect.apidaze.endpoint</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No seats yet</p>
+            <p>Each one is a person's SIP phone or browser seat, which rings first, and the number people see. Add one with Add a person in Settings. The Allowed switch here is the way to stop one ringing.</p>
+        </field>
+    </record>
+</odoo>

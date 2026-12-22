@@ -1,0 +1,172 @@
+/* Softphone activity widget styles */
+
+// Odoo's kanban colour index, resolved to a hue and published as a custom
+// property. Every Connect surface that paints a status — this widget, the
+// systray phone badge, the minimised dialer — reads the property and never the
+// index, so a status carries one colour across all of them and the modules
+// that only know the index (connect's tray) need no palette of their own.
+@for $i from 1 through length($o-colors) {
+    [data-connect-status-color="#{$i - 1}"] {
+        --Connect-status-color: #{nth($o-colors, $i)};
+    }
+}
+
+.o_connect_activity_toggle {
+    // The phone reserves exactly this widget's height below (it grows the
+    // fixed-height dialer by --phone-activity-*-height). Letting the flex
+    // column shrink it would spend that reservation on nothing and squash the
+    // activity line, so pin it like the phone's other chrome rows do.
+    flex-shrink: 0;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--Phone-border);
+    background-color: var(--Phone-activity-bg);
+    color: var(--Phone-text);
+
+    &[data-category="available"] {
+        background-color: var(--Phone-activity-available-bg);
+    }
+    &[data-category="unavailable"] {
+        background-color: var(--Phone-activity-unavailable-bg);
+    }
+    &[data-category="busy"] {
+        background-color: var(--Phone-activity-busy-bg);
+    }
+    &[data-category="transitory"] {
+        background-color: var(--Phone-activity-transitory-bg);
+    }
+    &[data-category="offline"] {
+        background-color: var(--Phone-activity-offline-bg);
+        color: var(--Phone-muted);
+    }
+
+    .o_connect_activity_current {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 600;
+        margin-bottom: 0;
+
+        .o_connect_activity_icon {
+            color: var(--Connect-status-color, var(--Phone-text));
+        }
+
+        .o_connect_activity_label {
+            font-weight: 400;
+            color: var(--Phone-muted);
+        }
+
+        .o_connect_activity_countdown {
+            margin-left: auto;
+            padding: 2px 8px;
+            border-radius: 10px;
+            background-color: var(--Phone-bg);
+            border: 1px solid var(--Phone-input-border);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .o_connect_activity_expand {
+            margin-left: auto;
+            padding: 0 6px;
+            background: transparent;
+            border: 1px solid transparent;
+            color: var(--Phone-muted);
+            line-height: 1;
+
+            &:hover {
+                color: var(--Phone-text);
+                border-color: var(--Phone-input-border);
+            }
+        }
+
+        // When the countdown badge is present, push the chevron next to it
+        // instead of stealing the auto margin.
+        .o_connect_activity_countdown + .o_connect_activity_expand {
+            margin-left: 4px;
+        }
+    }
+
+    // Bring the actions panel back from under the current-activity line only
+    // when the toggle is expanded.
+    &.is-expanded .o_connect_activity_actions {
+        margin-top: 6px;
+    }
+
+    .o_connect_activity_actions,
+    .o_connect_activity_acw_actions,
+    .o_connect_activity_reason_picker {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .o_connect_activity_acw_actions {
+        margin-top: 6px;
+    }
+
+    .o_connect_activity_reason_picker {
+        margin-top: 6px;
+        padding-top: 6px;
+        border-top: 1px dashed var(--Phone-input-border);
+
+        .o_connect_activity_reason_label {
+            width: 100%;
+            font-size: 0.85em;
+            color: var(--Phone-muted);
+            margin-bottom: 4px;
+        }
+    }
+
+    .o_connect_activity_btn,
+    .o_connect_activity_reason_btn {
+        font-size: 0.85em;
+    }
+
+    // Each choice wears the glyph and colour it will show as once picked, so
+    // the picker teaches the badge the agent then reads in the systray.
+    .o_connect_activity_btn .fa {
+        margin-right: 4px;
+        color: var(--Connect-status-color, inherit);
+    }
+
+    .o_connect_activity_btn.btn-primary .fa {
+        color: inherit;
+    }
+}
+
+// Hide the activity bar when the phone is minimized to its floating icon —
+// the base phone hides .o_header_phone/.o_phone_tabs/.o_body_phone/.o_dial_panel
+// the same way; this addon's widget needs to opt in explicitly.
+.o_root_connect_phone.o_collapsed .o_connect_activity_toggle {
+    display: none !important;
+}
+
+// Minimised, the dialer is one 56px circle and the activity bar is gone with
+// the rest of the chrome — but the agent is still IN a status, and a status
+// they cannot see is one they forget to leave. It rides the circle as a corner
+// badge: the same glyph, in the same colour, as the systray badge and the bar.
+.o_root_connect_phone.o_collapsed .o_collapsed_icon .o_connect_collapsed_activity {
+    position: absolute;
+    left: -3px;
+    bottom: -3px;
+    width: 21px;
+    height: 21px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background-color: var(--Phone-bg);
+    color: var(--Connect-status-color, var(--Phone-muted));
+    font-size: 11px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    cursor: inherit;
+}
+
+// Phone height grows to accommodate the activity bar. Collapsed (default) keeps
+// the dialer compact; expanded reveals the action buttons and grows the dialer
+// further so the keypad/body panels keep their full size rather than shrinking.
+.o_root_connect_phone:not(.o_collapsed):has(.o_connect_activity_toggle) {
+    height: calc(var(--phone-height) + var(--phone-activity-collapsed-height));
+}
+.o_root_connect_phone:not(.o_collapsed):has(.o_connect_activity_toggle.is-expanded) {
+    height: calc(var(--phone-height) + var(--phone-activity-expanded-height));
+}

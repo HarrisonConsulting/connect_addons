@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+
+        <!--
+        Audio defaults. Per-queue NULL by default; the operator assigns these
+        on each queue's form via callback_offer_audio_id / whisper_audio_id.
+
+        Whisper substitution tokens:
+          {queue_name}            — task.queue_id.name
+          {caller_name}           — task.caller_partner_id.name (or 'unknown caller')
+          {caller_number_spoken}  — digit-by-digit caller_number
+          {priority}              — 'VIP' if effective_priority >= 100 else 'standard'
+
+        ``is_dynamic=True`` enables {field.path} substitution at render
+        time against the connect.task record.
+        -->
+
+        <record id="audio_callback_offer" model="connect.audio">
+            <field name="name">Queue: Callback Offer</field>
+            <field name="system_key">enqueue.callback_offer</field>
+            <field name="source">twilio_tts</field>
+            <field name="static_text">Estimated wait time exceeds our threshold. Press 1 to be called back when an agent is available, or stay on the line.</field>
+        </record>
+
+        <!--
+        The whisper static_text uses the four documented tokens directly.
+        The dispatcher's _render_whisper_xml resolves them via str.format
+        against a synthetic context, so {queue_name}, {caller_name},
+        {caller_number_spoken}, {priority} are NOT field paths — they're
+        operator-facing tokens. is_dynamic / model_id remain set so any
+        future migration to native template rendering can opt in without
+        changing the data file.
+        -->
+        <record id="audio_whisper_default" model="connect.audio">
+            <field name="name">Queue: Whisper (default)</field>
+            <field name="system_key">enqueue.whisper_default</field>
+            <field name="source">twilio_tts</field>
+            <field name="is_dynamic" eval="True"/>
+            <field name="model_id" ref="model_connect_task"/>
+            <field name="static_text">{priority} call from {queue_name}. Caller {caller_name} at {caller_number_spoken}.</field>
+        </record>
+
+        <record id="audio_queue_closed" model="connect.audio">
+            <field name="name">Queue: Closed Message</field>
+            <field name="system_key">enqueue.queue_closed</field>
+            <field name="source">twilio_tts</field>
+            <field name="static_text">We're sorry, this queue is currently closed. Please call back during our regular hours.</field>
+        </record>
+
+    </data>
+</odoo>

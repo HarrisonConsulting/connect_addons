@@ -3,7 +3,7 @@
 {
     'name': 'Connect Elevenlabs Helpdesk',
     'version': '1.0.3',
-    'author': 'Oduist',
+    'author': 'Oduist, Harrison Consulting, LLC',
     'maintainer': 'Oduist',
     'live_test_url': 'https://connect-demo-18.oduist.com/',
     'price': 999,

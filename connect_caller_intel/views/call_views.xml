@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_connect_call_list_caller_intel" model="ir.ui.view">
+        <field name="name">connect.call.list.caller.intel</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect.view_connect_call_tree"/>
+        <field name="arch" type="xml">
+            <field name="status" position="after">
+                <field name="caller_verdict" widget="badge"
+                       decoration-success="caller_verdict in ('trusted', 'known')"
+                       decoration-warning="caller_verdict in ('suspicious', 'likely_spam')"
+                       decoration-danger="caller_verdict == 'likely_spoof'"
+                       optional="show"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="view_connect_call_form_caller_intel" model="ir.ui.view">
+        <field name="name">connect.call.form.caller.intel</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect.view_connect_call_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet//field[@name='partner']" position="after">
+                <field name="caller_candidate_ids" widget="many2many_tags" string="Could be"
+                       readonly="1" invisible="partner or not caller_candidate_ids"/>
+                <field name="caller_candidate_more" string="Further contacts on this number"
+                       readonly="1" invisible="not caller_candidate_more"/>
+            </xpath>
+            <xpath expr="//header" position="inside">
+                <button name="action_caller_mark_spam" type="object" string="Mark spam"
+                        invisible="not caller_reputation_id"/>
+                <button name="action_caller_mark_trusted" type="object" string="Not spam"
+                        invisible="not caller_reputation_id"/>
+            </xpath>
+            <xpath expr="//field[@name='voicemail_widget']/.." position="before">
+                <group string="Caller Verdict" invisible="not caller_verdict">
+                    <group>
+                        <field name="caller_verdict" widget="badge"
+                               decoration-success="caller_verdict in ('trusted', 'known')"
+                               decoration-warning="caller_verdict in ('suspicious', 'likely_spam')"
+                               decoration-danger="caller_verdict == 'likely_spoof'"/>
+                        <field name="caller_risk_score" widget="percentage"/>
+                    </group>
+                    <group>
+                        <field name="caller_intel_summary"/>
+                        <field name="caller_reputation_id"/>
+                    </group>
+                </group>
+            </xpath>
+            <xpath expr="//notebook" position="inside">
+                <page name="caller_intel_identity" string="Caller Names and Reports" groups="connect.group_user"
+                      invisible="not caller_identity_ids and not caller_mark_ids">
+                    <field name="caller_identity_ids" readonly="1">
+                        <list>
+                            <field name="name"/>
+                            <field name="kind"/>
+                            <field name="attribution"/>
+                            <field name="confidence" widget="percentage"/>
+                        </list>
+                    </field>
+                    <field name="caller_mark_ids" readonly="1">
+                        <list>
+                            <field name="reporter"/>
+                            <field name="category"/>
+                            <field name="report_count"/>
+                            <field name="last_reported"/>
+                            <field name="state" widget="badge" decoration-danger="state == 'active'"/>
+                        </list>
+                    </field>
+                </page>
+                <page name="caller_intel" string="Caller Check"
+                      invisible="not caller_signal_ids and not caller_commercial_partner_id and not caller_attestation and not caller_cnam and not caller_region_reported">
+                    <group>
+                        <group>
+                            <field name="caller_commercial_partner_id"/>
+                            <field name="caller_attestation"/>
+                            <field name="caller_cnam"/>
+                        </group>
+                        <group>
+                            <field name="caller_calling_from" groups="connect.group_user"/>
+                            <field name="caller_region_reported"/>
+                            <field name="caller_line_type" groups="connect.group_user"/>
+                        </group>
+                    </group>
+                    <field name="caller_signal_ids" readonly="1">
+                        <list>
+                            <field name="code"/>
+                            <field name="severity" widget="badge"
+                                   decoration-danger="severity == 'high'"
+                                   decoration-warning="severity == 'warn'"/>
+                            <field name="reason"/>
+                            <field name="source_id"/>
+                            <field name="state"/>
+                        </list>
+                    </field>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="connect_call_search_caller_intel" model="ir.ui.view">
+        <field name="name">connect.call.search.caller.intel</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect.connect_call_search"/>
+        <field name="arch" type="xml">
+            <filter name="has_error" position="after">
+                <separator/>
+                <filter name="caller_flagged" string="Flagged Callers"
+                        domain="[('caller_verdict', 'in', ('suspicious', 'likely_spam', 'likely_spoof'))]"/>
+                <filter name="caller_spoof" string="Likely Spoof"
+                        domain="[('caller_verdict', '=', 'likely_spoof')]"/>
+                <filter name="caller_spam" string="Likely Spam"
+                        domain="[('caller_verdict', '=', 'likely_spam')]"/>
+                <filter name="caller_trusted" string="Trusted Callers"
+                        domain="[('caller_verdict', 'in', ('trusted', 'known'))]"/>
+            </filter>
+            <filter name="by_status" position="after">
+                <filter name="by_caller_verdict" string="Caller Verdict"
+                        context="{'group_by': 'caller_verdict'}"/>
+            </filter>
+        </field>
+    </record>
+</odoo>

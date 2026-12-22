@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="connect_portal.console_manager">
+        <PortalShell title="'Agent Console'" userName="state.userName" navItems="navItems">
+            <div class="o_cp_console">
+                <section class="o_cp_presence">
+                    <h3>Presence</h3>
+                    <ActivityToggle/>
+                    <PortalSoftphone canHost="true"/>
+                </section>
+                <section class="o_cp_work">
+                    <h3>My Work</h3>
+                    <WorkConsole/>
+                    <div class="o_cp_messages">
+                        <h4>Messages</h4>
+                        <ChatPanel/>
+                        <EmailPanel/>
+                    </div>
+                </section>
+            </div>
+        </PortalShell>
+    </t>
+
+</templates>

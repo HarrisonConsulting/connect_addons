@@ -1,0 +1,148 @@
+# -*- coding: utf-8 -*-
+"""In S3 mode the carrier copy goes only after the object reads back with its checksum."""
+import base64
+import hashlib
+from unittest.mock import MagicMock, patch
+
+from botocore.exceptions import ClientError
+
+from odoo.tests import TransactionCase, tagged
+
+AUDIO = b'RIFF\x24\x00\x00\x00WAVEfmt s3-archived-audio'
+
+
+@tagged('post_install', '-at_install')
+class TestS3CarrierDelete(TransactionCase):
+
+    def setUp(self):
+        super().setUp()
+        self.settings = self.env['connect.settings'].search([], limit=1) \
+            or self.env['connect.settings'].create({})
+        self.settings.write({
+            'recording_storage': 's3', 's3_bucket': 'test-recordings',
+            'delete_provider_recording': True,
+        })
+        self.env['ir.config_parameter'].sudo().set_param(
+            'connect.delete_provider_recording', 'True')
+        self.env['ir.config_parameter'].sudo().set_param('database.is_neutralized', False)
+        self.stored = {}
+        self.client = MagicMock()
+        self.client.upload_fileobj.side_effect = self._upload
+        self.client.head_object.side_effect = lambda Bucket, Key: {
+            'ContentLength': len(self.stored.get(Key, b''))}
+        self.client.download_fileobj.side_effect = self._download
+        self.deleted = []
+        Recording = type(self.env['connect.recording'])
+        self.startPatcher(patch.object(
+            type(self.settings), 'get_s3_client', return_value=self.client))
+        self.startPatcher(patch.object(
+            Recording, '_provider_owns_copy', autospec=True, return_value=True))
+        self.startPatcher(patch.object(
+            Recording, '_provider_delete_copy', autospec=True,
+            side_effect=lambda rec: self.deleted.append(rec.sid) or True))
+        self.startPatcher(patch.object(
+            type(self.env['ir.cron']), '_commit_progress', autospec=True, return_value=60.0))
+
+    def _upload(self, media, bucket, key, ExtraArgs=None):
+        self.stored[key] = media.read()
+
+    def _download(self, bucket, key, output):
+        if key not in self.stored:
+            raise ClientError({'Error': {'Code': '404', 'Message': 'missing'}}, 'GetObject')
+        output.write(self.stored[key])
+
+    def _recording(self):
+        return self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'sid': 'RE00000000000000000000000000000042',
+            'status': 'completed',
+            'media_url': 'https://carrier.test/RE42',
+            'recording_attachment': base64.b64encode(AUDIO),
+        })
+
+    def _run_kept(self):
+        with self.assertLogs('odoo.addons.connect.models.carrier_copy', level='WARNING'):
+            self.env['connect.recording']._cron_delete_provider_recordings()
+
+    def _archive_and_delete(self, rec):
+        rec._migrate_to_s3(self.settings)
+        self.env['connect.recording']._cron_delete_provider_recordings()
+
+    def test_nothing_is_queued_before_the_object_exists(self):
+        rec = self._recording()
+        self.assertTrue(rec.storage_pending)
+        self.assertFalse(rec.provider_delete_pending)
+
+    def test_verified_object_lets_the_carrier_copy_go(self):
+        rec = self._recording()
+        rec._migrate_to_s3(self.settings)
+        self.assertEqual(rec.s3_checksum, hashlib.sha1(AUDIO).hexdigest())
+        self.assertTrue(rec.provider_delete_pending)
+        self.assertEqual(self.deleted, [])
+        self.env['connect.recording']._cron_delete_provider_recordings()
+        self.assertEqual(self.deleted, [rec.sid])
+        self.assertTrue(rec.provider_deleted_at)
+
+    def test_object_that_reads_back_different_keeps_the_carrier_copy(self):
+        rec = self._recording()
+        rec._migrate_to_s3(self.settings)
+        self.stored[rec.s3_key] = AUDIO[:-1] + b'X'
+        self._run_kept()
+        self.assertEqual(self.deleted, [])
+        self.assertIn('checksum', rec.provider_delete_error)
+
+    def test_object_that_cannot_be_read_keeps_the_carrier_copy(self):
+        rec = self._recording()
+        rec._migrate_to_s3(self.settings)
+        self.stored.clear()
+        self._run_kept()
+        self.assertEqual(self.deleted, [])
+        self.assertFalse(rec.provider_deleted_at)
+        self.assertTrue(rec.provider_delete_error)
+
+    def test_failed_upload_never_queues_a_delete(self):
+        rec = self._recording()
+        self.client.upload_fileobj.side_effect = ClientError(
+            {'Error': {'Code': '500', 'Message': 'down'}}, 'PutObject')
+        with self.assertRaises(ClientError):
+            self._archive_and_delete(rec)
+        self.assertFalse(rec.s3_key)
+        self.assertFalse(rec.provider_delete_pending)
+        self.assertEqual(self.deleted, [])
+
+    def test_short_upload_never_queues_a_delete(self):
+        rec = self._recording()
+        self.client.head_object.side_effect = lambda Bucket, Key: {'ContentLength': 1}
+        with self.assertRaisesRegex(ValueError, 'stored size'):
+            self._archive_and_delete(rec)
+        self.assertFalse(rec.provider_delete_pending)
+        self.assertEqual(self.deleted, [])
+
+    def test_legacy_object_without_checksum_is_not_deleted(self):
+        rec = self._recording()
+        rec._migrate_to_s3(self.settings)
+        rec.write({'s3_checksum': False})
+        self._run_kept()
+        self.assertEqual(self.deleted, [])
+        self.assertIn('no checksum', rec.provider_delete_error)
+
+    def test_setting_off_keeps_the_carrier_copy(self):
+        self.env['connect.settings'].sudo().set_param('delete_provider_recording', False)
+        rec = self._recording()
+        rec._migrate_to_s3(self.settings)
+        self.assertFalse(rec.provider_delete_pending)
+        self.env['connect.recording']._cron_delete_provider_recordings()
+        self.assertEqual(self.deleted, [])
+
+    def test_redacted_copy_is_what_gets_archived_and_verified(self):
+        rec = self._recording()
+        redacted = AUDIO.replace(b'archived', b'\x00' * 8)
+        rec.with_context(recording_redaction=True).write({
+            'recording_attachment': base64.b64encode(redacted),
+            'redaction_state': 'silenced',
+        })
+        with patch.object(type(rec), '_redaction_spans', autospec=True,
+                          return_value=[(0, 10)]):
+            self._archive_and_delete(rec)
+        self.assertEqual(self.stored[rec.s3_key], redacted)
+        self.assertEqual(rec.s3_checksum, hashlib.sha1(redacted).hexdigest())
+        self.assertEqual(self.deleted, [rec.sid])

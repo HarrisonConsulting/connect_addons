@@ -1,0 +1,47 @@
+<odoo>
+  <record id="config_company_rule" model="ir.rule">
+    <field name="name">APIdaze configuration company</field>
+    <field name="model_id" ref="model_connect_apidaze_config"/>
+    <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+  </record>
+  <record id="endpoint_company_rule" model="ir.rule">
+    <field name="name">APIdaze endpoint company</field>
+    <field name="model_id" ref="model_connect_apidaze_endpoint"/>
+    <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+  </record>
+  <record id="number_company_rule" model="ir.rule">
+    <field name="name">APIdaze number company</field>
+    <field name="model_id" ref="model_connect_apidaze_number"/>
+    <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+  </record>
+  <record id="intent_company_rule" model="ir.rule">
+    <field name="name">APIdaze intent company</field>
+    <field name="model_id" ref="model_connect_apidaze_intent"/>
+    <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+  </record>
+  <record id="inbound_company_rule" model="ir.rule">
+    <field name="name">APIdaze incoming call company</field>
+    <field name="model_id" ref="model_connect_apidaze_inbound"/>
+    <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+  </record>
+  <record id="join_company_rule" model="ir.rule">
+    <field name="name">APIdaze browser pass company</field>
+    <field name="model_id" ref="model_connect_apidaze_join"/>
+    <field name="domain_force">[('inbound_id.company_id', 'in', company_ids)]</field>
+  </record>
+  <record id="callflow_company_rule" model="ir.rule">
+    <field name="name">APIdaze callflow company</field>
+    <field name="model_id" ref="model_connect_apidaze_callflow"/>
+    <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+  </record>
+  <record id="callflow_step_company_rule" model="ir.rule">
+    <field name="name">APIdaze callflow step company</field>
+    <field name="model_id" ref="model_connect_apidaze_callflow_step"/>
+    <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+  </record>
+  <record id="recording_company_rule" model="ir.rule">
+    <field name="name">APIdaze recording company</field>
+    <field name="model_id" ref="model_connect_apidaze_recording"/>
+    <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+  </record>
+</odoo>

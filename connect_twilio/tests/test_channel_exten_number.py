@@ -47,7 +47,7 @@ class TestChannelExtenNumber(TwilioTestCommon):
 
     def test_real_phone_number_keeps_the_plus(self):
         self.assertEqual(
-            self._map('+19789814066')['caller'], '+19789814066')
+            self._map('+19785550140')['caller'], '+19785550140')
 
     def test_client_uri_is_untouched(self):
         caller = 'client:admin@test.sip.twilio.com'
@@ -55,5 +55,5 @@ class TestChannelExtenNumber(TwilioTestCommon):
 
     def test_called_exten_loses_the_plus(self):
         self.assertEqual(
-            self._map('+19789814066', '+' + self.number)['called'],
+            self._map('+19785550140', '+' + self.number)['called'],
             self.number)

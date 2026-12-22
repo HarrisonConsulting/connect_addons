@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_voicetel_person_onboarding_form" model="ir.ui.view">
+        <field name="name">connect.voicetel.person.onboarding.form</field>
+        <field name="model">connect.voicetel.person.onboarding</field>
+        <field name="arch" type="xml">
+            <form string="Add a person">
+                <header>
+                    <field name="step" widget="statusbar" statusbar_visible="1,2,3,4"/>
+                </header>
+                <sheet>
+                    <field name="finished" invisible="1"/>
+                    <field name="notice" invisible="1"/>
+                    <div class="alert alert-warning" role="status" invisible="not notice">
+                        <field name="notice" nolabel="1"/>
+                    </div>
+                    <group class="o_voicetel_person_step o_voicetel_person_step_1" invisible="step != '1'" string="Choose the person">
+                        <field name="user_id" domain="[('share', '=', False)]" options="{'no_create': True, 'no_open': True}"/>
+                        <div colspan="2">What they use for calls and texts today stays as it is. VoiceTel is added beside it.</div>
+                    </group>
+                    <group class="o_voicetel_person_step o_voicetel_person_step_2" invisible="step != '2'" string="Their phone">
+                        <div colspan="2">Their phone in Connect signs in to VoiceTel with this name. Connect makes the password,
+                            and they never need to know it.</div>
+                        <field name="sign_in_name"/>
+                        <field name="domain_id" options="{'no_create': True, 'no_open': True}"/>
+                    </group>
+                    <group class="o_voicetel_person_step o_voicetel_person_step_3" invisible="step != '3'" string="Which number people see">
+                        <div colspan="2">Choose the number people see when this person calls, or leave it empty to use your default.</div>
+                        <field name="caller_id_id" domain="['|', ('callerid_type', '=', 'number'), ('status', '=', 'validated')]" options="{'no_create': True, 'no_open': True}"/>
+                    </group>
+                    <group class="o_voicetel_person_step o_voicetel_person_step_4" invisible="step != '4'" string="Check and confirm">
+                        <div colspan="2" invisible="finished">Nothing has been saved yet. Press Add this person to save all of it at once.
+                            This creates their phone sign-in at VoiceTel.</div>
+                        <div colspan="2" invisible="not finished">This person is added. They see it after they next reload the page.</div>
+                    </group>
+                    <group string="So far">
+                        <field name="summary" nolabel="1" colspan="2"/>
+                    </group>
+                </sheet>
+                <footer>
+                    <button name="action_back" type="object" string="Back" invisible="step == '1' or finished"/>
+                    <button name="action_continue" type="object" string="Continue" class="btn-primary" invisible="step == '4'"/>
+                    <button name="action_finish" type="object" string="Add this person" class="btn-primary" invisible="step != '4' or finished"/>
+                    <button string="Close" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+    <record id="action_voicetel_person_onboarding" model="ir.actions.act_window">
+        <field name="name">Add a person</field>
+        <field name="res_model">connect.voicetel.person.onboarding</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="group_ids" eval="[(4, ref('base.group_system'))]"/>
+    </record>
+</odoo>

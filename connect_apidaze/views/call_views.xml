@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_connect_call_form_clock" model="ir.ui.view">
+        <field name="name">connect.call.form.apidaze.clock</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect.view_connect_call_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='channels']" position="inside">
+                <group string="Carrier clock" name="apidaze_clock" groups="base.group_no_one"
+                       invisible="not apidaze_ending and not apidaze_clock_started">
+                    <field name="apidaze_clock_started" groups="base.group_no_one"/>
+                    <field name="apidaze_clock_ended" groups="base.group_no_one"/>
+                    <field name="apidaze_ending" groups="base.group_no_one"/>
+                    <field name="apidaze_untrusted_ending" groups="base.group_no_one"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+</odoo>

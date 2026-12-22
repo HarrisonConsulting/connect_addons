@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="connect_portal.portal_shell">
+        <div class="o_cp_shell">
+            <header class="o_cp_topbar">
+                <div class="o_cp_brand">Connect Portal</div>
+                <nav class="o_cp_nav" aria-label="Portal navigation">
+                    <t t-foreach="props.navItems" t-as="item" t-key="item.href">
+                        <a t-att-href="item.href"
+                           t-att-class="'o_cp_navlink' + (item.active ? ' o_cp_navlink_active' : '')"
+                           t-att-aria-current="item.active ? 'page' : undefined"
+                           t-esc="item.label"/>
+                    </t>
+                </nav>
+                <div class="o_cp_title" t-esc="props.title"/>
+                <div class="o_cp_user" t-esc="props.userName"/>
+                <a class="o_cp_logout" href="/web/session/logout">Log out</a>
+            </header>
+            <main class="o_cp_content">
+                <t t-slot="default"/>
+            </main>
+        </div>
+    </t>
+
+</templates>

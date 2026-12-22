@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Standalone Textable settings form on the shared connect.settings
+         singleton, opened from Connect > Configuration > Textable. -->
+    <record id="connect_settings_form_textable" model="ir.ui.view">
+        <field name="name">connect.settings.form.textable</field>
+        <field name="model">connect.settings</field>
+        <field name="inherit_id" eval="False"/>
+        <field name="mode">primary</field>
+        <field name="arch" type="xml">
+            <form create="false" delete="false">
+                <header>
+                    <button name="%(connect_textable.action_textable_onboarding)d" type="action"
+                            string="Set up a number" class="btn-primary"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group string="Textable Tenant" name="textable_tenant">
+                            <div colspan="2">
+                                <small>Tokens are set per sender number, under Numbers. Nothing
+                                    calls Textable on install or on a schedule.</small>
+                            </div>
+                            <field name="textable_base_url" placeholder="https://label.textable.app"/>
+                            <field name="textable_organization_id"/>
+                            <field name="textable_provider_name"/>
+                            <field name="textable_provider_url" widget="url" placeholder="https://"/>
+                        </group>
+                        <group string="Relay Webhook" name="textable_relay">
+                            <div colspan="2">
+                                <small>Textable posts to the Message Relay of each Textable user, so
+                                    every user gets its own URL. "Set up a number" makes it on an address
+                                    you pick and walks you through pasting it into Textable.</small>
+                            </div>
+                        </group>
+                        <group string="Diagnostics" name="textable_diagnostics" groups="base.group_system">
+                            <div colspan="2">
+                                <small>Send one real SMS to a phone you control to check outbound sending.
+                                    Confirm arrival on the phone and check its reply in Send Log separately.</small>
+                            </div>
+                            <button name="%(connect_textable.action_connect_textable_test_message)d"
+                                    type="action" string="Send Test Message"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="textable_settings_action" model="ir.actions.server">
+        <field name="name">Textable Settings</field>
+        <field name="model_id" ref="connect.model_connect_settings"/>
+        <field name="group_ids" eval="[(4, ref('base.group_system'))]"/>
+        <field name="state">code</field>
+        <field name="code">action = model.open_settings_form("connect_textable.connect_settings_form_textable", "Textable Settings")</field>
+    </record>
+</odoo>

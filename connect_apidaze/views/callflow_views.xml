@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_connect_apidaze_callflow_list" model="ir.ui.view">
+        <field name="name">connect.apidaze.callflow.list</field>
+        <field name="model">connect.apidaze.callflow</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="config_id"/>
+                <field name="number_ids" widget="many2many_tags"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_connect_apidaze_callflow_form" model="ir.ui.view">
+        <field name="name">connect.apidaze.callflow.form</field>
+        <field name="model">connect.apidaze.callflow</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <group>
+                        <field name="name"/>
+                        <field name="config_id" readonly="id"/>
+                        <field name="company_id" invisible="1"/>
+                        <field name="number_ids" widget="many2many_tags" invisible="not id"/>
+                    </group>
+                    <field name="step_ids" nolabel="1">
+                        <list editable="bottom">
+                            <field name="sequence" widget="handle"/>
+                            <field name="kind"/>
+                            <field name="company_id" column_invisible="1"/>
+                            <field name="user_id" required="kind == 'person'" invisible="kind != 'person'"
+                                   domain="[('share', '=', False), ('company_ids', 'in', company_id)]"/>
+                            <field name="user_ids" widget="many2many_tags" required="kind == 'group'" invisible="kind != 'group'"
+                                   domain="[('share', '=', False), ('company_ids', 'in', company_id)]"/>
+                            <field name="forward_to" placeholder="+13125550123" required="kind == 'forward'" invisible="kind != 'forward'"/>
+                            <field name="ring_seconds"/>
+                            <field name="trouble"/>
+                        </list>
+                    </field>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_connect_apidaze_callflow" model="ir.actions.act_window">
+        <field name="name">APIdaze Callflows</field>
+        <field name="path">connect-apidaze-callflow</field>
+        <field name="res_model">connect.apidaze.callflow</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No callflows yet</p>
+            <p>A callflow says what an incoming call to a number does: ring a person, ring a group, or forward. Choose one on the number.</p>
+        </field>
+    </record>
+</odoo>

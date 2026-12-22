@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="0">
+
+        <!--
+        Portal-agent privilege + group. Distinct from group_connect_user /
+        group_connect_admin / group_connect_supervisor: an external agent is
+        none of those. It carries NO implied_ids (no group_connect_user, no
+        base.group_user) so it grants no internal/backend access. The Connect
+        category was created by connect/security/groups.xml.
+
+        Access is granted explicitly: the ir.model.access.csv rows and the
+        self-scoped rules in connect_portal_rules.xml are attached to THIS
+        group. Membership is assigned automatically by the branched
+        connect.user.manage_group() when a share user is linked.
+        -->
+
+        <record id="module_connect_portal_privilege" model="res.groups.privilege">
+            <field name="name">Connect Portal</field>
+            <field name="sequence">11</field>
+            <field name="category_id" ref="connect.module_connect_category"/>
+        </record>
+
+        <record id="group_connect_portal_agent" model="res.groups">
+            <field name="name">Portal Agent</field>
+            <field name="privilege_id" ref="module_connect_portal_privilege"/>
+            <field name="comment">External third-party phone-support agent. A
+                share=True portal user with no internal seat and no backend
+                access. Granted only the self-scoped Connect access defined in
+                connect_portal. Membership is auto-managed by
+                connect.user.manage_group() — do not assign manually.</field>
+        </record>
+
+    </data>
+</odoo>

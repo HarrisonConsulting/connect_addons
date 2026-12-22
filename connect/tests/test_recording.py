@@ -5,8 +5,7 @@ import os
 from unittest.mock import patch, MagicMock, PropertyMock
 
 from odoo.tests import tagged
-from odoo.tools import mute_logger
-from .common import ConnectTestCase
+from .common import ConnectTestCase, mute_extensions
 
 
 class MockTwilioRecordingInstance:
@@ -333,9 +332,8 @@ class TestRecordingTranscription(ConnectTestCase):
     def test_transcribe_recording_file_too_large(self):
         """Transcription sets error when downloaded file exceeds 26MB."""
         self.skipTest(
-            'connect no longer enforces a transcription size limit (dropped in '
-            'the NG landing); modelnexus_connect splits oversize audio at '
-            'silences instead. See its chunked-transcription tests.')
+            'connect enforces no transcription size limit; an extension that '
+            'overrides transcribe_recording may split oversize audio itself.')
         rec = self._create_recording(media_url='https://example.com/large.mp3')
 
         # Mock _download_recording_audio to return a temp file path
@@ -391,8 +389,8 @@ class TestRecordingTranscription(ConnectTestCase):
         self.assertIn('Test call summary.', str(rec.summary))
         self.assertFalse(rec.transcription_error)
 
-    @mute_logger('odoo.addons.connect.models.recording',
-                 'odoo.addons.modelnexus_connect.models.recording')
+    @mute_extensions('connect', 'connect.recording', 'transcribe_recording',
+                     also=('odoo.addons.connect.models.recording',))
     def test_transcribe_recording_api_error(self):
         """Transcription error from OpenAI is captured, not raised."""
         rec = self._create_recording(media_url='https://example.com/audio.mp3')
@@ -460,9 +458,9 @@ class TestRecordingTranscription(ConnectTestCase):
     def test_make_summary_uses_completion_model_hook(self):
         """Summaries ask for the model _get_completion_model returns.
 
-        modelnexus_connect overrides the hook with the configured summary
-        model; reading the legacy selection instead sent a model name the
-        gateway does not serve.
+        An extension overrides the hook with its configured summary model;
+        reading the legacy selection instead sent a model name the gateway
+        does not serve.
         """
         rec = self._create_recording()
         mock_openai = MagicMock()
@@ -472,11 +470,11 @@ class TestRecordingTranscription(ConnectTestCase):
             choices=[mock_choice], usage=MagicMock())
 
         with patch.object(type(rec), '_get_completion_model',
-                          return_value='gdo/reasoner'):
+                          return_value='provider/summary-model'):
             rec.make_summary(mock_openai, 'Summarize: {transcript}', 'Hello.')
 
         call_args = mock_openai.chat.completions.create.call_args
-        self.assertEqual(call_args.kwargs['model'], 'gdo/reasoner')
+        self.assertEqual(call_args.kwargs['model'], 'provider/summary-model')
 
     def test_make_summary_legacy_separate_messages(self):
         """Legacy prompt without {transcript} sends two separate messages."""

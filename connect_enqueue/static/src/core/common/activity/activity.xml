@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="connect_enqueue.ActivityToggle">
+        <div t-if="shouldRender"
+             t-attf-class="o_connect_activity_toggle{{ state.isExpanded ? ' is-expanded' : '' }}"
+             t-att-data-activity-id="shared.activity_id"
+             t-att-data-category="currentCategory"
+             t-att-data-connect-status-color="currentColor">
+            <div class="o_connect_activity_current">
+                <i t-if="currentIcon"
+                   t-attf-class="fa fa-fw o_connect_activity_icon {{ currentIcon }}"
+                   t-att-title="displayActivityName"
+                   role="img"/>
+                <span class="o_connect_activity_label">Activity:</span>
+                <span class="o_connect_activity_name"
+                      t-esc="displayActivityName"/>
+                <span t-if="shared.countdownSeconds !== null"
+                      class="o_connect_activity_countdown">
+                    <t t-esc="shared.countdownSeconds"/>s
+                </span>
+                <button t-if="availableActivities.length"
+                        class="btn btn-sm o_connect_activity_expand"
+                        t-att-aria-expanded="state.isExpanded ? 'true' : 'false'"
+                        t-att-title="state.isExpanded ? 'Hide activities' : 'Show activities'"
+                        t-on-click="onToggleExpand">
+                    <i t-attf-class="fa {{ state.isExpanded ? 'fa-chevron-up' : 'fa-chevron-down' }}"/>
+                </button>
+            </div>
+
+            <div class="o_connect_activity_actions"
+                 t-if="state.isExpanded and !state.showReasonPicker and availableActivities.length">
+                <button t-foreach="availableActivities" t-as="act" t-key="act.id"
+                        class="btn btn-sm o_connect_activity_btn"
+                        t-att-class="act.id === shared.activity_id ? 'btn-primary' : 'btn-secondary'"
+                        t-att-data-activity-id="act.id"
+                        t-att-data-connect-status-color="act.color"
+                        t-on-click="() => this.onActivityClick(act.id)">
+                    <i t-attf-class="fa fa-fw {{ iconOf(act) }}" role="img"/>
+                    <t t-esc="act.name"/>
+                </button>
+            </div>
+
+            <div class="o_connect_activity_acw_actions" t-if="isAcwActive">
+                <button class="btn btn-sm btn-warning"
+                        data-action="extend-acw"
+                        t-on-click="onExtendAcw">
+                    Extend +30s
+                </button>
+                <button class="btn btn-sm btn-success"
+                        data-action="exit-acw"
+                        t-on-click="onExitAcw">
+                    Exit ACW
+                </button>
+            </div>
+
+            <div class="o_connect_activity_reason_picker"
+                 t-if="state.showReasonPicker">
+                <div class="o_connect_activity_reason_label">Select a reason:</div>
+                <button t-foreach="currentReasons" t-as="reason" t-key="reason.id"
+                        class="btn btn-sm btn-outline-primary o_connect_activity_reason_btn"
+                        t-att-data-reason-id="reason.id"
+                        t-on-click="() => this.onReasonClick(reason.id)">
+                    <t t-esc="reason.name"/>
+                </button>
+                <button class="btn btn-sm btn-link"
+                        data-action="cancel-reason"
+                        t-on-click="onCancelReason">
+                    Cancel
+                </button>
+            </div>
+        </div>
+    </t>
+
+</templates>

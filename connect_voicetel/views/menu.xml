@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- VoiceTel provider header under Connect > Configuration (provider band 200-299). -->
+    <menuitem id="menu_connect_voicetel"
+              name="VoiceTel"
+              parent="connect.menu_connect_settings"
+              sequence="210"/>
+
+    <!-- VoiceTel messages are read in Connect > Messages; the raw message log
+         is under Configuration > Technical. -->
+</odoo>

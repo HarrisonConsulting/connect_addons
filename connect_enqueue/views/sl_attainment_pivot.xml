@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="sl_attainment_list" model="ir.ui.view">
+        <field name="name">connect.sl.attainment_list</field>
+        <field name="model">connect.sl.attainment</field>
+        <field name="arch" type="xml">
+            <list create="0" delete="0" edit="0">
+                <field name="bucket"/>
+                <field name="team_id" optional="hide"/>
+                <field name="queue_id"/>
+                <field name="sl_target_id"/>
+                <field name="target_seconds"/>
+                <field name="answered_within_count"/>
+                <field name="total"/>
+                <!-- widget="percentage" is intentionally absent: the SQL
+                     view stores attainment_pct as 0..100 (e.g. 85.0
+                     for 85%); widget="percentage" would multiply by
+                     100 again and render "8500%". The Float displays
+                     cleanly with the column headers carrying the "%". -->
+                <field name="attainment_pct" string="Attainment %"/>
+                <field name="target_pct" string="Target %"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="sl_attainment_pivot" model="ir.ui.view">
+        <field name="name">connect.sl.attainment_pivot</field>
+        <field name="model">connect.sl.attainment</field>
+        <field name="arch" type="xml">
+            <pivot string="SL Attainment" sample="1">
+                <field name="team_id" type="row"/>
+                <field name="queue_id" type="row"/>
+                <field name="bucket" interval="hour" type="col"/>
+                <field name="attainment_pct" type="measure"/>
+                <field name="answered_within_count" type="measure"/>
+                <field name="total" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="sl_attainment_search" model="ir.ui.view">
+        <field name="name">connect.sl.attainment_search</field>
+        <field name="model">connect.sl.attainment</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="queue_id"/>
+                <field name="team_id"/>
+                <field name="sl_target_id"/>
+                <group>
+                    <filter string="Team" name="group_team"
+                            context="{'group_by': 'team_id'}"/>
+                    <filter string="Queue" name="group_queue"
+                            context="{'group_by': 'queue_id'}"/>
+                    <filter string="Hour" name="group_hour"
+                            context="{'group_by': 'bucket:hour'}"/>
+                    <filter string="Day" name="group_day"
+                            context="{'group_by': 'bucket:day'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="sl_attainment_action" model="ir.actions.act_window">
+        <field name="name">SL Attainment</field>
+        <field name="path">connect-sl-attainment</field>
+        <field name="res_model">connect.sl.attainment</field>
+        <field name="view_mode">pivot,list</field>
+    </record>
+
+    <menuitem id="menu_sl_attainment"
+              parent="queue_observability_menu"
+              name="SL Attainment"
+              sequence="20"
+              action="sl_attainment_action"
+              groups="connect_enqueue.group_connect_supervisor"/>
+
+</odoo>

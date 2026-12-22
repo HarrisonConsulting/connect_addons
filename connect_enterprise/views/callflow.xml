@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="ring_contact_manager_connect_callflow_list" model="ir.ui.view">
+        <field name="name">ring_contact_manager_connect_callflow_list</field>
+        <field name="model">connect.twilio.callflow</field>
+        <field name="inherit_id" ref="connect_twilio.view_twilio_callflow_tree"/>
+        <field name="arch" type="xml">
+            <field name="exten_number" position="after">
+                <field name="ring_contact_manager" string="Contact Manager"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="ring_contact_manager_connect_callflow_form" model="ir.ui.view">
+        <field name="name">ring_contact_manager_connect_callflow_form</field>
+        <field name="model">connect.twilio.callflow</field>
+        <field name="inherit_id" ref="connect_twilio.view_twilio_callflow_form"/>
+        <field name="arch" type="xml">
+            <field name="ring_users" position="before">
+                <field name="ring_contact_manager"/>
+                <field name="ring_contact_manager_timeout" invisible="not ring_contact_manager"/>
+                <field name="ring_contact_manager_prompt" invisible="not ring_contact_manager"/>
+            </field>
+        </field>
+    </record>
+
+</odoo>

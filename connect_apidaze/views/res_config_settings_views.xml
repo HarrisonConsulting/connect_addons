@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- priority 1010: Connect's own app is added at 1000. -->
+    <record id="res_config_settings_view_form_connect_apidaze" model="ir.ui.view">
+        <field name="name">res.config.settings.view.form.inherit.connect.apidaze</field>
+        <field name="model">res.config.settings</field>
+        <field name="priority" eval="1010"/>
+        <field name="inherit_id" ref="base.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//app[@name='connect']" position="inside">
+                <block title="Phone calling" name="connect_apidaze_credentials">
+                    <setting string="Credentials" help="Your key and secret are saved and never shown again. Leave a box empty to keep what is saved.">
+                        <div class="content-group">
+                            <div class="row">
+                                <label for="apidaze_config_id" class="col-lg-3 o_light_label"/>
+                                <field name="apidaze_config_id" options="{'no_create': True, 'no_open': True}"/>
+                            </div>
+                            <div class="row">
+                                <label for="apidaze_api_key_input" string="API key" class="col-lg-3 o_light_label"/>
+                                <field name="apidaze_api_key_input" password="True" autocomplete="new-password"/>
+                                <div class="text-muted offset-lg-3" name="apidaze_api_key_state">
+                                    <span invisible="not apidaze_api_key_set">Saved</span>
+                                    <span invisible="apidaze_api_key_set">Not saved</span>
+                                </div>
+                            </div>
+                            <div class="row">
+                                <label for="apidaze_secret_input" class="col-lg-3 o_light_label"/>
+                                <field name="apidaze_secret_input" password="True" autocomplete="new-password"/>
+                                <div class="text-muted offset-lg-3" name="apidaze_secret_state">
+                                    <span invisible="not apidaze_secret_set">Saved</span>
+                                    <span invisible="apidaze_secret_set">Not saved</span>
+                                </div>
+                            </div>
+                            <button name="action_apidaze_remove_credentials" type="object"
+                                    string="Remove" class="btn-link"
+                                    invisible="not apidaze_api_key_set and not apidaze_secret_set"
+                                    confirm="Remove the saved key and secret for this plan? Calls on it will stop until they are entered again."/>
+                        </div>
+                    </setting>
+                    <setting string="Your provider" help="The company that sells you this phone service. The setup screens name it where they tell you who to ask.">
+                        <div class="content-group">
+                            <div class="row">
+                                <label for="apidaze_provider_name" string="Name" class="col-lg-3 o_light_label"/>
+                                <field name="apidaze_provider_name"/>
+                            </div>
+                            <div class="row">
+                                <label for="apidaze_provider_url" string="Website" class="col-lg-3 o_light_label"/>
+                                <field name="apidaze_provider_url" widget="url" placeholder="https://"/>
+                            </div>
+                        </div>
+                    </setting>
+                    <setting string="Set up" help="One step at a time: set up calling for your company, then add each person who calls on it.">
+                        <div class="content-group">
+                            <button name="%(connect_apidaze.action_apidaze_onboarding)d" type="action"
+                                    string="Set up calling" class="btn-link o_apidaze_company_deck"/>
+                            <button name="%(connect_apidaze.action_apidaze_person_onboarding)d" type="action"
+                                    string="Add a person" class="btn-link o_apidaze_person_deck"/>
+                            <div class="text-muted mt-2" name="apidaze_calling_status" invisible="not apidaze_config_id">
+                                <span invisible="not apidaze_dial_enabled">Calling is on for this plan.</span>
+                                <span invisible="apidaze_dial_enabled">Calling is off for this plan.</span>
+                            </div>
+                            <field name="apidaze_dial_enabled" invisible="1"/>
+                            <button name="action_apidaze_check_account" type="object" string="Check the account"
+                                    class="btn-link" invisible="not apidaze_config_id"/>
+                        </div>
+                    </setting>
+                </block>
+            </xpath>
+        </field>
+    </record>
+</odoo>

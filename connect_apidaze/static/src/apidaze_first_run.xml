@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_apidaze.FirstRun">
+        <t t-if="isBrowserLine">
+            <div class="o_apidaze_line_row d-flex align-items-center justify-content-between px-2 pt-1">
+                <span class="badge text-bg-secondary o_apidaze_answers_only" t-att-title="words.ANSWERS_ONLY_DIAL" t-out="words.ANSWERS_ONLY"/>
+                <button type="button" class="btn btn-sm btn-link o_apidaze_test_audio" t-on-click="openTest">Test my audio</button>
+            </div>
+        </t>
+        <t>
+            <div t-if="visible" class="o_apidaze_first_run alert alert-info m-2" role="status" aria-live="polite">
+                <t t-if="state.phase === 'intro'">
+                    <p class="mb-2" t-out="words.FIRST_RUN_INTRO"/>
+                    <button type="button" class="btn btn-sm btn-primary o_apidaze_allow_mic" t-on-click="check">Allow microphone</button>
+                </t>
+                <t t-elif="state.phase === 'checking'">
+                    <progress class="o_apidaze_level w-100" max="1" t-att-value="state.level"/>
+                </t>
+                <t t-elif="state.phase === 'ready'">
+                    <p class="mb-2 o_apidaze_ready" t-out="readyWords"/>
+                    <a t-if="number" class="btn btn-sm btn-link o_apidaze_tel" t-att-href="'tel:' + number">Call it</a>
+                    <button t-if="number" type="button" class="btn btn-sm btn-link o_apidaze_copy" t-on-click="copyNumber">Copy</button>
+                    <button type="button" class="btn btn-sm btn-primary o_apidaze_done" t-on-click="finish">Done</button>
+                </t>
+                <t t-else="">
+                    <p class="mb-2 o_apidaze_reason" t-out="reason"/>
+                    <button type="button" class="btn btn-sm btn-primary o_apidaze_retry" t-on-click="check">Try again</button>
+                </t>
+            </div>
+            <div t-if="isBrowserLine and shared.done" class="o_apidaze_first_call alert alert-success m-2" role="status">
+                <span t-out="words.FIRST_CALL_DONE"/>
+                <button type="button" class="btn btn-sm btn-link o_apidaze_first_call_ok" t-on-click="dismissDone">Close</button>
+            </div>
+        </t>
+    </t>
+</templates>

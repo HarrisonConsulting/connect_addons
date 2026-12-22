@@ -1,0 +1,38 @@
+Connect for Odoo 19, maintained by Harrison Consulting, LLC.
+
+Each module directory holds its own LICENSE, which governs it. Modules whose work
+started elsewhere also hold a NOTICE with the details.
+
+Business Source License 1.1, Licensor Harrison Consulting, LLC
+  connect_apidaze, connect_caller_intel, connect_endpoint, connect_grandstream,
+  connect_mass_mailing_sms, connect_portal, connect_s3, connect_sms,
+  connect_stripe, connect_stripe_enterprise, connect_textable
+
+Business Source License 1.1, Licensor Oduist OÜ; modifications © Harrison
+Consulting, LLC under the same terms
+  connect, connect_crm, connect_elevenlabs, connect_elevenlabs_helpdesk,
+  connect_elevenlabs_knowledge, connect_elevenlabs_sale, connect_freeswitch,
+  connect_freeswitch_website, connect_helpdesk, connect_pbx, connect_twilio
+
+Business Source License 1.1, Licensor Harrison Consulting, LLC for its
+modifications; original work © Oduist OÜ, ported with Oduist's permission of
+2026-12-22
+  connect_ai, connect_callout, connect_enqueue, connect_enterprise
+
+Business Source License 1.1, Licensor Harrison Consulting, LLC for its
+modifications; original work by VoiceTel Communications
+  connect_voicetel
+
+Oduist's 2025 licence terms, Licensor Oduist OÜ
+  connect_byoc, connect_website
+
+Third-party code bundled in this repository
+  connect/static/src/lib/twilio.js, twilio.min.js and
+  connect_website/static/src/snippets/s_connect_button/twilio.min.js:
+    Twilio Voice JavaScript SDK, © Twilio, Inc., Apache License 2.0
+  connect_voicetel/static/src/lib/jssip.min.js:
+    JsSIP 3.10.1, MIT License
+  connect_freeswitch/deploy/mod_audio_fork:
+    mod_audio_fork, © Drachtio Communications Services, LLC, under the terms
+    in its UPSTREAM-LICENSE and PROVENANCE.md; base64.hpp © René Nyffenegger
+    and Peter Thorson, under the licence in that file

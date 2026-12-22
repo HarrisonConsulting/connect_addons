@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_connect_call_form_voicetel" model="ir.ui.view">
+        <field name="name">connect.call.form.voicetel</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect.view_connect_call_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='channels']" position="after">
+                <!-- group_no_one beside another group becomes debug-and, so price and the SID cannot share one groups value. -->
+                <page name="voicetel" string="VoiceTel" invisible="not voicetel_call_sid"
+                      groups="connect.group_admin">
+                    <group>
+                        <field name="voicetel_price"/>
+                        <field name="voicetel_price_unit"/>
+                        <field name="voicetel_call_sid" groups="base.group_no_one"/>
+                        <field name="voicetel_is_price_fetched" groups="base.group_no_one"/>
+                    </group>
+                </page>
+                <page name="voicetel_reference" string="VoiceTel" invisible="not voicetel_call_sid"
+                      groups="!connect.group_admin,base.group_no_one">
+                    <group>
+                        <field name="voicetel_call_sid"/>
+                        <field name="voicetel_is_price_fetched"/>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>

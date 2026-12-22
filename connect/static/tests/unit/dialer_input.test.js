@@ -28,7 +28,7 @@ function input(p, value) {
 function key(p, value) {
     return p._onDialKeydown({key: value, preventDefault() {}, stopPropagation() {}})
 }
-const ALICE = {key: 'alice', name: 'Alice', number: '+15745646338'}
+const ALICE = {key: 'alice', name: 'Alice', number: '+15745550138'}
 
 test('Enter flushes pending name lookup, fills the full number, and only a later Enter dials', async () => {
     const p = phone()
@@ -80,14 +80,14 @@ test('stale suggestions cannot replace newer edits, completion, incoming state o
 test('history Up walks recent unique numbers; Down returns the exact draft', async () => {
     const p = phone()
     p.orm.searchRead = async () => [{called: '+15550001'}, {called: '+15550001'}, {called: '+15550002'}]
-    input(p, '  (574) 564-6338 x12  ')
+    input(p, '  (574) 555-0138 x12  ')
     await key(p, 'ArrowUp')
     expect(p.state.phoneNumber).toBe('+15550001')
     await key(p, 'ArrowUp')
     expect(p.state.phoneNumber).toBe('+15550002')
     await key(p, 'ArrowDown')
     await key(p, 'ArrowDown')
-    expect(p.state.phoneNumber).toBe('  (574) 564-6338 x12  ')
+    expect(p.state.phoneNumber).toBe('  (574) 555-0138 x12  ')
     expect(p.phoneInput.el.value).toBe(p.state.phoneNumber)
 })
 
@@ -122,7 +122,7 @@ test('an Enter lookup finishing after an edit cannot dial that edit', async () =
     p.orm.call = () => pending.promise
     input(p, '574')
     const enter = key(p, 'Enter')
-    input(p, '5745646338')
+    input(p, '5745550138')
     pending.resolve([])
     await enter
     expect(p.dials).toEqual([])
@@ -142,8 +142,8 @@ function line(key, callerIds) {
 }
 
 test('number choices work within one provider and across providers with full hover identity', () => {
-    for (const lines of [[line('Twilio', ['+15745646338', '+15550002222'])],
-        [line('Twilio', ['+15745646338']), line('VoiceTel', ['+15550002222'])]]) {
+    for (const lines of [[line('Twilio', ['+15745550138', '+15550002222'])],
+        [line('Twilio', ['+15745550138']), line('VoiceTel', ['+15550002222'])]]) {
         const s = selector(lines)
         expect(s.choices.map((choice) => choice.label)).toEqual(['6338', '2222'])
         s.selectChoice(s.choices[1].key)
@@ -154,7 +154,7 @@ test('number choices work within one provider and across providers with full hov
 })
 
 test('radio arrows wrap and move focus; readonly selection refuses changes', () => {
-    const s = selector([line('Twilio', ['+15745646338', '+15550002222'])])
+    const s = selector([line('Twilio', ['+15745550138', '+15550002222'])])
     let focused = -1
     const buttons = [0, 1].map((index) => ({focus() { focused = index }}))
     s.onChoiceKeydown({key: 'ArrowLeft', preventDefault() {}, currentTarget: {parentElement: {querySelectorAll: () => buttons}}}, s.choices[0].key)

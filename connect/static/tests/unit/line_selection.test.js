@@ -405,11 +405,11 @@ test("a waiting call rings by its own line's flag", async () => {
 test("one provider offers per-number radios and sends the selected full identity", async () => {
     const dials = watchDials()
     const phone = await mountNamed(makeLine("desk", "Twilio", {
-        caller_ids: ["+15745646338", "+15550002222"],
+        caller_ids: ["+15745550139", "+15550002222"],
     }))
     expect(".o_phone_line_chip[role=radio]").toHaveCount(2)
     expect(".o_phone_line_chip.active").toHaveText("6338")
-    expect(".o_phone_line_chip.active").toHaveAttribute("title", "Twilio · +15745646338")
+    expect(".o_phone_line_chip.active").toHaveAttribute("title", "Twilio · +15745550139")
     expect(".o_phone_line_chip.active").toHaveAttribute("tabindex", "0")
     await click(".o_phone_line_chip:last")
     await animationFrame()
@@ -448,7 +448,7 @@ test("each chip carries its own line's state in words, apart from the choice", a
 
 test("a person with one line and several numbers sees no state dots", async () => {
     await mountNamed(makeLine("desk", "Twilio", {
-        caller_ids: ["+15745646338", "+15550002222"],
+        caller_ids: ["+15745550139", "+15550002222"],
     }))
     expect(".o_phone_line_chip").toHaveCount(2)
     expect(".o_phone_line_dot").toHaveCount(0)
@@ -477,7 +477,7 @@ test("the caption speaks for the chosen line, signing in or not", async () => {
 
 test("the numbers of one line share its state", async () => {
     const phone = await mountNamed(
-        makeLine("desk", "Twilio", {caller_ids: ["+15745646338", "+15550002222"]}),
+        makeLine("desk", "Twilio", {caller_ids: ["+15745550139", "+15550002222"]}),
         makeLine("sales", "Sales"))
     phone._setLineStatus(phone.lines[0], "connecting")
     await animationFrame()

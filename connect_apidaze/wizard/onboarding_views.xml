@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_apidaze_onboarding_form" model="ir.ui.view">
+        <field name="name">connect.apidaze.onboarding.form</field>
+        <field name="model">connect.apidaze.onboarding</field>
+        <field name="arch" type="xml">
+            <form string="Set up calling">
+                <header>
+                    <field name="step" widget="statusbar" statusbar_visible="1,2,3,4"/>
+                </header>
+                <sheet>
+                    <field name="finished" invisible="1"/>
+                    <field name="notice" invisible="1"/>
+                    <field name="script_read" invisible="1"/>
+                    <div class="alert alert-warning" role="status" invisible="not notice">
+                        <field name="notice" nolabel="1"/>
+                    </div>
+                    <group class="o_apidaze_step o_apidaze_step_1" invisible="step != '1'" string="Your account">
+                        <div colspan="2">Your calling plan comes from your phone service provider. This setup is only
+                            for plans they sell on this phone service. If yours comes from someone else, close this window.</div>
+                        <div colspan="2" class="o_apidaze_provider" invisible="not provider_name">Your provider is
+                            <field name="provider_name" class="oe_inline" readonly="1"/><span invisible="not provider_url">:
+                            <field name="provider_url" widget="url" class="oe_inline" readonly="1"/></span></div>
+                        <field name="company_id" options="{'no_create': True}" groups="base.group_multi_company"/>
+                        <field name="config_id" domain="[('company_id', '=', company_id)]"
+                               options="{'no_create': True, 'no_open': True}"/>
+                        <field name="plan_name" invisible="config_id"/>
+                        <div colspan="2">Your provider gave you a key and a secret. Only you or your provider type these.
+                            Harrison Consulting staff never do. If you work for Harrison Consulting, stop here and
+                            hand this step to the customer or their provider.</div>
+                        <field name="entered_by"/>
+                        <field name="api_key_input" password="True" autocomplete="new-password"/>
+                        <field name="api_key_saved" readonly="1"/>
+                        <field name="secret_input" password="True" autocomplete="new-password"/>
+                        <field name="secret_saved" readonly="1"/>
+                        <div colspan="2">They are saved when you press Continue, and they are never shown again.
+                            A box left empty keeps what is saved. Continue also checks your account.</div>
+                        <div class="alert alert-info" role="status" colspan="2" invisible="not check_words">
+                            <field name="check_words" nolabel="1"/>
+                        </div>
+                        <field name="script_shown" readonly="1" invisible="not script_read"/>
+                        <field name="sms_shown" readonly="1" invisible="not script_read"/>
+                        <div colspan="2" invisible="not script_read or callback_ready">
+                            Connect will send them to this database instead. If that address belongs to something else you use,
+                            that will stop getting calls. The address for texts stays as it is: Connect sends it back unchanged.
+                        </div>
+                        <field name="callback_ready" readonly="1" invisible="not script_read"/>
+                        <div colspan="2" invisible="not script_read or not callback_ready">
+                            Your plan is connected to this database. You can go on. If you want a new address, tick the box
+                            and press Connect again: that retires the one in use now.
+                        </div>
+                        <field name="confirm_replace" invisible="not script_read"/>
+                        <button name="action_connect_script" type="object" string="Connect" class="btn-primary" colspan="2"
+                                invisible="not script_read or callback_ready or not confirm_replace"/>
+                        <button name="action_connect_script" type="object" string="Connect again" class="btn-secondary" colspan="2"
+                                invisible="not script_read or not callback_ready or not confirm_replace"/>
+                    </group>
+                    <group class="o_apidaze_step o_apidaze_step_2" invisible="step != '2'" string="Your line">
+                        <div colspan="2">Choose the number people see when you call. It is one of the numbers your provider
+                            assigned to your plan. If the one you want is missing, your provider has to assign it first.
+                            Then press Check again.</div>
+                        <field name="caller_number_id" domain="[('config_id', '=', config_id), ('listed', '=', True)]"
+                               options="{'no_create': True, 'no_open': True}"/>
+                        <button name="action_read_numbers" type="object" string="Check again" class="btn-secondary" colspan="2"/>
+                    </group>
+                    <group class="o_apidaze_step o_apidaze_step_3" invisible="step != '3'" string="Your SIP phone">
+                        <div colspan="2">When you press Call on the phone panel, Connect rings your SIP phone first. When
+                            you pick up, Connect calls the other person. It has to be your own phone, signed in to the
+                            address below.</div>
+                        <field name="sip_address" placeholder="name@domain"/>
+                        <div colspan="2"><small>Enter the SIP address exactly as your phone service shows it. The phone
+                            needs to be signed in to it to ring.</small></div>
+                    </group>
+                    <group class="o_apidaze_step o_apidaze_step_4" invisible="step != '4'" string="Turn on calling">
+                        <div class="alert alert-info" role="status" colspan="2" invisible="not turn_on_words or finished">
+                            <field name="turn_on_words" nolabel="1"/>
+                        </div>
+                        <div colspan="2" invisible="turn_on_words or finished">Turning this on lets people with a line on this
+                            plan place calls. You can turn it off again on the plan.</div>
+                        <field name="dial_enabled" readonly="1"/>
+                        <div colspan="2" invisible="not finished">Calling is on. Next, use Add a person for each person who calls on this plan.</div>
+                    </group>
+                    <group string="So far">
+                        <field name="summary" nolabel="1" colspan="2"/>
+                    </group>
+                </sheet>
+                <footer>
+                    <button name="action_back" type="object" string="Back" invisible="step == '1' or finished"/>
+                    <button name="action_continue" type="object" string="Continue" class="btn-primary" invisible="step == '4'"/>
+                    <button name="action_finish" type="object" string="Turn on calling" class="btn-primary"
+                            invisible="step != '4' or finished or turn_on_words"/>
+                    <button string="Close" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+    <record id="action_apidaze_onboarding" model="ir.actions.act_window">
+        <field name="name">Set up calling</field>
+        <field name="res_model">connect.apidaze.onboarding</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="group_ids" eval="[(4, ref('base.group_system'))]"/>
+    </record>
+</odoo>

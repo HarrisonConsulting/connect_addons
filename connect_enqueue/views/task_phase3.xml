@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- List view extension: shows effective_priority as a badge
+         (high values = warning) and escalation as a boolean toggle
+         so it's scannable in long lists. -->
+    <record id="task_list_phase3" model="ir.ui.view">
+        <field name="name">connect.task_list.phase3</field>
+        <field name="model">connect.task</field>
+        <field name="inherit_id" ref="task_list"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='state']" position="after">
+                <field name="effective_priority" widget="badge"
+                       decoration-warning="effective_priority &gt;= 50"
+                       decoration-danger="effective_priority &gt;= 100"/>
+                <field name="escalated" widget="boolean_toggle" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Form view extension: shows effective_priority, trace, and escalation. -->
+    <record id="task_form_phase3" model="ir.ui.view">
+        <field name="name">connect.task_form.phase3</field>
+        <field name="model">connect.task</field>
+        <field name="inherit_id" ref="task_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='priority']" position="after">
+                <field name="effective_priority"/>
+                <field name="escalated"/>
+            </xpath>
+            <xpath expr="//group[@name='dispatch_debug']" position="inside">
+                <field name="priority_recomputed_at"/>
+            </xpath>
+            <xpath expr="//page[@name='reservations']" position="after">
+                <page string="Priority Trace" name="priority_trace"
+                      invisible="not priority_trace_display">
+                    <!-- Renders the human-readable display field; the
+                         underlying JSON column remains available via the
+                         search/RPC surface but the operator UI should
+                         show one line per rule contribution. -->
+                    <group col="1" colspan="2">
+                        <field name="priority_trace_display" readonly="1"
+                               nolabel="1"/>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Search view extension: filter by escalated, effective_priority. -->
+    <record id="task_search_phase3" model="ir.ui.view">
+        <field name="name">connect.task_search.phase3</field>
+        <field name="model">connect.task</field>
+        <field name="inherit_id" ref="task_search"/>
+        <field name="arch" type="xml">
+            <xpath expr="//filter[@name='bridge']" position="after">
+                <filter name="escalated" string="Escalated"
+                        domain="[('escalated', '=', True)]"/>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>

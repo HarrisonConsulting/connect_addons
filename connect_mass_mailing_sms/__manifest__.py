@@ -3,7 +3,7 @@
     'version': '19.0.1.0.0',
     'author': 'Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
-    'license': 'OPL-1',
+    'license': 'Other proprietary',
     'category': 'Phone',
     'summary': 'Mailing traces record a text the contact gate refused',
     'description': """

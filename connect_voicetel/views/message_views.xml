@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_connect_message_form_voicetel" model="ir.ui.view">
+        <field name="name">connect.message.form.voicetel</field>
+        <field name="model">connect.message</field>
+        <field name="inherit_id" ref="connect.view_connect_message_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='reference']" position="inside">
+                <group string="VoiceTel" name="voicetel"
+                       invisible="not voicetel_account_sid">
+                    <field name="voicetel_account_sid"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+</odoo>

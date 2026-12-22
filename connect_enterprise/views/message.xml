@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_ticket_call_form" model="ir.ui.view">
+        <field name="name">view_connect_sms_message_form</field>
+        <field name="model">connect.message</field>
+        <field name="inherit_id" ref="connect.view_connect_message_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='error']" position="attributes">
+                <attribute name="invisible">not has_error and not transcription_error</attribute>
+            </xpath>
+            <field name="error_message" position="after">
+                <field name="transcription_error" string="Transcript failed"
+                       invisible="not transcription_error"/>
+            </field>
+        </field>
+    </record>
+
+</odoo>

@@ -87,6 +87,23 @@ class Call(models.Model):
     has_error = fields.Boolean(index=True)
     error_code = fields.Char(readonly=True)
     error_message = fields.Text(readonly=True)
+    ai_disclosure_text = fields.Text(
+        string='AI disclosure', readonly=True,
+        help='The disclosure said first on this AI call, as it was said.')
+    ai_disclosed_at = fields.Datetime(
+        string='Disclosed at', readonly=True,
+        help='When the AI call with its disclosure was placed or answered.')
+    ai_consent_id = fields.Many2one(
+        'connect.contact.consent', string='Consent used', readonly=True, ondelete='restrict',
+        help='The consent that allowed this AI call.')
+
+    def _record_ai_disclosure(self, text, consent=None):
+        """Record the disclosure said first on this AI call and the consent behind it."""
+        self.sudo().write({
+            'ai_disclosure_text': text,
+            'ai_disclosed_at': fields.Datetime.now(),
+            'ai_consent_id': consent.id if consent else False,
+        })
 
     def _widget_tool(self):
         """The tool this call was on: its stamp, or a provider's claim."""

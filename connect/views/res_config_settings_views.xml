@@ -80,6 +80,32 @@
                             <field name="connect_proxy_recordings"/>
                         </setting>
                     </block>
+                    <block title="AI voice calls" name="connect_ai_call_settings">
+                        <setting string="Disclosure" help="Said first on every call an AI voice agent places. {company} is replaced by the company name, which the text must contain.">
+                            <field name="connect_ai_disclosure_text" class="w-100"/>
+                        </setting>
+                        <setting string="Disclose on inbound AI calls" help="Also say the disclosure first when an AI voice agent answers a call.">
+                            <field name="connect_ai_disclose_inbound"/>
+                        </setting>
+                        <setting string="Calling hours" help="In the callee's local time, between 08:00 and 21:00. A call is refused when the callee's time zone is unknown.">
+                            <div class="d-flex gap-2 align-items-center">
+                                <field name="connect_ai_call_start" widget="float_time" class="oe_inline"/>
+                                <span>to</span>
+                                <field name="connect_ai_call_end" widget="float_time" class="oe_inline"/>
+                            </div>
+                        </setting>
+                        <setting string="Calling days" help="Days on which an AI voice agent may place calls.">
+                            <div class="d-flex flex-wrap gap-3">
+                                <div><field name="connect_ai_call_mon"/><label for="connect_ai_call_mon"/></div>
+                                <div><field name="connect_ai_call_tue"/><label for="connect_ai_call_tue"/></div>
+                                <div><field name="connect_ai_call_wed"/><label for="connect_ai_call_wed"/></div>
+                                <div><field name="connect_ai_call_thu"/><label for="connect_ai_call_thu"/></div>
+                                <div><field name="connect_ai_call_fri"/><label for="connect_ai_call_fri"/></div>
+                                <div><field name="connect_ai_call_sat"/><label for="connect_ai_call_sat"/></div>
+                                <div><field name="connect_ai_call_sun"/><label for="connect_ai_call_sun"/></div>
+                            </div>
+                        </setting>
+                    </block>
                     <block title="Connect EE" name="connect_ee_settings">
                         <setting string="Enterprise" help="Available with a Connect EE subscription. The box installs the module once that subscription is on this database.">
                             <field name="module_connect_enterprise" readonly="not connect_ee_entitled"/>

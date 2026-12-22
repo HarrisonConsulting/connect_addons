@@ -81,6 +81,11 @@
                             <field name="origin_ref" invisible="not origin_ref"/>
                         </group>
                     </group>
+                    <group name="ai_call" string="AI call" invisible="not ai_disclosed_at">
+                        <field name="ai_disclosure_text"/>
+                        <field name="ai_disclosed_at"/>
+                        <field name="ai_consent_id"/>
+                    </group>
                     <group name="summary_review" string="Summary" invisible="not summary">
                         <field name="summary" nolabel="1" colspan="2"/>
                     </group>

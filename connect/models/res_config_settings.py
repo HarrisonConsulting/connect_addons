@@ -42,6 +42,40 @@ class ResConfigSettings(models.TransientModel):
         help='Off by default. Lets people start recording a call from the phone '
              'panel. Turning this on needs consent wording and approval first. '
              'It does not change automatic recording settings.')
+    connect_ai_disclosure_text = fields.Text(
+        related='company_id.connect_ai_disclosure_text', readonly=False,
+        help='Said first on every call an AI voice agent places. {company} is replaced '
+             'by the company name, which the text must contain.')
+    connect_ai_disclose_inbound = fields.Boolean(
+        related='company_id.connect_ai_disclose_inbound', readonly=False,
+        help='Also say the disclosure first when an AI voice agent answers a call.')
+    connect_ai_call_start = fields.Float(
+        related='company_id.connect_ai_call_start', readonly=False,
+        help="Earliest time of day for an AI call, in the callee's local time. Not earlier than 08:00.")
+    connect_ai_call_end = fields.Float(
+        related='company_id.connect_ai_call_end', readonly=False,
+        help="Latest time of day for an AI call, in the callee's local time. Not later than 21:00.")
+    connect_ai_call_mon = fields.Boolean(
+        related='company_id.connect_ai_call_mon', readonly=False,
+        help='AI calls may be placed on Mondays.')
+    connect_ai_call_tue = fields.Boolean(
+        related='company_id.connect_ai_call_tue', readonly=False,
+        help='AI calls may be placed on Tuesdays.')
+    connect_ai_call_wed = fields.Boolean(
+        related='company_id.connect_ai_call_wed', readonly=False,
+        help='AI calls may be placed on Wednesdays.')
+    connect_ai_call_thu = fields.Boolean(
+        related='company_id.connect_ai_call_thu', readonly=False,
+        help='AI calls may be placed on Thursdays.')
+    connect_ai_call_fri = fields.Boolean(
+        related='company_id.connect_ai_call_fri', readonly=False,
+        help='AI calls may be placed on Fridays.')
+    connect_ai_call_sat = fields.Boolean(
+        related='company_id.connect_ai_call_sat', readonly=False,
+        help='AI calls may be placed on Saturdays.')
+    connect_ai_call_sun = fields.Boolean(
+        related='company_id.connect_ai_call_sun', readonly=False,
+        help='AI calls may be placed on Sundays.')
     module_connect_twilio = fields.Boolean(string='Twilio')
     module_connect_voicetel = fields.Boolean(
         string='VoiceTel',

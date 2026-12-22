@@ -60,3 +60,4 @@ from . import test_contact_register
 from . import test_ai_call_gate
 from . import test_licence_retired
 from . import test_schema_residue
+from . import test_card_guard

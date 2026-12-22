@@ -3,7 +3,7 @@ import logging
 import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
-from odoo import fields, models
+from odoo import _, fields, models
 from odoo.exceptions import UserError
 
 logger = logging.getLogger(__name__)
@@ -54,19 +54,19 @@ class Settings(models.Model):
         settings = self.sudo()
         bucket = settings.s3_bucket
         if not bucket:
-            raise UserError('S3 bucket is not configured.')
+            raise UserError(_('S3 bucket is not configured.'))
         try:
             client = self.get_s3_client()
             client.head_bucket(Bucket=bucket)
         except ClientError as e:
             code = e.response['Error']['Code']
             if code == '403':
-                raise UserError('S3 access denied — check your access key and bucket permissions.')
+                raise UserError(_('S3 access denied — check your access key and bucket permissions.'))
             if code == '404':
-                raise UserError('Bucket "{}" not found.'.format(bucket))
-            raise UserError('S3 error ({}): {}'.format(code, e.response['Error']['Message']))
+                raise UserError(_('Bucket "%s" not found.', bucket))
+            raise UserError(_('S3 error (%s): %s', code, e.response['Error']['Message']))
         except BotoCoreError as e:
-            raise UserError('S3 connection failed: {}'.format(e))
+            raise UserError(_('S3 connection failed: %s', e))
         return {
             'type': 'ir.actions.client',
             'tag': 'display_notification',

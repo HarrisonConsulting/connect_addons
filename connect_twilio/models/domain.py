@@ -3,7 +3,7 @@
 import logging
 import re
 from urllib.parse import urljoin
-from odoo import fields, models, api
+from odoo import _, fields, models, api
 from odoo.models import Constraint
 from odoo.exceptions import AccessError, UserError, ValidationError
 from twilio.twiml.voice_response import Client, Dial, VoiceResponse
@@ -183,8 +183,7 @@ class Domain(models.Model):
             if not matching_domain:
                 # Domain doesn't exist in user's account - it's used by another account
                 raise ValidationError(
-                    "Domain name '{}' is already used by another Twilio account. "
-                    "Please choose a different subdomain.".format(self.domain_name)
+                    _("Domain name '%s' is already used by another Twilio account. Please choose a different subdomain.", self.domain_name)
                 )
 
             debug(self, "Found existing domain {} with SID {} in Twilio account".format(
@@ -246,9 +245,7 @@ class Domain(models.Model):
         except Exception as e:
             debug(self, "Error importing domain by name: {}".format(str(e)), level="error")
             raise ValidationError(
-                "Failed to import existing domain '{}': {}".format(
-                    self.domain_name, format_connect_response(e)
-                )
+                _("Failed to import existing domain '%s': %s", self.domain_name, format_connect_response(e))
             )
 
     def _import_sip_credentials_from_twilio(self, client, cred_list_sid):
@@ -357,7 +354,7 @@ class Domain(models.Model):
             self.create_twilio_sip_domain(client)
         except Exception as e:
             if "already exists" in str(e):
-                raise ValidationError('The hostname is already used in Twilio!')
+                raise ValidationError(_('The hostname is already used in Twilio!'))
             else:
                 ret = format_connect_response(e)
                 raise ValidationError(ret)
@@ -373,7 +370,7 @@ class Domain(models.Model):
     def unlink(self):
         for rec in self:
             if rec.delete_protection and not self.env.context.get('force_delete'):
-                raise ValidationError("Remove delete protection to delete the domain!")
+                raise ValidationError(_("Remove delete protection to delete the domain!"))
         # Check if twilio_auto_sync is disabled
         if not self.env["connect.settings"].get_param("twilio_auto_sync"):
             return super().unlink()
@@ -423,7 +420,7 @@ class Domain(models.Model):
                 )
                 self.create_domain(client)
             elif "already exists" in str(e):
-                raise ValidationError("This domain name already used in Twilio!")
+                raise ValidationError(_("This domain name already used in Twilio!"))
             else:
                 raise
 
@@ -495,8 +492,7 @@ class Domain(models.Model):
                         debug(self, "Domain {} already exists in Twilio - checking ownership".format(odoo_domain.domain_name))
                         odoo_domain._import_existing_domain_by_name(client)
                     else:
-                        raise ValidationError("Error creating domain {} in Twilio: {}".format(
-                            odoo_domain.friendly_name, format_connect_response(str(e))))
+                        raise ValidationError(_('Error creating domain %s in Twilio: %s', odoo_domain.friendly_name, format_connect_response(str(e))))
 
         # Update what exists in both
         for sid in common_recs:
@@ -514,7 +510,7 @@ class Domain(models.Model):
             caller = self.env['connect.user'].get_user_by_uri(request.get('Caller'))
             try:
                 if not caller:
-                    raise ValidationError('Unknown caller.')
+                    raise ValidationError(_('Unknown caller.'))
                 caller._twilio_external_caller_id(request['CallerId'])
             except ValidationError:
                 return '<Response><Say>That caller ID is not available on your line.</Say></Response>'
@@ -595,7 +591,7 @@ class Domain(models.Model):
         if user:
             return user._twilio_external_caller_id(request.get('CallerId'))
         if request.get('CallerId'):
-            raise ValidationError('That caller ID is not available on your line.')
+            raise ValidationError(_('That caller ID is not available on your line.'))
         return self.env['connect.twilio.outgoing_callerid'].sudo().search(
             [('is_default', '=', True)], limit=1).number
 
@@ -664,7 +660,7 @@ class Domain(models.Model):
         pbx_user = self.env['connect.user'].get_user_by_uri(request.get('Caller'))
         try:
             if not pbx_user or not pbx_user.user:
-                raise ValidationError('WhatsApp call is not available for this user.')
+                raise ValidationError(_('WhatsApp call is not available for this user.'))
             sender = self.env['connect.user'].with_user(pbx_user.user)._get_usable_whatsapp_sender('call')
         except (AccessError, UserError):
             return '<Response><Say>WhatsApp calling is not available for this user.</Say></Response>'

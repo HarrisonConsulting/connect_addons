@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from odoo import models, fields, api
+from odoo import _, models, fields, api
 from odoo.exceptions import ValidationError
 import json
 import requests
@@ -89,9 +89,9 @@ class ConnectMessageContentTemplate(models.Model):
                 try:
                     val = json.loads(rec.variables)
                     if not isinstance(val, dict):
-                        raise ValidationError('Variables must be a JSON object, e.g., {"1":"Value"}.')
+                        raise ValidationError(_('Variables must be a JSON object, e.g., {"1":"Value"}.'))
                 except Exception as e:
-                    raise ValidationError('Variables must be valid JSON: {}'.format(e))
+                    raise ValidationError(_('Variables must be valid JSON: %s', e))
 
     @api.constrains('actions')
     def _check_actions_json(self):
@@ -100,9 +100,9 @@ class ConnectMessageContentTemplate(models.Model):
                 try:
                     val = json.loads(rec.actions)
                     if not isinstance(val, list):
-                        raise ValidationError('Actions must be a JSON list (array) of objects.')
+                        raise ValidationError(_('Actions must be a JSON list (array) of objects.'))
                 except Exception as e:
-                    raise ValidationError('Actions must be valid JSON: {}'.format(e))
+                    raise ValidationError(_('Actions must be valid JSON: %s', e))
 
     def _compute_display_status(self):
         icon_map = {
@@ -141,21 +141,21 @@ class ConnectMessageContentTemplate(models.Model):
         self.ensure_one()
         # Block posting if already approved (shouldn't happen on create, but safe)
         if not account_sid or not auth_token:
-            raise ValidationError('Twilio credentials are not configured.')
+            raise ValidationError(_('Twilio credentials are not configured.'))
         # Build payload
         lang_code = (self.language.code or 'en').split('_')[0]
         variables = {}
         if self.variables:
             variables = json.loads(self.variables)
             if not isinstance(variables, dict):
-                raise ValidationError('Variables must be a JSON object.')
+                raise ValidationError(_('Variables must be a JSON object.'))
         type_payload = {}
         if self.body:
             type_payload['body'] = self.body
         if self.actions:
             actions = json.loads(self.actions)
             if not isinstance(actions, list):
-                raise ValidationError('Actions must be a JSON list.')
+                raise ValidationError(_('Actions must be a JSON list.'))
             type_payload['actions'] = actions
         payload = {
             'friendly_name': self.friendly_name,
@@ -173,7 +173,7 @@ class ConnectMessageContentTemplate(models.Model):
                 timeout=30,
             )
             if resp.status_code >= 400:
-                raise ValidationError('Twilio error: {} {}'.format(resp.status_code, resp.text))
+                raise ValidationError(_('Twilio error: %s %s', resp.status_code, resp.text))
             data = resp.json()
             links = data.get('links') or {}
             date_created = data.get('date_created') or data.get('dateCreated')
@@ -188,7 +188,7 @@ class ConnectMessageContentTemplate(models.Model):
                 'status': str(status_val).lower(),
             })
         except Exception as e:
-            raise ValidationError('Failed to create content in Twilio: {}'.format(e))
+            raise ValidationError(_('Failed to create content in Twilio: %s', e))
 
     def _find_lang_by_code(self, code):
         """Find res.lang by ISO code like 'en' or 'en-US'. Returns record or False."""
@@ -225,11 +225,11 @@ class ConnectMessageContentTemplate(models.Model):
         """Submit current content to Twilio WhatsApp approval API and update fields."""
         self.ensure_one()
         if not self.sid:
-            raise ValidationError('Content SID is missing. Save the template first.')
+            raise ValidationError(_('Content SID is missing. Save the template first.'))
         account_sid = self.env['connect.settings'].get_param('account_sid')
         auth_token = self.env['connect.settings'].get_param('auth_token')
         if not account_sid or not auth_token:
-            raise ValidationError('Twilio credentials are not configured.')
+            raise ValidationError(_('Twilio credentials are not configured.'))
         # sanitize name and compute category
         import re
         name = re.sub(r'[^a-z0-9_]', '_', (self.friendly_name or '').lower())
@@ -240,7 +240,7 @@ class ConnectMessageContentTemplate(models.Model):
         try:
             resp = requests.post(url, auth=(account_sid, auth_token), json=payload, timeout=30)
             if resp.status_code >= 400:
-                raise ValidationError('Twilio error: {} {}'.format(resp.status_code, resp.text))
+                raise ValidationError(_('Twilio error: %s %s', resp.status_code, resp.text))
             data = resp.json()
             updates = {
                 'status': str(data.get('status', 'received')).lower(),
@@ -251,7 +251,7 @@ class ConnectMessageContentTemplate(models.Model):
             self.write(updates)
             return data
         except Exception as e:
-            raise ValidationError('Failed to submit for approval: {}'.format(e))
+            raise ValidationError(_('Failed to submit for approval: %s', e))
 
     def action_approve(self):
         for rec in self:
@@ -282,7 +282,7 @@ class ConnectMessageContentTemplate(models.Model):
         """UI action: create content in Twilio only for Missing templates (no SID)."""
         for rec in self:
             if rec.status != 'missing' or rec.sid:
-                raise ValidationError('Submit is available only for Missing templates without SID.')
+                raise ValidationError(_('Submit is available only for Missing templates without SID.'))
             rec.create_in_twilio()
         return True
 
@@ -332,9 +332,9 @@ class ConnectMessageContentTemplate(models.Model):
                 category_allowed = (rec.status in ('unsubmitted', 'rejected')) or \
                                    (rec.status == 'approved' and rec.allow_category_change)
                 if blocked_other:
-                    raise ValidationError('Content can be modified only when status is Unsubmitted or Rejected.')
+                    raise ValidationError(_('Content can be modified only when status is Unsubmitted or Rejected.'))
                 if changing_category and not category_allowed:
-                    raise ValidationError('Category can be modified only when status is Unsubmitted/Rejected or when Approved with Allow Category Change.')
+                    raise ValidationError(_('Category can be modified only when status is Unsubmitted/Rejected or when Approved with Allow Category Change.'))
         return super().write(vals)
 
     @api.model
@@ -347,7 +347,7 @@ class ConnectMessageContentTemplate(models.Model):
         account_sid = settings.get_param('account_sid')
         auth_token = settings.get_param('auth_token')
         if not account_sid or not auth_token:
-            raise ValidationError('Twilio credentials are not configured.')
+            raise ValidationError(_('Twilio credentials are not configured.'))
         base = 'https://content.twilio.com'
         url = base + '/v1/Content'
         params = {'PageSize': 100}
@@ -358,7 +358,7 @@ class ConnectMessageContentTemplate(models.Model):
             while url:
                 resp = requests.get(url, params=params if url.endswith('/Content') else None, auth=(account_sid, auth_token), timeout=30)
                 if resp.status_code >= 400:
-                    raise ValidationError('Twilio error: {} {}'.format(resp.status_code, resp.text))
+                    raise ValidationError(_('Twilio error: %s %s', resp.status_code, resp.text))
                 data = resp.json()
                 items = data.get('contents') or data.get('items') or data.get('data') or []
                 next_url = (
@@ -481,7 +481,7 @@ class ConnectMessageContentTemplate(models.Model):
                 missing_recs.write({'sid': '', 'status': 'missing'})
             settings.connect_notify(f'WhatsApp Content Templates synced (created: {created}, updated: {updated})')
         except Exception as e:
-            raise ValidationError('Failed to sync WhatsApp Content Templates: {}'.format(e))
+            raise ValidationError(_('Failed to sync WhatsApp Content Templates: %s', e))
 
     def action_fetch_approval_status(self):
         for rec in self:
@@ -489,15 +489,15 @@ class ConnectMessageContentTemplate(models.Model):
                 rec.create_in_twilio()
             link = rec.approval_fetch
             if not link:
-                raise ValidationError('Approval fetch link is not set for this template.')
+                raise ValidationError(_('Approval fetch link is not set for this template.'))
             account_sid = self.env['connect.settings'].get_param('account_sid')
             auth_token = self.env['connect.settings'].get_param('auth_token')
             if not account_sid or not auth_token:
-                raise ValidationError('Twilio credentials are not configured.')
+                raise ValidationError(_('Twilio credentials are not configured.'))
             try:
                 resp = requests.get(link, auth=(account_sid, auth_token), timeout=30)
                 if resp.status_code >= 400:
-                    raise ValidationError('Twilio error: {} {}'.format(resp.status_code, resp.text))
+                    raise ValidationError(_('Twilio error: %s %s', resp.status_code, resp.text))
                 data = resp.json() if resp.headers.get('Content-Type','').startswith('application/json') else {}
                 # Flexible parsing
                 date_created = data.get('date_created') or data.get('dateCreated')
@@ -534,4 +534,4 @@ class ConnectMessageContentTemplate(models.Model):
                 if updates:
                     rec.with_context(skip_check=True).write(updates)
             except Exception as e:
-                raise ValidationError('Failed to fetch approval status: {}'.format(e))
+                raise ValidationError(_('Failed to fetch approval status: %s', e))

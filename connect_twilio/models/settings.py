@@ -3,7 +3,7 @@ import logging
 import re
 from urllib.parse import quote, urljoin, urlparse
 
-from odoo import fields, models, api
+from odoo import _, fields, models, api
 from odoo.exceptions import ValidationError
 from twilio.request_validator import RequestValidator
 from twilio.rest import Client
@@ -262,7 +262,7 @@ class Settings(models.Model):
             return client
         except Exception as e:
             if "Credentials are required" in str(e):
-                raise ValidationError("Set Twilio API keys first!")
+                raise ValidationError(_("Set Twilio API keys first!"))
             else:
                 raise
 
@@ -271,7 +271,7 @@ class Settings(models.Model):
             self._twilio_param("connect_twilio.account_sid", "account_sid")
             and self._twilio_param("connect_twilio.auth_token", "auth_token")
         ):
-            raise ValidationError("You must set account SID and Auth token!")
+            raise ValidationError(_("You must set account SID and Auth token!"))
         api_url_check = self.check_api_url()
         if api_url_check:
             raise ValidationError(api_url_check)
@@ -286,7 +286,7 @@ class Settings(models.Model):
         except Exception as e:
             if 'errors/20003' in str(e):
                 raise ValidationError(
-                    'Error authenticating requests to the Twilio API! Check your Auth Key!'
+                    _('Error authenticating requests to the Twilio API! Check your Auth Key!')
                 )
             else:
                 raise
@@ -339,7 +339,7 @@ class Settings(models.Model):
         if not user:
             user = self.env.user
         if not user.connect_user:
-            raise ValidationError("User does not have a SIP username defined!")
+            raise ValidationError(_("User does not have a SIP username defined!"))
         requested_caller = kwargs.get('caller_id') or kwargs.get('CallerId')
         if requested_caller:
             user.connect_user._twilio_external_caller_id(requested_caller)
@@ -396,7 +396,7 @@ class Settings(models.Model):
                 caller_number = sender.number if sender else False
                 if not caller_number:
                     raise ValidationError(
-                        "You must configure a WhatsApp sender!"
+                        _("You must configure a WhatsApp sender!")
                     )
                 callerId = "whatsapp:{}".format(caller_number)
                 twiml = """<?xml version="1.0" encoding="UTF-8"?>

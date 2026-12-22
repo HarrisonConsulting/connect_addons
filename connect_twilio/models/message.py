@@ -339,7 +339,7 @@ class ConnectMessage(models.Model):
             number = sender_user.connect_user.twilio_outgoing_callerid
             if not number:
                 raise ValidationError(
-                    'You dont have an outgoing callerid number!'
+                    _('You dont have an outgoing callerid number!')
                 )
             sender = number.number
         message = self.client_send(
@@ -350,7 +350,7 @@ class ConnectMessage(models.Model):
             message_data.update({'message_type': 'sms'})
         if not message:
             raise ValidationError(
-                'Unexpected error! Contact admin or maintainer!'
+                _('Unexpected error! Contact admin or maintainer!')
             )
         partner = self._message_partner(recipient, res_model, res_id)
         message_data.update(

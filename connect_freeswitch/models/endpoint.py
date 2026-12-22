@@ -1,5 +1,5 @@
 import re
-from odoo import fields, models, api
+from odoo import _, fields, models, api
 from odoo.exceptions import ValidationError
 
 from .passphrase import generate_passphrase
@@ -83,6 +83,4 @@ class ConnectEndpoint(models.Model):
         for record in self:
             if record.auth_user and not re.match(r'^[a-zA-Z0-9_.-]+$', record.auth_user):
                 raise ValidationError(
-                    "Auth user '{}' contains invalid characters. "
-                    "Only letters, digits, hyphens, underscores and dots "
-                    "are allowed.".format(record.auth_user))
+                    _("Auth user '%s' contains invalid characters. Only letters, digits, hyphens, underscores and dots are allowed.", record.auth_user))

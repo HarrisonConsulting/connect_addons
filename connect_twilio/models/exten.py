@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 import logging
-from odoo import fields, models, api
+from odoo import _, fields, models, api
 from odoo.exceptions import ValidationError
 from odoo.models import Constraint
 from twilio.twiml.voice_response import VoiceResponse
@@ -156,13 +156,9 @@ class Exten(models.Model):
             return
         if taken.dst:
             raise ValidationError(
-                'Extension {} already exists and points to {}. Pick another '
-                'number, or edit that extension.'.format(
-                    number, taken.dst.display_name))
+                _('Extension %s already exists and points to %s. Pick another number, or edit that extension.', number, taken.dst.display_name))
         raise ValidationError(
-            'Extension {} already exists, with no destination set. Open it '
-            'and set its destination instead of creating a second extension '
-            'with the same number.'.format(number))
+            _('Extension %s already exists, with no destination set. Open it and set its destination instead of creating a second extension with the same number.', number))
 
     @api.constrains('model', 'res_id')
     def _check_destination_available(self):
@@ -185,11 +181,7 @@ class Exten(models.Model):
             ], limit=1)
             if other:
                 raise ValidationError(
-                    '{} is already reached on extension {}. Clear that '
-                    "extension's destination first, or change its number, "
-                    'instead of adding a second one.'.format(
-                        rec.dst.display_name if rec.dst else rec.model,
-                        other.number))
+                    _("%s is already reached on extension %s. Clear that extension's destination first, or change its number, instead of adding a second one.", rec.dst.display_name if rec.dst else rec.model, other.number))
 
     def unlink(self):
         for rec in self:

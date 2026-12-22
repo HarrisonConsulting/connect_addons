@@ -1,5 +1,5 @@
 import re
-from odoo import fields, models, api
+from odoo import _, fields, models, api
 from odoo.models import Constraint
 from odoo.exceptions import ValidationError
 
@@ -38,7 +38,7 @@ class OutgoingCallerID(models.Model):
         for rec in self:
             if rec.number and not re.match(r'^\+[0-9]+$', rec.number):
                 raise ValidationError(
-                    'Number must be in E.164 form: a + followed by digits only.')
+                    _('Number must be in E.164 form: a + followed by digits only.'))
 
     @api.constrains('is_default')
     def _reset_default(self):

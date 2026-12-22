@@ -7,7 +7,7 @@ from urllib.parse import urljoin
 import requests
 from markupsafe import Markup
 
-from odoo import models, fields, api
+from odoo import _, models, fields, api
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.models import Constraint
 
@@ -70,7 +70,7 @@ class ConnectWhatsappSender(models.Model):
             if rec.is_default:
                 others = self.search([('is_default', '=', True), ('id', '!=', rec.id)], limit=1)
                 if others:
-                    raise ValidationError('Only one WhatsApp sender can be marked as default.')
+                    raise ValidationError(_('Only one WhatsApp sender can be marked as default.'))
 
     @api.onchange('number')
     def _onchange_number(self):
@@ -119,12 +119,12 @@ class ConnectWhatsappSender(models.Model):
         account_sid = settings.get_param('account_sid')
         auth_token = settings.get_param('auth_token')
         if not account_sid or not auth_token:
-            raise ValidationError('Twilio credentials are not configured.')
+            raise ValidationError(_('Twilio credentials are not configured.'))
         url = 'https://messaging.twilio.com/v2/Channels/Senders'
         try:
             resp = requests.get(url, params={'Channel': 'whatsapp'}, auth=(account_sid, auth_token), timeout=30)
             if resp.status_code >= 400:
-                raise ValidationError(f"Twilio error: {resp.status_code} {resp.text}")
+                raise ValidationError(_('Twilio error: %s %s', resp.status_code, resp.text))
             data = resp.json()
             debug(self, 'Whatsapp senders data: {}'.format(json.dumps(data, indent=2)))
             items = data.get('senders', [])
@@ -189,7 +189,7 @@ class ConnectWhatsappSender(models.Model):
                     missing.unlink()
             settings.connect_notify('WhatsApp Senders synced')
         except Exception as e:
-            raise ValidationError("Failed to sync WhatsApp Senders: {}".format(e))
+            raise ValidationError(_('Failed to sync WhatsApp Senders: %s', e))
 
     def action_sync(self):
         self.sync()
@@ -280,10 +280,10 @@ class ConnectWhatsappSender(models.Model):
         self.ensure_one()
         if not self._whatsapp_capabilities()['message']:
             if raise_on_error:
-                raise ValidationError('WhatsApp messaging is not available for this user and sender.')
+                raise ValidationError(_('WhatsApp messaging is not available for this user and sender.'))
             return False
         if not self.number:
-            raise ValidationError('WhatsApp sender has no number configured.')
+            raise ValidationError(_('WhatsApp sender has no number configured.'))
         # Check 24-hour window for WhatsApp - only if not using a content template
         if not content_sid:
             # Find last incoming WhatsApp message from this recipient
@@ -298,16 +298,16 @@ class ConnectWhatsappSender(models.Model):
                 time_diff = datetime.now() - last_incoming.create_date
                 if time_diff > timedelta(hours=24):
                     raise ValidationError(
-                        '24 hours contact window has been expired. '
-                        'Please select a message template to initiate a new contact window.'
+                        _('24 hours contact window has been expired. '
+                        'Please select a message template to initiate a new contact window.')
                     )
                 debug(self, 'Last incoming message received less then 24 hours ago, we can send a message.')
             else:
                 # No previous incoming message found - must use template
                 debug(self, 'No last incoming 24 hours ago message found, refuse to send, use a template')
                 raise ValidationError(
-                    '24 hours contact window has been expired. '
-                    'Please select a message template to initiate a new contact window.'
+                    _('24 hours contact window has been expired. '
+                    'Please select a message template to initiate a new contact window.')
                 )
         client = self.env['connect.settings'].get_client()
         try:
@@ -326,12 +326,12 @@ class ConnectWhatsappSender(models.Model):
             message = client.messages.create(**create_kwargs)
         except Exception as e:
             if raise_on_error:
-                raise ValidationError('Unable to send WhatsApp message. Please check the number and sender configuration.')
+                raise ValidationError(_('Unable to send WhatsApp message. Please check the number and sender configuration.'))
             logger.error('Unable to send WhatsApp message to %s via %s: %s', recipient, self.number, e)
             return False
         if not message:
             if raise_on_error:
-                raise ValidationError('WhatsApp API did not return a message SID.')
+                raise ValidationError(_('WhatsApp API did not return a message SID.'))
             logger.error('WhatsApp API did not return a message SID for recipient %s', recipient)
             return False
 

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 import ast
-from odoo import models, fields, api
+from odoo import _, models, fields, api
 from odoo.exceptions import ValidationError
 
 
@@ -24,5 +24,5 @@ class MessageConfiguration(models.Model):
                 dict(ast.literal_eval(rec.default_values or '{}'))
             except Exception as e:
                 raise ValidationError(
-                    "Invalid expression, it must be a literal python dictionary definition e.g. '{\'field\': \'value\'}'"
+                    _("Invalid expression, it must be a literal python dictionary definition e.g. '{\'field\': \'value\'}'")
                 ) from e

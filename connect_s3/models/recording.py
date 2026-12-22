@@ -7,7 +7,7 @@ import mimetypes
 import os
 
 from botocore.exceptions import BotoCoreError, ClientError
-from odoo import api, fields, models
+from odoo import _, api, fields, models
 from odoo.addons.connect.models.carrier_copy import redact_urls
 from odoo.addons.connect.models.media_fetch import audio_content_type, sniffed_audio_type
 from odoo.exceptions import AccessError
@@ -51,7 +51,7 @@ class Recording(models.Model):
 
     def action_retry_storage(self):
         if not self.env.user.has_group('connect.group_admin'):
-            raise AccessError('Only Connect administrators can retry recording archival.')
+            raise AccessError(_('Only Connect administrators can retry recording archival.'))
         self.sudo().with_context(connect_storage_write=True).write({
             'storage_attempts': 0, 'storage_error': False})
         self._queue_storage()

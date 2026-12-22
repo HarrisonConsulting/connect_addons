@@ -14,7 +14,7 @@ import json
 import secrets
 from urllib.parse import urlsplit
 
-from odoo import api, fields, models
+from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 
 from ..models.relay import discovery_key
@@ -134,7 +134,7 @@ class TextableOnboarding(models.TransientModel):
     def _onchange_number(self):
         actor = self._actor()
         if self.company_id not in actor.company_ids or self.company_id not in self.env.companies:
-            raise AccessError('The selected company is not available to this actor.')
+            raise AccessError(_('The selected company is not available to this actor.'))
         if self.number_id:
             number = self.number_id.with_user(actor)
             number.check_access('read')
@@ -233,7 +233,7 @@ class TextableOnboarding(models.TransientModel):
         actor = self.env.user.with_user(self.env.uid)
         if (not self.env.is_system() or not actor.has_group('base.group_system')
                 or not actor.active or actor.share or actor._is_public()):
-            raise AccessError('Only active system administrators may set up Textable.')
+            raise AccessError(_('Only active system administrators may set up Textable.'))
         return actor
 
     def _authorize(self, steps=None, require_number=False):
@@ -243,31 +243,31 @@ class TextableOnboarding(models.TransientModel):
         real.check_access('read')
         real.check_access('write')
         if self.create_uid != actor:
-            raise AccessError('Use your own setup wizard.')
+            raise AccessError(_('Use your own setup wizard.'))
         if self.company_id not in actor.company_ids or self.company_id not in real.env.companies:
-            raise AccessError('The selected company is not available to this actor.')
+            raise AccessError(_('The selected company is not available to this actor.'))
         if steps and self.step not in steps:
-            raise UserError('This action is not available at the current step.')
+            raise UserError(_('This action is not available at the current step.'))
         if self.number_id:
             number = self.number_id.with_user(actor)
             number.check_access('read')
             if number.company_id != self.company_id:
-                raise AccessError('The number must belong to the selected company.')
+                raise AccessError(_('The number must belong to the selected company.'))
         elif require_number:
-            raise UserError('Pick a number first.')
+            raise UserError(_('Pick a number first.'))
         return real
 
     def _check_origin(self, vals):
         origin = vals.get('relay_origin')
         if origin and origin not in self._origins():
-            raise UserError('Pick one of the listed addresses.')
+            raise UserError(_('Pick one of the listed addresses.'))
 
     @api.model_create_multi
     def create(self, vals_list):
         self._actor()
         for vals in vals_list:
             if set(vals) - INPUTS:
-                raise AccessError('Setup state is maintained by the server.')
+                raise AccessError(_('Setup state is maintained by the server.'))
         # Explicit defaults defeat default_step/default_evidence supplied by RPC context.
         records = super().create([dict(vals, step='1', finished=False, evidence={},
                                        binding=False, relay_url=False, verify_message_id=False)
@@ -276,7 +276,7 @@ class TextableOnboarding(models.TransientModel):
         for record, vals in zip(records, vals_list):
             record._authorize()
             if vals.get('relay_origin') and vals['relay_origin'] not in offered:
-                raise UserError('Pick one of the listed addresses.')
+                raise UserError(_('Pick one of the listed addresses.'))
             record._store({'intended_account': record.number_id.textable_user_id if record.number_id else False})
             if record.relay_origin not in record._origins():
                 # A listed address of another enabled company (the form's default)
@@ -286,7 +286,7 @@ class TextableOnboarding(models.TransientModel):
 
     def write(self, vals):
         if set(vals) - INPUTS:
-            raise AccessError('Setup state is maintained by the server.')
+            raise AccessError(_('Setup state is maintained by the server.'))
         for record in self:
             record._authorize()
             record._fresh()
@@ -361,26 +361,26 @@ class TextableOnboarding(models.TransientModel):
         if self.step == '1':
             self._authorize(require_number=True)
             if self.intended_account != self.number_id.textable_user_id:
-                raise UserError('Pick the number again to refresh its Textable user.')
+                raise UserError(_('Pick the number again to refresh its Textable user.'))
             if not (self.intended_account or '').strip():
-                raise UserError('This number has no Textable user ID. Add it on the number first.')
+                raise UserError(_('This number has no Textable user ID. Add it on the number first.'))
             if not self.number_id.active:
-                raise UserError('This number is archived. Restore it or pick another number.')
+                raise UserError(_('This number is archived. Restore it or pick another number.'))
             host, _organization, _origin = self._scope()
             if not host:
-                raise UserError('Set the Textable address under Connect, Configuration, Textable, Settings first.')
+                raise UserError(_('Set the Textable address under Connect, Configuration, Textable, Settings first.'))
             self._record('1', 'done', 'Number picked.')
         elif self.step == '2':
             if not self.relay_origin or self.relay_origin not in self._origins():
-                raise UserError('Pick one of the listed addresses.')
+                raise UserError(_('Pick one of the listed addresses.'))
             self._record('2', 'done', 'Address %s picked.' % self.relay_host)
         elif self.step == '3':
             if not self._relay().token_hash:
-                raise UserError('Create the relay URL first, then paste it into Textable.')
+                raise UserError(_('Create the relay URL first, then paste it into Textable.'))
             self._record('3', 'done', 'Relay URL pasted into Textable (reported by you).')
         elif self.step == '4':
             if self.verify_status != 'verified':
-                raise UserError('Send the verification text and wait for it to come back first.')
+                raise UserError(_('Send the verification text and wait for it to come back first.'))
         self._store({'step': str(int(self.step) + 1), 'relay_url': False})
         return self._open()
 
@@ -436,12 +436,12 @@ class TextableOnboarding(models.TransientModel):
         action = self.env.ref('connect_textable.action_connect_textable_number')
         action.check_access('read')
         if type(action.id) is not int or action.id <= 0:
-            raise UserError('The existing Numbers action is unavailable.')
+            raise UserError(_('The existing Numbers action is unavailable.'))
         url = '/odoo/action-%s' % action.id
         if number:
             number.check_access('read')
             if type(number.id) is not int or number.id <= 0:
-                raise UserError('Select a saved number first.')
+                raise UserError(_('Select a saved number first.'))
             url += '/%s' % number.id
         # No close flag: the setup dialog stays open in its own tab.
         return {'type': 'ir.actions.act_url', 'url': url, 'target': 'new'}
@@ -457,9 +457,9 @@ class TextableOnboarding(models.TransientModel):
         if not self._fresh():
             return self._open()
         if not real.number_id.active:
-            raise UserError('Archived numbers cannot get a relay URL.')
+            raise UserError(_('Archived numbers cannot get a relay URL.'))
         if not self.relay_origin or self.relay_origin not in self._origins():
-            raise UserError('Go Back and pick one of the listed addresses.')
+            raise UserError(_('Go Back and pick one of the listed addresses.'))
         url = real.env['connect.textable.relay']._textable_rotate(
             real.number_id.textable_user_id, origin=self.relay_origin)
         self._store({'relay_url': url})
@@ -479,12 +479,12 @@ class TextableOnboarding(models.TransientModel):
             return self._open()
         number = real.number_id
         if not number.active:
-            raise UserError('Archived numbers cannot send a verification text.')
+            raise UserError(_('Archived numbers cannot send a verification text.'))
         if not self._relay().token_hash:
-            raise UserError('This number has no relay URL yet. Go Back and create it.')
+            raise UserError(_('This number has no relay URL yet. Go Back and create it.'))
         recipient = normalize_phone(self.test_recipient or '')
         if not recipient:
-            raise UserError('Enter your mobile number to receive the verification text.')
+            raise UserError(_('Enter your mobile number to receive the verification text.'))
         configured = bool(self.env['connect.settings']._textable_organization_id())
         body = 'Odoo relay check %s. No reply needed.' % secrets.token_hex(8).upper()
         Relay = self.env['connect.textable.relay']
@@ -528,13 +528,13 @@ class TextableOnboarding(models.TransientModel):
             return self._open()
         settings = self.env['connect.settings']
         if settings._textable_organization_id():
-            raise UserError('The organization id is already configured.')
+            raise UserError(_('The organization id is already configured.'))
         if (self.evidence or {}).get('4', {}).get('status') != 'awaiting echo':
-            raise UserError('Send the verification text from this wizard first.')
+            raise UserError(_('Send the verification text from this wizard first.'))
         relay = self._relay()
         observed = relay._textable_observed_organization() if relay else False
         if not observed:
-            raise UserError('The verification text has not come back yet. Refresh, or send it again.')
+            raise UserError(_('The verification text has not come back yet. Refresh, or send it again.'))
         # The real actor is a system administrator (_authorize); Connect's own
         # groups are not required to store the id the echo carried.
         self.env['connect.settings'].sudo().set_param('textable_organization_id', observed)

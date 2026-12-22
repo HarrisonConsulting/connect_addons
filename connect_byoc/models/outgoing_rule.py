@@ -3,7 +3,7 @@
 import logging
 import re
 from urllib.parse import urljoin
-from odoo import fields, models, api, release
+from odoo import _, fields, models, api
 from odoo.exceptions import ValidationError
 from odoo.addons.connect.models.settings import debug
 
@@ -60,4 +60,4 @@ class OutgoingRule(models.Model):
         return
         for rec in self:
             if rec.pattern and not rec.pattern.startswith("+"):
-                raise ValidationError("Pattern must start with +")
+                raise ValidationError(_("Pattern must start with +"))

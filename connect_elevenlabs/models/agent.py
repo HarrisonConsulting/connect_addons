@@ -9,7 +9,7 @@ import warnings
 import requests
 from elevenlabs.core.api_error import ApiError
 from elevenlabs.types import AgentPlatformSettingsRequestModel, ConversationalConfig
-from odoo import api, fields, models, release, tools
+from odoo import _, api, fields, models, tools
 from odoo.addons.connect.models.settings import HTTP_API_TIMEOUT, debug
 from odoo.addons.connect_twilio.models.twiml import pretty_xml
 from odoo.exceptions import UserError, ValidationError
@@ -488,26 +488,26 @@ class ElevenlabsAgent(models.Model):
     def _check_temperature(self):
         for rec in self:
             if rec.temperature < 0 or rec.temperature > 1.0:
-                raise ValidationError("Temperature must be between 0.0 and 1.0.")
+                raise ValidationError(_("Temperature must be between 0.0 and 1.0."))
 
     @api.constrains("stability")
     def _check_stability(self):
         for rec in self:
             if rec.stability < 0 or rec.stability > 1.0:
-                raise ValidationError("Stability must be between 0.0 and 1.0.")
+                raise ValidationError(_("Stability must be between 0.0 and 1.0."))
 
     @api.constrains("speed")
     def _check_speed(self):
         for rec in self:
             if rec.speed < 0.7 or rec.speed > 1.2:
-                raise ValidationError("Speed must be between 0.7 and 1.2.")
+                raise ValidationError(_("Speed must be between 0.7 and 1.2."))
 
     @api.constrains("similarity_boost")
     def _check_similarity_boost(self):
         for rec in self:
             if rec.similarity_boost < 0 or rec.similarity_boost > 1.0:
                 raise ValidationError(
-                    "Similarity boost must be between 0.0 and 1.0."
+                    _("Similarity boost must be between 0.0 and 1.0.")
                 )
 
     @api.constrains("optimize_streaming_latency")
@@ -518,7 +518,7 @@ class ElevenlabsAgent(models.Model):
                 or rec.optimize_streaming_latency > 4
             ):
                 raise ValidationError(
-                    "Streaming latency optimization must be between 0 and 4."
+                    _("Streaming latency optimization must be between 0 and 4.")
                 )
 
     # === Sync Methods ===
@@ -535,7 +535,7 @@ class ElevenlabsAgent(models.Model):
             response = client.conversational_ai.get_agents()
             agents = response.agents if hasattr(response, "agents") else []
         except Exception as e:
-            raise UserError(f"Failed to fetch agents from ElevenLabs: {e}")
+            raise UserError(_('Failed to fetch agents from ElevenLabs: %s', e))
 
         created_count = 0
         updated_count = 0
@@ -740,7 +740,7 @@ class ElevenlabsAgent(models.Model):
                     }
                 )
                 raise UserError(
-                    f"Failed to create agent in ElevenLabs: {e}"
+                    _('Failed to create agent in ElevenLabs: %s', e)
                 )
         else:
             try:
@@ -760,7 +760,7 @@ class ElevenlabsAgent(models.Model):
                     }
                 )
                 raise UserError(
-                    f"Failed to sync agent to ElevenLabs: {e}"
+                    _('Failed to sync agent to ElevenLabs: %s', e)
                 )
 
         return {
@@ -777,7 +777,7 @@ class ElevenlabsAgent(models.Model):
         """Open agent in ElevenLabs dashboard."""
         self.ensure_one()
         if not self.elevenlabs_url:
-            raise UserError("Agent not yet synced to ElevenLabs")
+            raise UserError(_("Agent not yet synced to ElevenLabs"))
         return {
             "type": "ir.actions.act_url",
             "url": self.elevenlabs_url,

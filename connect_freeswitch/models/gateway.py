@@ -1,7 +1,7 @@
 import ipaddress
 import logging
 import re
-from odoo import fields, models, api
+from odoo import _, fields, models, api
 from odoo.exceptions import ValidationError
 from odoo.models import Constraint
 
@@ -42,9 +42,7 @@ class FreeSwitchGateway(models.Model):
         for record in self:
             if record.name and not re.match(r'^[a-zA-Z0-9_.-]+$', record.name):
                 raise ValidationError(
-                    "Gateway name '{}' contains invalid characters. "
-                    "Only letters, digits, hyphens, underscores and dots "
-                    "are allowed.".format(record.name))
+                    _("Gateway name '%s' contains invalid characters. Only letters, digits, hyphens, underscores and dots are allowed.", record.name))
 
     @api.constrains('inbound_ips')
     def _check_inbound_ips(self):
@@ -57,7 +55,7 @@ class FreeSwitchGateway(models.Model):
                     ipaddress.ip_network(ip, strict=False)
                 except ValueError:
                     raise ValidationError(
-                        "Invalid IP address or CIDR range: '{}'".format(ip))
+                        _("Invalid IP address or CIDR range: '%s'", ip))
 
     @api.model_create_multi
     def create(self, vals_list):

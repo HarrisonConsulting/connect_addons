@@ -7,7 +7,7 @@ import requests
 import uuid
 from elevenlabs import ElevenLabs
 
-from odoo import fields, models
+from odoo import _, fields, models
 from odoo.addons.connect.models.settings import PROTECTED_FIELDS, HTTP_API_TIMEOUT
 from odoo.exceptions import ValidationError
 
@@ -89,7 +89,7 @@ class Elevenlabsettings(models.Model):
         # Take this using super access because nobody must be able to access it.
         key = self.sudo().get_param('elevenlabs_api_key')
         if not key:
-            raise ValidationError('Elevenlabs API key not set!')
+            raise ValidationError(_('Elevenlabs API key not set!'))
         return ElevenLabs(api_key=key)
 
 

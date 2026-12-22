@@ -1,4 +1,4 @@
-from odoo import api, fields, models
+from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 from .config import _READINESS
 from ..tools.dial_policy import format_refusal
@@ -29,7 +29,7 @@ class Settings(models.Model):
             return super().originate_call(number, res_model=res_model, res_id=res_id, user=user, **kwargs)
         actor = self.env['connect.apidaze.intent']._actor()
         if user and user.id != actor.id:
-            raise AccessError('APIdaze originate is restricted to your own Connect user.')
+            raise AccessError(_('APIdaze originate is restricted to your own Connect user.'))
         return self._apidaze_place_call(number, kwargs.get('idempotency_key'), res_model, res_id)
 
     @api.model
@@ -43,7 +43,7 @@ class Settings(models.Model):
         named = self._context_tool(self.env['connect.tool']._fields['adapter'].get_values(self.env))
         if named:
             if named.adapter != 'apidaze':
-                raise AccessError('That line is not on APIdaze, so no call was placed.')
+                raise AccessError(_('That line is not on APIdaze, so no call was placed.'))
             return named
         return actor.connect_user.sudo()._phone_line_tools().filtered(
             lambda tool: tool.adapter == 'apidaze' and tool.company_id == self.env.company)[:1]

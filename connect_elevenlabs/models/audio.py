@@ -2,7 +2,7 @@
 
 import base64
 import logging
-from odoo import fields, models, api
+from odoo import _, fields, models, api
 from odoo.exceptions import ValidationError
 
 logger = logging.getLogger(__name__)
@@ -87,11 +87,11 @@ class Audio(models.Model):
         self.ensure_one()
         settings = self.env['connect.settings'].sudo()
         if not settings.get_param('elevenlabs_enabled'):
-            raise ValidationError('ElevenLabs is not enabled in settings.')
+            raise ValidationError(_('ElevenLabs is not enabled in settings.'))
         if not voice or voice.provider != 'elevenlabs':
             raise ValidationError(
-                'source=elevenlabs_tts requires a voice with provider=elevenlabs '
-                '(none configured on this audio or in settings.elevenlabs_voice).'
+                _('source=elevenlabs_tts requires a voice with provider=elevenlabs '
+                '(none configured on this audio or in settings.elevenlabs_voice).')
             )
         params = self._elevenlabs_settings_params()
         voice_settings = self._build_voice_settings(params)
@@ -114,19 +114,19 @@ class Audio(models.Model):
                 logger.error(
                     'ElevenLabs auth failed for audio %s — check API key: %s',
                     self.id, e)
-                raise ValidationError('ElevenLabs authentication failed; check API key.')
+                raise ValidationError(_('ElevenLabs authentication failed; check API key.'))
             if status == 429:
                 logger.warning(
                     'ElevenLabs rate-limit / quota exceeded for audio %s: %s',
                     self.id, e)
-                raise ValidationError('ElevenLabs rate-limit / quota exceeded.')
+                raise ValidationError(_('ElevenLabs rate-limit / quota exceeded.'))
             if status and 500 <= status < 600:
                 logger.warning(
                     'ElevenLabs server error %s for audio %s: %s',
                     status, self.id, e)
-                raise ValidationError(f'ElevenLabs service error ({status}).')
+                raise ValidationError(_('ElevenLabs service error (%s).', status))
             logger.warning('ElevenLabs TTS failed for audio %s: %s', self.id, e)
-            raise ValidationError(f'ElevenLabs error: {e}')
+            raise ValidationError(_('ElevenLabs error: %s', e))
 
         import uuid
         return {

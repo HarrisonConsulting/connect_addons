@@ -4,7 +4,7 @@ import hashlib
 import hmac
 import logging
 from markupsafe import escape
-from odoo import fields, models, api
+from odoo import _, fields, models, api
 from odoo.exceptions import ValidationError
 from odoo.models import UniqueIndex
 
@@ -153,8 +153,8 @@ class AudioUtterance(models.Model):
         api_url = (self.env['connect.settings'].sudo().get_param('api_url') or '').rstrip('/')
         if not api_url:
             raise ValidationError(
-                'connect.settings.api_url is empty; cannot build a public '
-                'audio URL for Twilio <Play>. Configure the API URL first.')
+                _('connect.settings.api_url is empty; cannot build a public '
+                'audio URL for Twilio <Play>. Configure the API URL first.'))
         return f'{api_url}{self.get_public_path()}'
 
     @api.depends('file', 'filename')

@@ -4,7 +4,7 @@ from urllib.parse import urljoin
 
 from odoo.addons.connect.models.settings import strip_number
 
-from odoo import api, fields, models
+from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
 
 logger = logging.getLogger(__name__)
@@ -33,7 +33,7 @@ class Settings(models.Model):
             user = self.env.user
 
             if not user.connect_user:
-                raise ValidationError('User does not have a SIP username defined!')
+                raise ValidationError(_('User does not have a SIP username defined!'))
 
             to = 'client:{}?autoAnswer=yes&Partner={}&From={}'.format(
                 user.connect_user.uri, partner.id, number)

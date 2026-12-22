@@ -4,7 +4,7 @@ import re
 import urllib.parse
 import logging
 
-from odoo import models, fields, api, release
+from odoo import _, models, fields, api, release
 from odoo.exceptions import ValidationError
 from odoo.models import Constraint
 from elevenlabs import ToolRequestModel
@@ -63,14 +63,14 @@ class ElevenlabsAgentTool(models.Model):
             return self.url
         else:
             # Constraint to set path or URL!
-            raise ValidationError('Tool {} path or URL is not set!'.format(self.name))
+            raise ValidationError(_('Tool %s path or URL is not set!', self.name))
 
     @api.constrains('name')
     def _check_name(self):
         match = re.match("^[a-zA-Z0-9_-]{1,64}$", self.name)
         if not match:
             raise ValidationError(
-                'Name must be less than 64 characters long and contain only alphanumerics, underscores and hyphens')
+                _('Name must be less than 64 characters long and contain only alphanumerics, underscores and hyphens'))
 
     @api.constrains('response_timeout_secs')
     def _check_response_timeout_secs(self):
@@ -79,7 +79,7 @@ class ElevenlabsAgentTool(models.Model):
             min_response_timeout_secs = 5 if rec.tool_type == 'webhook' else 1
             if rec.response_timeout_secs and rec.response_timeout_secs > max_response_timeout_secs or rec.response_timeout_secs < min_response_timeout_secs:
                 raise ValidationError(
-                    f'Please enter a response timeout value between {min_response_timeout_secs} and {max_response_timeout_secs}')
+                    _('Please enter a response timeout value between %s and %s', min_response_timeout_secs, max_response_timeout_secs))
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -183,7 +183,7 @@ class ElevenlabsAgentTool(models.Model):
 
         except Exception as e:
             logger.error(f'Error creating dict-based tool config: {e}')
-            raise ValidationError(f'Failed to create tool configuration: {str(e)}')
+            raise ValidationError(_('Failed to create tool configuration: %s', str(e)))
 
     def write(self, vals):
         """Override write to update tool in ElevenLabs when changed"""
@@ -245,10 +245,10 @@ class ElevenlabsAgentTool(models.Model):
                 self._sync_to_elevenlabs()
             else:
                 logger.error(f'Error updating ElevenLabs tool {self.name}: {e}')
-                raise ValidationError(f'Failed to update ElevenLabs tool: {str(e)}')
+                raise ValidationError(_('Failed to update ElevenLabs tool: %s', str(e)))
         except Exception as e:
             logger.error(f'Error updating ElevenLabs tool {self.name}: {e}')
-            raise ValidationError(f'Failed to update ElevenLabs tool: {str(e)}')
+            raise ValidationError(_('Failed to update ElevenLabs tool: %s', str(e)))
 
     def delete_elevenlabs_tool(self):
         """Delete tool from ElevenLabs"""
@@ -263,7 +263,7 @@ class ElevenlabsAgentTool(models.Model):
 
         except Exception as e:
             logger.error(f'Error deleting ElevenLabs tool {self.name}: {e}')
-            raise ValidationError(f'Failed to delete ElevenLabs tool: {str(e)}')
+            raise ValidationError(_('Failed to delete ElevenLabs tool: %s', str(e)))
 
     def _sync_to_elevenlabs(self):
         """Internal method to sync tool to ElevenLabs"""
@@ -277,7 +277,7 @@ class ElevenlabsAgentTool(models.Model):
             logger.info(f'Successfully synced tool: {self.name} with ID: {tool.id}')
         except Exception as e:
             logger.error(f'Error syncing tool {self.name}: {e}')
-            raise ValidationError(f'Failed to sync ElevenLabs tool: {str(e)}')
+            raise ValidationError(_('Failed to sync ElevenLabs tool: %s', str(e)))
 
     def remove_all_from_elevenlabs(self):
         """Delete all tools from ElevenLabs and mark all Odoo tools as not synced"""
@@ -289,7 +289,7 @@ class ElevenlabsAgentTool(models.Model):
             elevenlabs_tools = response.tools if hasattr(response, 'tools') else []
         except Exception as e:
             logger.error(f'Failed to fetch tools from ElevenLabs: {e}')
-            raise ValidationError(f'Failed to fetch tools from ElevenLabs: {str(e)}')
+            raise ValidationError(_('Failed to fetch tools from ElevenLabs: %s', str(e)))
         for tool in elevenlabs_tools:
             tool_id = tool.id if hasattr(tool, 'id') else tool.get('id')
             tool_name = tool_id

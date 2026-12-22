@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from odoo import api, fields, models
+from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
 
 
@@ -106,9 +106,9 @@ class ConnectWhatsappComposer(models.TransientModel):
     def action_send_whatsapp(self):
         self.ensure_one()
         if not self.phone:
-            raise ValidationError('Recipient number is required')
+            raise ValidationError(_('Recipient number is required'))
         if not self.content_template_id and not (self.body and self.body.strip()):
-            raise ValidationError('Message body is required')
+            raise ValidationError(_('Message body is required'))
         kwargs = {}
         body_to_send = self.body
         if self.content_template_id and self.content_template_id.sid:

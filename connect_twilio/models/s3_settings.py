@@ -2,7 +2,7 @@
 import logging
 
 import requests
-from odoo import fields, models, api
+from odoo import _, fields, models, api
 from odoo.exceptions import ValidationError
 
 from . import s3_utils
@@ -136,8 +136,8 @@ class Settings(models.Model):
             import boto3
         except ImportError as e:
             raise ValidationError(
-                "S3 recording storage needs the 'boto3' Python package. "
-                "Install it on the Odoo server and restart Odoo."
+                _("S3 recording storage needs the 'boto3' Python package. "
+                "Install it on the Odoo server and restart Odoo.")
             ) from e
         rec = self.env["connect.settings"].sudo().search([], limit=1)
         return boto3.client(
@@ -155,7 +155,7 @@ class Settings(models.Model):
         """
         self.ensure_one()
         if not (self.aws_s3_bucket and self.aws_region):
-            raise ValidationError("Set S3 bucket name and region first.")
+            raise ValidationError(_("Set S3 bucket name and region first."))
         # The client is built first so a missing boto3 fails with a clear
         # message; botocore ships with boto3.
         s3 = self._get_s3_client()
@@ -228,7 +228,7 @@ class Settings(models.Model):
         access_key = self.aws_access_key_id
         secret = settings.get_param("aws_secret_access_key")
         if not (access_key and secret):
-            raise ValidationError("Set AWS access key and secret first.")
+            raise ValidationError(_("Set AWS access key and secret first."))
         return access_key, secret
 
     def _create_twilio_credential(self, access_key, secret):

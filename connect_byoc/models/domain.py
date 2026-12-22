@@ -3,7 +3,7 @@
 import logging
 import re
 from urllib.parse import urljoin
-from odoo import fields, models, api, release
+from odoo import _, fields, models, api
 from odoo.exceptions import UserError, ValidationError
 import phonenumbers
 from twilio.twiml.voice_response import Client, Dial, VoiceResponse
@@ -68,7 +68,7 @@ class Domain(models.Model):
         route = super()._external_call_route(number)
         rule = self.env['connect.outgoing_rule'].sudo().find_rule(number)
         if not rule:
-            raise UserError('No outgoing rule found for this destination.')
+            raise UserError(_('No outgoing rule found for this destination.'))
         route['rule'] = rule.sudo()
         return route
 

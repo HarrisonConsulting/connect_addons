@@ -2,7 +2,7 @@
 import logging
 import re
 from urllib.parse import urljoin
-from odoo import fields, models, api
+from odoo import _, fields, models, api
 from odoo.models import Constraint
 from odoo.exceptions import ValidationError
 from odoo.addons.connect.models.settings import debug
@@ -48,7 +48,7 @@ class OutgoingCallerID(models.Model):
         for rec in self:
             if rec.number and not re.match(r'^\+[0-9]+$', rec.number):
                 raise ValidationError(
-                    'Number must be in E.164 form: a + followed by digits only.')
+                    _('Number must be in E.164 form: a + followed by digits only.'))
 
     @api.constrains('is_default')
     def _reset_default(self):
@@ -66,7 +66,7 @@ class OutgoingCallerID(models.Model):
         for rec in self:
             if rec.is_default:
                 if rec.callerid_type == 'outgoing_callerid' and rec.status != 'validated':
-                    raise ValidationError('Validate the number first!')
+                    raise ValidationError(_('Validate the number first!'))
 
     def sync_outgoing_callerid(self, callerid_type):
         client = self.env['connect.settings'].get_client()
@@ -136,9 +136,9 @@ class OutgoingCallerID(models.Model):
     def validate(self):
         self.ensure_one()
         if self.env['connect.settings'].sudo().get_param('twilio_region') != 'us1':
-            raise ValidationError('Outgoing CallerIds are supported in US1 region only!')
+            raise ValidationError(_('Outgoing CallerIds are supported in US1 region only!'))
         if self.sid:
-            raise ValidationError('Outgoing callerid is already validated!')
+            raise ValidationError(_('Outgoing callerid is already validated!'))
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
         edge = self.env['connect.settings'].get_param('twilio_edge')
         status_url = urljoin(api_url, 'twilio/webhook/outgoing_callerid#e={}'.format(edge))
@@ -160,7 +160,7 @@ class OutgoingCallerID(models.Model):
                 }
             else:
                 logger.error('Validate request error: %s', e)
-                raise ValidationError('Validate request error: {}'.format(format_connect_response(e)))
+                raise ValidationError(_('Validate request error: %s', format_connect_response(e)))
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -188,7 +188,7 @@ class OutgoingCallerID(models.Model):
         sids = {}
         for rec in self:
             if rec.callerid_type == 'number':
-                raise ValidationError('Remove Twilio numbers from Twilio Console and use Twilio Sync button!')
+                raise ValidationError(_('Remove Twilio numbers from Twilio Console and use Twilio Sync button!'))
             if rec.sid and rec.callerid_type == 'outgoing_callerid':
                 sids[rec.sid] = rec.number
         res = super().unlink()

@@ -25,7 +25,7 @@ def _normalize_ip_or_cidr(value):
     the service (deliberate copy — Odoo does not import service code).
     """
     if not value:
-        raise ValidationError("IP address or CIDR is required.")
+        raise ValidationError(_("IP address or CIDR is required."))
     text = str(value).strip()
     try:
         addr = ipaddress.ip_address(text)
@@ -38,7 +38,7 @@ def _normalize_ip_or_cidr(value):
         net = ipaddress.ip_network(text, strict=False)
     except ValueError as exc:
         raise ValidationError(
-            "Invalid IP or CIDR '{}': {}".format(value, exc)
+            _("Invalid IP or CIDR '%s': %s", value, exc)
         )
     if (
         net.version == 6
@@ -91,7 +91,7 @@ class FirewallWhitelist(models.Model):
             ]
             if duplicates:
                 raise ValidationError(
-                    "{} is already in the whitelist.".format(rec.ip_or_cidr)
+                    _('%s is already in the whitelist.', rec.ip_or_cidr)
                 )
 
     @api.model_create_multi
@@ -144,7 +144,7 @@ class FirewallBlacklist(models.Model):
             ]
             if duplicates:
                 raise ValidationError(
-                    "{} is already in the blacklist.".format(rec.ip_or_cidr)
+                    _('%s is already in the blacklist.', rec.ip_or_cidr)
                 )
 
     @api.model_create_multi

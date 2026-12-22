@@ -1,7 +1,7 @@
 from datetime import timedelta
 import logging
 
-from odoo import api, fields, models
+from odoo import _, api, fields, models
 from odoo.tools import html_escape
 from odoo.exceptions import AccessError, ValidationError, UserError
 from ..tools import dial_policy, words
@@ -174,12 +174,12 @@ class Configuration(models.Model):
             raise ValidationError(CALLBACK_DERIVED)
         if {'company_id', 'tool_id', 'customer_identity', 'region'} & values.keys():
             if self.env['connect.apidaze.intent'].sudo().search_count([('config_id', 'in', self.ids)]):
-                raise ValidationError('An application with call intents cannot be reassigned.')
+                raise ValidationError(_('An application with call intents cannot be reassigned.'))
         if 'company_id' in values and self.env['connect.apidaze.number'].sudo().search_count(
                 [('config_id', 'in', self.ids)], limit=1):
-            raise ValidationError('An application with numbers cannot move to another company.')
+            raise ValidationError(_('An application with numbers cannot move to another company.'))
         if 'customer_identity' in values and any(rec._credentials_set() for rec in self):
-            raise ValidationError('Remove the saved credentials before changing the customer identity.')
+            raise ValidationError(_('Remove the saved credentials before changing the customer identity.'))
         if 'application_hash' in values and any(
                 rec.sudo().application_hash and rec._has_open_intents() for rec in self):
             raise ValidationError(CREDENTIALS_IN_USE)
@@ -192,13 +192,13 @@ class Configuration(models.Model):
     def _check_config(self):
         for rec in self:
             if rec.tool_id.adapter != 'apidaze' or rec.tool_id.company_id != rec.company_id:
-                raise ValidationError('APIdaze tool and configuration company must match.')
+                raise ValidationError(_('APIdaze tool and configuration company must match.'))
             if rec.callback_hash and not re.fullmatch('[a-f0-9]{64}', rec.callback_hash):
-                raise ValidationError('Store only the SHA256 of a random 32-byte bearer.')
+                raise ValidationError(_('Store only the SHA256 of a random 32-byte bearer.'))
             if rec.script_readback_hash and not re.fullmatch('[a-f0-9]{64}', rec.script_readback_hash):
-                raise ValidationError('Store only the SHA256 of a random 32-byte bearer.')
+                raise ValidationError(_('Store only the SHA256 of a random 32-byte bearer.'))
             if rec.application_hash and not re.fullmatch('[a-f0-9]{64}', rec.application_hash):
-                raise ValidationError('Store only the SHA256 of the API key.')
+                raise ValidationError(_('Store only the SHA256 of the API key.'))
 
     @api.constrains('customer_identity')
     def _check_identity(self):
@@ -207,7 +207,7 @@ class Configuration(models.Model):
                 if str(uuid.UUID(rec.customer_identity)) != rec.customer_identity:
                     raise ValueError()
             except (ValueError, TypeError, AttributeError):
-                raise ValidationError('Customer identity must be a canonical UUID.') from None
+                raise ValidationError(_('Customer identity must be a canonical UUID.')) from None
 
     @api.constrains('ring_limit', 'answer_window', 'talk_limit', 'calls_per_user_hour', 'calls_per_config_day')
     def _check_limits(self):
@@ -218,9 +218,9 @@ class Configuration(models.Model):
                 # A phone still ringing after the window closes could be answered and connect nothing.
                 raise ValidationError(words.ANSWER_WINDOW_SHORT)
             if rec.talk_limit < 1:
-                raise ValidationError('The talk limit must be at least 1 second.')
+                raise ValidationError(_('The talk limit must be at least 1 second.'))
             if rec.calls_per_user_hour < 1 or rec.calls_per_config_day < 1:
-                raise ValidationError('A call limit must be at least 1 call. To stop calls, turn the application off.')
+                raise ValidationError(_('A call limit must be at least 1 call. To stop calls, turn the application off.'))
 
     def _authorize_custody(self, endpoint, owner, cleanup=False):
         self.ensure_one()
@@ -231,7 +231,7 @@ class Configuration(models.Model):
                 or endpoint.company_id != self.company_id
                 or self.tool_id.company_id != self.company_id
                 or self.tool_id.adapter != 'apidaze'):
-            raise AccessError('Application, company and owner binding mismatch.')
+            raise AccessError(_('Application, company and owner binding mismatch.'))
         number(endpoint.caller_id)
         # A call's caller ID is the endpoint's or a number on this application, whoever holds
         # that number now: taking a number from a person must not stop their old calls closing.
@@ -244,15 +244,15 @@ class Configuration(models.Model):
                 ('caller', 'not in', list(callers)), ('endpoint', '!=', endpoint.identity),
                 ('user_id', '!=', owner.id), ('config_id', '!=', self.id),
                 ('company_id', '!=', self.company_id.id)], limit=1):
-            raise AccessError('Authorized caller binding mismatch.')
+            raise AccessError(_('Authorized caller binding mismatch.'))
         if not cleanup and self.env.uid != owner.id:
-            raise AccessError('APIdaze actor must own the endpoint.')
+            raise AccessError(_('APIdaze actor must own the endpoint.'))
         if not cleanup and not (owner.active and not owner.share
                 and owner.has_group('connect.group_user')
                 and self.company_id in owner.company_ids
                 and self._line_held_by(owner)
                 and endpoint.approved and self.enabled):
-            raise AccessError('APIdaze authority has been revoked.')
+            raise AccessError(_('APIdaze authority has been revoked.'))
         # Private callers must first authenticate the actor or a callback bearer.
         # Cleanup may retain custody after revocation, but only for this binding.
 
@@ -337,7 +337,7 @@ class Configuration(models.Model):
         """Read this application's numbers from the carrier. An administrator's button."""
         self.ensure_one()
         if not self.env.user.has_group('base.group_system'):
-            raise AccessError('Only a system administrator can read numbers from the carrier.')
+            raise AccessError(_('Only a system administrator can read numbers from the carrier.'))
         self.check_access('write')
         return self.env['connect.apidaze.number']._sync_from_carrier(self)
 
@@ -365,7 +365,7 @@ class Configuration(models.Model):
         """Refuse a bad or unsafe change in words that never repeat what was typed."""
         self.ensure_one()
         if not self.env.user.has_group('base.group_system'):
-            raise AccessError('Only a system administrator can change APIdaze credentials.')
+            raise AccessError(_('Only a system administrator can change APIdaze credentials.'))
         try:
             if api_key:
                 credential(api_key)
@@ -373,8 +373,8 @@ class Configuration(models.Model):
                 credential(secret)
             Client(api_key or 'unchanged', secret or 'unchanged')
         except (ValueError, ProviderError):
-            raise ValidationError('That API key or secret has characters or a length APIdaze '
-                                  'cannot use. Check it and enter it again.') from None
+            raise ValidationError(_('That API key or secret has characters or a length APIdaze '
+                                  'cannot use. Check it and enter it again.')) from None
         saved = self._credentials_set()
         # The first entry after an upgrade is not a change. It is also the only way
         # back for a call left open under the retired per-endpoint secret.
@@ -382,7 +382,7 @@ class Configuration(models.Model):
             raise ValidationError(CREDENTIALS_IN_USE)
         if api_key and self.sudo().search_count([
                 ('application_hash', '=', digest(api_key)), ('id', '!=', self.id)], limit=1):
-            raise ValidationError('That API key is already saved on another APIdaze application.')
+            raise ValidationError(_('That API key is already saved on another APIdaze application.'))
 
     def _store_credentials(self, api_key=None, secret=None):
         """The only write path for credentials. A value left empty keeps what is saved."""
@@ -398,7 +398,7 @@ class Configuration(models.Model):
     def _remove_credentials(self):
         self.ensure_one()
         if not self.env.user.has_group('base.group_system'):
-            raise AccessError('Only a system administrator can change APIdaze credentials.')
+            raise AccessError(_('Only a system administrator can change APIdaze credentials.'))
         if self._credentials_set() and self._has_open_intents():
             raise ValidationError(CREDENTIALS_IN_USE)
         parameters = self.env['ir.config_parameter'].sudo()
@@ -417,15 +417,15 @@ class Configuration(models.Model):
             return (credential(parameters.get_param(parameter_key(self.customer_identity, API_KEY))),
                     credential(parameters.get_param(parameter_key(self.customer_identity, SECRET))))
         except Exception:
-            raise UserError('APIdaze credentials unavailable. A system administrator '
-                            'enters them in Settings.') from None
+            raise UserError(_('APIdaze credentials unavailable. A system administrator '
+                            'enters them in Settings.')) from None
 
     def _client(self, endpoint, owner, allow_disabled=False, budget=DEFAULT_BUDGET):
         self.ensure_one()
         self._authorize_custody(endpoint, owner, allow_disabled)
         if not allow_disabled and not self._dialing_on():
-            raise UserError('Calling is not turned on for this line yet. '
-                            'An administrator finishes setting it up first.')
+            raise UserError(_('Calling is not turned on for this line yet. '
+                            'An administrator finishes setting it up first.'))
         return Client(*self._credentials(), budget=budget)
 
     def _placing_client(self, endpoint, owner, budget=DEFAULT_BUDGET):
@@ -434,7 +434,7 @@ class Configuration(models.Model):
         self._authorize_custody(endpoint, owner, False)
         if not self._line_ready():
             raise UserError(
-                'This line has no callback address ready, so no call was placed.')
+                _('This line has no callback address ready, so no call was placed.'))
         return Client(*self._credentials(), budget=budget)
 
     def _credentials_saved(self):
@@ -516,7 +516,7 @@ class Configuration(models.Model):
         """Stop new calls. A call already placed can still be ended and cleaned up."""
         self.ensure_one()
         if not self.env.user.has_group('base.group_system'):
-            raise AccessError('Only a system administrator can turn calling off.')
+            raise AccessError(_('Only a system administrator can turn calling off.'))
         self.write({'dial_enabled': False})
         return True
 
@@ -524,7 +524,7 @@ class Configuration(models.Model):
     def _script_client(self):
         self.ensure_one()
         if not self.env.user.has_group('base.group_system'):
-            raise AccessError('Only a system administrator can read or change the connection.')
+            raise AccessError(_('Only a system administrator can read or change the connection.'))
         if self.env['ir.config_parameter'].sudo().get_param('database.is_neutralized'):
             raise UserError(SCRIPT_NOT_ON_A_COPY)
         try:
@@ -652,7 +652,7 @@ class Configuration(models.Model):
         """The Add a person button: open that deck on this plan."""
         self.ensure_one()
         if not self.env.user.has_group('base.group_system'):
-            raise AccessError('Only a system administrator can add a person.')
+            raise AccessError(_('Only a system administrator can add a person.'))
         action = self.env['ir.actions.act_window']._for_xml_id('connect_apidaze.action_apidaze_person_onboarding')
         return dict(action, context={'default_config_id': self.id})
 
@@ -757,7 +757,7 @@ class Configuration(models.Model):
         """The Write the waiting calls again button: give every call the history was given up on a fresh start."""
         self.ensure_one()
         if not self.env.user.has_group('base.group_system'):
-            raise AccessError('Only a system administrator can write the waiting calls again.')
+            raise AccessError(_('Only a system administrator can write the waiting calls again.'))
         for model in ('connect.apidaze.intent', 'connect.apidaze.inbound'):
             self.env[model].sudo().search([('config_id', '=', self.id), ('ledger_stuck', '=', True)]).write(
                 {'ledger_stuck': False, 'ledger_attempts': 0, 'ledger_retry_at': False})
@@ -768,7 +768,7 @@ class Configuration(models.Model):
         """The Check the account button: say what the account shows, and change nothing."""
         self.ensure_one()
         if not self.env.user.has_group('base.group_system'):
-            raise AccessError('Only a system administrator can check the account.')
+            raise AccessError(_('Only a system administrator can check the account.'))
         state, sentence = self._check_account()
         kind = 'success' if state == 'ok' else 'warning' if state in ('attention', 'address', 'skipped') else 'danger'
         return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
@@ -828,7 +828,7 @@ class Endpoint(models.Model):
                 kind = vals.get('endpoint_type') or rec.endpoint_type or 'sipaccount'
                 approving = vals.get('approved') or (rec.approved and 'endpoint_type' in vals)
                 if kind == 'browser' and approving and not (rec.approved and rec.endpoint_type == 'browser'):
-                    raise AccessError('A browser seat is approved from the shell only.')
+                    raise AccessError(_('A browser seat is approved from the shell only.'))
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -853,7 +853,7 @@ class Endpoint(models.Model):
         if self.env.context.get('connect_apidaze_readiness') is _READINESS:
             return
         if any(name in vals for vals in vals_list for name in READINESS_FIELDS):
-            raise AccessError('Readiness and first-call times are recorded by Connect, not typed.')
+            raise AccessError(_('Readiness and first-call times are recorded by Connect, not typed.'))
 
     def write(self, values):
         self._refuse_browser_approval([values])
@@ -868,7 +868,7 @@ class Endpoint(models.Model):
                 values = dict(values, identity=browser_identity(owner))
         if {'config_id', 'user_id', 'caller_id', 'identity', 'endpoint_type'} & values.keys():
             if self.env['connect.apidaze.intent'].sudo().search_count([('endpoint_id', 'in', self.ids)]):
-                raise ValidationError('An endpoint with call intents cannot be reassigned.')
+                raise ValidationError(_('An endpoint with call intents cannot be reassigned.'))
         if any(rec[name] != values[name] for rec in self for name in ('identity', 'caller_id') if name in values):
             # No call was ever placed on it, or the write above would have refused. A new address or
             # caller ID is a different phone, so what was approved goes.
@@ -927,16 +927,16 @@ class Endpoint(models.Model):
     def _check_endpoint(self):
         for rec in self:
             if rec.endpoint_type == 'sipaccount' and not re.fullmatch(SIP_ADDRESS, rec.identity or ''):
-                raise ValidationError('Use an owned SIP account, without URI parameters.')
+                raise ValidationError(_('Use an owned SIP account, without URI parameters.'))
             if rec.endpoint_type == 'browser' and rec.identity != browser_identity(rec.user_id.id):
-                raise ValidationError('A browser seat belongs to its own person.')
+                raise ValidationError(_('A browser seat belongs to its own person.'))
             try:
                 number(rec.caller_id)
             except Exception:
-                raise ValidationError('The caller ID must be E.164.') from None
+                raise ValidationError(_('The caller ID must be E.164.')) from None
             if rec.endpoint_type == 'sipaccount' and rec.approved and rec.active and rec._seat_taken():
                 raise ValidationError(words.SEAT_TAKEN)
             if rec.endpoint_type in RINGS_FIRST and rec.approved and rec.active and rec._seat_conflict():
                 raise ValidationError(words.ONE_SEAT)
             if rec.company_id not in rec.user_id.company_ids:
-                raise ValidationError('Endpoint owner must belong to its company.')
+                raise ValidationError(_('Endpoint owner must belong to its company.'))

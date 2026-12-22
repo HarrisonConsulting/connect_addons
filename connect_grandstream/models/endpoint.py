@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 
-from odoo import fields, models
+from odoo import _, fields, models
 from odoo.exceptions import ValidationError
 
 
@@ -47,7 +47,7 @@ class Endpoint(models.Model):
         self.ensure_one()
         account.ensure_one()
         if account not in self.account_ids:
-            raise ValidationError("The account does not belong to this endpoint.")
+            raise ValidationError(_("The account does not belong to this endpoint."))
         return {
             'sip_server': account.sip_server,
             'sip_user': account.sip_user,
@@ -61,7 +61,7 @@ class Endpoint(models.Model):
         self.ensure_one()
         account.ensure_one()
         if account not in self.account_ids:
-            raise ValidationError("The account does not belong to this endpoint.")
+            raise ValidationError(_("The account does not belong to this endpoint."))
         if event == 'register':
             account.mark_registered()
         elif event == 'unregister':
@@ -70,6 +70,6 @@ class Endpoint(models.Model):
             account.mark_failed()
         else:
             raise ValidationError(
-                "Unknown registration event. Expected register, unregister, "
-                "or register-failed."
+                _("Unknown registration event. Expected register, unregister, "
+                "or register-failed.")
             )

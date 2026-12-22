@@ -6,7 +6,7 @@ import re
 
 import requests
 
-from odoo import api, fields, models
+from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
 
 logger = logging.getLogger(__name__)
@@ -66,7 +66,7 @@ class ElevenlabsKnowledge(models.Model):
             if not knowledge.file_name or isinstance(knowledge.file_name, bool):
                 continue
             if not knowledge.file_name.endswith(allowed):
-                raise ValidationError('Invalid file type. Allowed formats: .epub, .pdf, .docx, .txt, .html and .md')
+                raise ValidationError(_('Invalid file type. Allowed formats: .epub, .pdf, .docx, .txt, .html and .md'))
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -192,7 +192,7 @@ class ElevenlabsKnowledge(models.Model):
     def update_document_name(self, new_name):
         """Update the document name using the latest API"""
         if not self.knowledge_id:
-            raise ValidationError('Cannot update document: not yet created in ElevenLabs')
+            raise ValidationError(_('Cannot update document: not yet created in ElevenLabs'))
 
         try:
             client = self.env['connect.settings'].get_elevenlabs_client()
@@ -260,7 +260,7 @@ class ElevenlabsKnowledge(models.Model):
         if self.state == 'error':
             return self.create_elevenlabs_knowledge_base()
         else:
-            raise ValidationError('Document is not in error state')
+            raise ValidationError(_('Document is not in error state'))
 
 
 
@@ -288,7 +288,7 @@ class ElevenlabsKnowledge(models.Model):
         self.ensure_one()
         agent = self.env['connect.elevenlabs_agent'].browse(agent_id)
         if not agent.exists():
-            raise ValidationError(f'Agent with ID {agent_id} not found')
+            raise ValidationError(_('Agent with ID %s not found', agent_id))
 
         if self.id not in agent.knowledge_base.ids:
             agent.add_knowledge_documents(self.id)
@@ -303,7 +303,7 @@ class ElevenlabsKnowledge(models.Model):
         self.ensure_one()
         agent = self.env['connect.elevenlabs_agent'].browse(agent_id)
         if not agent.exists():
-            raise ValidationError(f'Agent with ID {agent_id} not found')
+            raise ValidationError(_('Agent with ID %s not found', agent_id))
 
         if self.id in agent.knowledge_base.ids:
             agent.remove_knowledge_documents(self.id)

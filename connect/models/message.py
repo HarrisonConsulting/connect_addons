@@ -272,9 +272,9 @@ class ConnectMessage(models.Model):
         otherwise fall through to super().
         """
         raise UserError(
-            'No messaging module can handle this message. Install a '
+            _('No messaging module can handle this message. Install a '
             'messaging module (Twilio, Bird) and select a messaging '
-            'provider on the Connect user.')
+            'provider on the Connect user.'))
 
     @api.model
     def _provider_refusal(self, error):

@@ -3,7 +3,7 @@
 import logging
 import re
 from urllib.parse import urljoin
-from odoo import fields, models, api, release
+from odoo import _, fields, models, api
 from odoo.exceptions import ValidationError
 from odoo.addons.connect.models.settings import debug, format_connect_response
 
@@ -66,7 +66,7 @@ class OriginationURI(models.Model):
                 )
         except Exception as e:
             if 'was not found' in str(e):
-                raise ValidationError('Target not found in Twilio!')
+                raise ValidationError(_('Target not found in Twilio!'))
             else:
                 raise
 
@@ -100,7 +100,7 @@ class OriginationURI(models.Model):
     def _check_uri(self):
         for rec in self:
             if rec.target and not any([rec.target.startswith('sip:'), rec.target.startswith('sips:')]):
-                raise ValidationError('SIP URI target must start with sip: or sips:')
+                raise ValidationError(_('SIP URI target must start with sip: or sips:'))
 
 
 class BYOC(models.Model):
@@ -182,7 +182,7 @@ class BYOC(models.Model):
         if self.env.context.get("skip_twilio_sync"):
             return super(BYOC, self).write(vals)
         if vals.get('sip_username') and self.sip_username:
-            raise ValidationError('You cannot change SIP username!')
+            raise ValidationError(_('You cannot change SIP username!'))
         sip_password = False
         if vals.get('sip_password'):
             sip_password = vals['sip_password']
@@ -219,7 +219,7 @@ class BYOC(models.Model):
                 self.domain.cred_list_sid).credentials.create(
                     username=username, password=password)
             if not credential:
-                raise ValidationError('Cannot create a SIP account!')
+                raise ValidationError(_('Cannot create a SIP account!'))
             self.with_context(skip_twilio_sync=True).write({
                 'sip_credential_sid': credential.sid
             })
@@ -266,9 +266,9 @@ class BYOC(models.Model):
         # Fail fast at the real cause instead.
         if not getattr(policy, 'sid', None):
             raise ValidationError(
-                'Carrier returned no ConnectionPolicy SID. The voice provider '
+                _('Carrier returned no ConnectionPolicy SID. The voice provider '
                 'or configured REST API Host may not implement the Twilio '
-                'Voice v1 API (ConnectionPolicies) required for BYOC.'
+                'Voice v1 API (ConnectionPolicies) required for BYOC.')
             )
         self.with_context(skip_twilio_sync=True).write(
             {'connection_policy_sid': policy.sid})
@@ -290,9 +290,9 @@ class BYOC(models.Model):
             )
             if not getattr(trunk, 'sid', None):
                 raise ValidationError(
-                    'Carrier returned no BYOC Trunk SID. The voice provider '
+                    _('Carrier returned no BYOC Trunk SID. The voice provider '
                     'or configured REST API Host may not implement the Twilio '
-                    'Voice v1 API (ByocTrunks) required for BYOC.'
+                    'Voice v1 API (ByocTrunks) required for BYOC.')
                 )
             self.with_context(skip_twilio_sync=True).write({'sid': trunk.sid})
         if self.domain.sid:

@@ -613,10 +613,10 @@ class Recording(models.Model):
                 logger.warning('OpenAI key is not set! Transcription will not be available.')
                 return False
             else:
-                raise ValidationError('OpenAI key is not set!')
+                raise ValidationError(_('OpenAI key is not set!'))
         summary_prompt = self.env['connect.settings'].get_param('summary_prompt')
         if not self.media_url and not self.recording_attachment:
-            raise ValidationError('Recording is not available yet!')
+            raise ValidationError(_('Recording is not available yet!'))
         self.transcribe_recording(openai_key, summary_prompt)
 
     @api.private

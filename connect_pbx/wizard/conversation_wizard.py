@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from odoo import api, fields, models
+from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
 
 
@@ -51,11 +51,11 @@ class ConversationWizard(models.TransientModel):
         """Find or create conversation and open it."""
         self.ensure_one()
         if not self.phone:
-            raise ValidationError('Phone number is required.')
+            raise ValidationError(_('Phone number is required.'))
         # Resolve again on submit. The read-only preview may be stale.
         number = self._sender_number(self.channel_type)
         if not number:
-            raise ValidationError('No outgoing number configured. Check your Connect user settings.')
+            raise ValidationError(_('No outgoing number configured. Check your Connect user settings.'))
 
         conv = self.env['connect.conversation'].get_or_create(
             channel_type=self.channel_type,

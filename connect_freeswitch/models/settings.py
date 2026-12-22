@@ -7,7 +7,7 @@ import ssl
 import xml.etree.ElementTree as ET
 import xmlrpc.client
 
-from odoo import api, fields, models
+from odoo import _, api, fields, models
 from odoo.addons.connect.models.settings import PROTECTED_FIELDS
 
 from ..constants import FREESWITCH_XMLRPC_PUBLIC_PORT, FREESWITCH_XMLRPC_USER
@@ -215,8 +215,8 @@ class Settings(models.Model):
                     )
                     for label in labels)):
                 raise ValidationError(
-                    "XML-RPC Host must be a DNS hostname without a scheme, "
-                    "path, or port (for example, fs.example.com)."
+                    _("XML-RPC Host must be a DNS hostname without a scheme, "
+                    "path, or port (for example, fs.example.com).")
                 )
 
     @api.model
@@ -248,15 +248,12 @@ class Settings(models.Model):
             return
         if len(value) < self._TOKEN_MIN_LEN:
             raise ValidationError(
-                "{} must be at least {} characters long.".format(
-                    label, self._TOKEN_MIN_LEN
-                )
+                _('%s must be at least %s characters long.', label, self._TOKEN_MIN_LEN)
             )
         bad = sorted({c for c in value if c not in self._TOKEN_ALLOWED_CHARS})
         if bad:
             raise ValidationError(
-                "{} can only contain letters, digits, '_' and '-'; "
-                "remove: {}".format(label, " ".join(bad))
+                _("%s can only contain letters, digits, '_' and '-'; remove: %s", label, " ".join(bad))
             )
 
     @api.model_create_multi

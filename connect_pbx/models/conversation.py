@@ -2,7 +2,7 @@ import logging
 
 import psycopg2
 
-from odoo import models, fields, api
+from odoo import _, models, fields, api
 from odoo.exceptions import ValidationError
 from odoo.models import Constraint
 
@@ -158,7 +158,7 @@ class ConnectConversation(models.Model):
         """Send a message in this conversation. Routes to SMS or WhatsApp."""
         self.ensure_one()
         if not body or not body.strip():
-            raise ValidationError('Message body cannot be empty.')
+            raise ValidationError(_('Message body cannot be empty.'))
         # The contact is the source record, so the text and its reply post
         # to the contact's chatter.
         res_model, res_id = (
@@ -178,7 +178,7 @@ class ConnectConversation(models.Model):
             if not sender:
                 sender = self.env['connect.whatsapp_sender'].get_default_sender()
             if not sender:
-                raise ValidationError('No WhatsApp sender available for this number.')
+                raise ValidationError(_('No WhatsApp sender available for this number.'))
             sender.send_whatsapp(
                 recipient=self.phone_b,
                 body=body,

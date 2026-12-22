@@ -3,7 +3,7 @@ import logging
 import secrets
 import time
 
-from odoo import api, fields, models
+from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 from ..tools import dial_policy
 from ..tools.client import SCRIPT_GET_BUDGET, ProviderError, call_uuid
@@ -178,20 +178,20 @@ class Intent(models.Model):
     def _actor(self):
         user = self.env.user
         if not user.active or user._is_public() or user.share or not user.has_group('connect.group_user'):
-            raise AccessError('An authenticated Connect user is required.')
+            raise AccessError(_('An authenticated Connect user is required.'))
         if not user.connect_user:
-            raise AccessError('An owned Connect user is required.')
+            raise AccessError(_('An owned Connect user is required.'))
         return user
 
     @api.model
     def _owned(self, key, company_id):
         user = self._actor()
         if company_id not in user.company_ids.ids:
-            raise AccessError('Company is not assigned to this user.')
+            raise AccessError(_('Company is not assigned to this user.'))
         rec = self.sudo().search([
             ('key', '=', key), ('user_id', '=', user.id), ('company_id', '=', company_id)], limit=1)
         if not rec:
-            raise AccessError('Unknown call intent.')
+            raise AccessError(_('Unknown call intent.'))
         rec._lock()
         return rec
 
@@ -206,7 +206,7 @@ class Intent(models.Model):
     @api.model
     def _originate(self, destination, key, company_id, res_model=None, res_id=None, tool_id=None, caller_id=None):
         if not token(key):
-            raise ValidationError('Supply a stable random idempotency_key (43–128 URL-safe characters).')
+            raise ValidationError(_('Supply a stable random idempotency_key (43–128 URL-safe characters).'))
         self._actor()
         nonce = secrets.token_urlsafe(32)
 
@@ -214,16 +214,16 @@ class Intent(models.Model):
             model = env[self._name]
             user = model._actor()
             if company_id not in user.company_ids.ids:
-                raise AccessError('Company is not assigned to this user.')
+                raise AccessError(_('Company is not assigned to this user.'))
             if bool(res_model) != bool(res_id):
-                raise ValidationError('Record model and ID must be supplied together.')
+                raise ValidationError(_('Record model and ID must be supplied together.'))
             if res_model:
                 record = env[res_model].browse(int(res_id)).exists()
                 if not record:
-                    raise AccessError('Origin record does not exist.')
+                    raise AccessError(_('Origin record does not exist.'))
                 record.check_access('read')
                 if 'company_id' in record._fields and record.company_id and record.company_id.id != company_id:
-                    raise AccessError('Origin record company mismatch.')
+                    raise AccessError(_('Origin record company mismatch.'))
             # Serialize all claims by owner: a new key cannot bypass an in-flight call.
             env.cr.execute('SELECT pg_advisory_xact_lock(%s, %s)', [16826, user.id])
             old = model.sudo().search([
@@ -233,13 +233,13 @@ class Intent(models.Model):
                         or (old.res_id or None) != (res_id or None)
                         or (tool_id and old.config_id.tool_id.id != tool_id)
                         or (caller_id and old.caller != caller_id)):
-                    raise ValidationError('Idempotency key is bound to another destination.')
+                    raise ValidationError(_('Idempotency key is bound to another destination.'))
                 return old.id, False
             if model.sudo().search_count([('user_id', '=', user.id), ('state', '!=', 'completed')]):
-                raise ValidationError('You already have a call open. End it first. If it has already '
-                                      'ended, Connect closes it soon after.')
+                raise ValidationError(_('You already have a call open. End it first. If it has already '
+                                      'ended, Connect closes it soon after.'))
             if not tool_id:
-                raise AccessError('You have no APIdaze line. An administrator assigns one on your Connect user.')
+                raise AccessError(_('You have no APIdaze line. An administrator assigns one on your Connect user.'))
             endpoints = env['connect.apidaze.endpoint'].sudo().search([
                 ('user_id', '=', user.id), ('company_id', '=', company_id),
                 ('config_id.tool_id', '=', tool_id), ('approved', '=', True),
@@ -251,9 +251,9 @@ class Intent(models.Model):
             endpoint = endpoints[0]
             config = endpoint.config_id
             if config.tool_id.company_id.id != company_id or config.tool_id.adapter != 'apidaze':
-                raise AccessError('APIdaze tool company mismatch.')
+                raise AccessError(_('APIdaze tool company mismatch.'))
             if not config._line_held_by(user):
-                raise AccessError('This line is not assigned to you.')
+                raise AccessError(_('This line is not assigned to you.'))
             caller = user.connect_user.sudo()._apidaze_caller_id(config, endpoint, caller_id)
             refusal = config._dial_refusal(destination, endpoint)
             if refusal:
@@ -811,7 +811,7 @@ class Intent(models.Model):
             channel.apidaze_intent_id = self
             call_id = calls.process_call_event(channel)
             if not call_id:
-                raise ValidationError('Core ledger did not accept the channel.')
+                raise ValidationError(_('Core ledger did not accept the channel.'))
             channel.call.apidaze_intent_id = self
             channels.append(channel)
         if self.state == 'completed':
@@ -857,7 +857,7 @@ class Intent(models.Model):
                 # which a carrier-driven fetch may rely on, is shared by every call to that phone.
                 if not (verified_call(raw, sid, rec.nonce_hash, rec.endpoint, answered=False)
                         and nonce_seen(raw, rec.nonce_hash) == 'matched'):
-                    raise AccessError('Call does not match this originate intent.')
+                    raise AccessError(_('Call does not match this originate intent.'))
                 if not rec.sid:
                     rec.sid = sid
             self._transaction(attach)

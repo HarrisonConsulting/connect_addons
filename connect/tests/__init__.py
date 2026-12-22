@@ -70,3 +70,4 @@ from . import test_contact_documents
 from . import test_bridge_upgrade
 from . import test_call_outcome
 from . import test_voicemail_recording_link
+from . import test_carrier_contract

@@ -2,6 +2,7 @@ from . import carrier_copy
 from . import media_html
 from . import card_detector
 from . import call
+from . import carrier
 from . import campaign
 from . import ir_http
 from . import dashboard

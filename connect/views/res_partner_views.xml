@@ -35,6 +35,11 @@
                         groups="connect.group_user">
                     <field name="connect_messages_count" string="Texts" widget="statinfo"/>
                 </button>
+                <button class="oe_stat_button" icon="fa-shield"
+                        type="object" name="action_connect_ai_consent"
+                        groups="connect.group_user">
+                    <field name="connect_ai_consent_count" string="AI consent" widget="statinfo"/>
+                </button>
             </xpath>
         </field>
     </record>

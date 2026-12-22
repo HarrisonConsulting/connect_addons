@@ -28,6 +28,7 @@ from . import contact_egress
 from . import contact_origin
 from . import contact_enforcement
 from . import contact_revocation
+from . import contact_consent
 from . import contact_category_map
 from . import contact_gate
 from . import sms_sms

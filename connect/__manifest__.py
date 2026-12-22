@@ -39,6 +39,7 @@
         'views/recording_views.xml',
         'views/schedule.xml',
         'views/debug_views.xml',
+        'views/contact_consent_views.xml',
         'views/res_partner_views.xml',
         'views/license.xml',
         'views/favorite.xml',

@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_connect_contact_consent_list" model="ir.ui.view">
+        <field name="name">connect.contact.consent.list</field>
+        <field name="model">connect.contact.consent</field>
+        <field name="arch" type="xml">
+            <list decoration-muted="state == 'revoked'">
+                <field name="partner_id"/>
+                <field name="phone_e164"/>
+                <field name="kind"/>
+                <field name="source"/>
+                <field name="granted_at"/>
+                <field name="state" widget="badge" decoration-success="state == 'granted'" decoration-danger="state == 'revoked'"/>
+                <field name="revoked_at" optional="show"/>
+                <field name="company_id" groups="base.group_multi_company" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_connect_contact_consent_form" model="ir.ui.view">
+        <field name="name">connect.contact.consent.form</field>
+        <field name="model">connect.contact.consent</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_revoke" type="object" string="Withdraw consent"
+                            invisible="not id or state != 'granted'"
+                            confirm="The person withdraws consent to AI calls on this number. This cannot be undone; consent given again is recorded as a new grant."/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="partner_id" readonly="id"/>
+                            <field name="phone_e164" readonly="id"/>
+                            <field name="kind" readonly="id"/>
+                            <field name="source" readonly="id"/>
+                            <field name="granted_at" readonly="id"/>
+                        </group>
+                        <group>
+                            <field name="evidence_ref" readonly="id"/>
+                            <field name="evidence_attachment_id" readonly="id"/>
+                            <field name="revoked_at" invisible="not revoked_at"/>
+                            <field name="revoke_source" invisible="not revoked_at"/>
+                            <field name="company_id" groups="base.group_multi_company" readonly="id"/>
+                        </group>
+                    </group>
+                    <group string="Words agreed to">
+                        <field name="wording" nolabel="1" colspan="2" readonly="id"
+                               placeholder="The exact words the person read or heard when they agreed."/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_connect_contact_consent_search" model="ir.ui.view">
+        <field name="name">connect.contact.consent.search</field>
+        <field name="model">connect.contact.consent</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="partner_id"/>
+                <field name="phone_e164"/>
+                <filter name="filter_granted" string="Granted" domain="[('state', '=', 'granted')]"/>
+                <filter name="filter_revoked" string="Withdrawn" domain="[('state', '=', 'revoked')]"/>
+                <separator/>
+                <filter name="filter_marketing" string="Marketing" domain="[('kind', '=', 'marketing')]"/>
+                <group>
+                    <filter name="group_kind" string="Kind" context="{'group_by': 'kind'}"/>
+                    <filter name="group_source" string="Source" context="{'group_by': 'source'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_connect_contact_consent" model="ir.actions.act_window">
+        <field name="name">AI call consent</field>
+        <field name="res_model">connect.contact.consent</field>
+        <field name="view_mode">list,form</field>
+        <field name="path">connect-contact-consent</field>
+        <field name="context">{'search_default_filter_granted': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Record consent to AI voice calls</p>
+            <p>An AI voice agent calls a person only on a number they consented to, within the company's calling hours.</p>
+        </field>
+    </record>
+
+    <menuitem id="menu_connect_contact_consent"
+              name="AI call consent"
+              parent="connect_ai_menu"
+              action="action_connect_contact_consent"
+              sequence="50"/>
+</odoo>

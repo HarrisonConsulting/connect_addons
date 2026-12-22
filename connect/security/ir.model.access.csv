@@ -9,3 +9,5 @@ access_contact_egress_admin,connect.contact.egress admin,model_connect_contact_e
 access_contact_egress_gate_admin,connect.contact.egress_gate admin,model_connect_contact_egress_gate,group_admin,1,0,0,0
 access_contact_category_map_user,connect.contact.category_map user,model_connect_contact_category_map,group_user,1,0,0,0
 access_contact_category_map_admin,connect.contact.category_map admin,model_connect_contact_category_map,group_admin,1,1,1,1
+access_contact_consent_user,connect.contact.consent user,model_connect_contact_consent,group_user,1,1,1,0
+access_contact_consent_admin,connect.contact.consent admin,model_connect_contact_consent,group_admin,1,1,1,0

@@ -74,6 +74,12 @@ class Partner(models.Model):
     connect_calls_count = fields.Integer(compute='_get_connect_calls_count')
     connect_messages_count = fields.Integer(compute='_get_connect_messages_count')
     connect_recorded_calls = fields.One2many('connect.recording', 'partner')
+    connect_ai_consent_ids = fields.One2many(
+        'connect.contact.consent', 'partner_id', string='AI call consent',
+        help="This person's consent to AI voice calls, granted and withdrawn.")
+    connect_ai_consent_count = fields.Integer(
+        compute='_compute_connect_ai_consent_count', string='AI consent',
+        help='How many consent records this person has for AI voice calls.')
     connect_user = fields.Many2one('connect.user', compute='_get_connect_user')
     if release.version_info[0] >= 19:
         mobile = fields.Char()
@@ -214,6 +220,23 @@ class Partner(models.Model):
                 rec.connect_calls_count = self.env[
                     'connect.call'].sudo().search_count(
                     [('partner', '=', rec.id)])
+
+    def _compute_connect_ai_consent_count(self):
+        counts = dict(self.env['connect.contact.consent']._read_group(
+            [('partner_id', 'in', self.ids)], ['partner_id'], ['__count']))
+        for rec in self:
+            rec.connect_ai_consent_count = counts.get(rec._origin, 0)
+
+    def action_connect_ai_consent(self):
+        self.ensure_one()
+        return {
+            'type': 'ir.actions.act_window',
+            'name': self.env._('AI call consent'),
+            'res_model': 'connect.contact.consent',
+            'view_mode': 'list,form',
+            'domain': [('partner_id', '=', self.id)],
+            'context': {'default_partner_id': self.id, 'default_phone_e164': self.phone or self.mobile or ''},
+        }
 
     def _get_connect_messages_count(self):
         for rec in self:

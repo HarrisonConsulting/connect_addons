@@ -3,10 +3,11 @@ import hashlib
 import logging
 import re
 import unicodedata
+import uuid
 
 from odoo import api, fields, models
 
-from ..tools.contact_contract import CHANNELS, COMMITMENT_KEY_PARAM, commitment
+from ..tools.contact_contract import CHANNELS, COMMITMENT_KEY_PARAM, commitment, normalize_destination
 
 _logger = logging.getLogger(__name__)
 
@@ -94,7 +95,9 @@ class ContactRevocation(models.Model):
         ('dtmf_optout', 'Key-press opt-out'),
         ('manual', 'Recorded by a person'),
         ('import', 'Imported'),
-    ], required=True, help='Keyword: the whole message is a provider keyword.')
+        ('do_not_call', 'Do not call'),
+    ], required=True, help='Keyword: the whole message is a provider keyword. Do not call: '
+                           'the person asked never to be called, such as by an opt-out on a call.')
     classifier = fields.Selection([
         ('revoke', 'Revoke'),
         ('restore', 'Restore'),
@@ -153,6 +156,28 @@ class ContactRevocation(models.Model):
         except Exception:
             _logger.exception('Contact revocation from %s could not be recorded.', source)
             return self.browse()
+
+    @api.model
+    def _record_do_not_call(self, company, number, source, channel='ai_voice'):
+        """Put ``number`` on the company's do-not-call list at once.
+
+        Returns the row. Raises when the number or the commitment key is
+        missing, so an opt-out is never silently lost.
+        """
+        e164 = normalize_destination(number or '')
+        key = self._commitment_key()
+        if not e164 or not key:
+            raise ValueError('A do-not-call entry needs a dialable number and the commitment key.')
+        return self._append([{
+            'company_id': company.id,
+            'source': source,
+            'external_id': uuid.uuid4().hex,
+            'subject_commitment': commitment(key, e164),
+            'channel': channel,
+            'kind': 'do_not_call',
+            'classifier': 'revoke',
+            'dnc_marketing': True,
+        }])
 
     @api.model
     def _reach_holds(self, subject):

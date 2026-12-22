@@ -13,6 +13,9 @@ from odoo import api, fields, models
 CONNECT_SETTINGS_FIELDS = {
     'connect_record_all_calls': 'record_all_calls',
     'connect_transcript_calls': 'transcript_calls',
+    'connect_card_guard': 'card_guard',
+    'connect_card_guard_scan_all': 'card_guard_scan_all',
+    'connect_redaction_fill': 'redaction_fill',
     'connect_proxy_recordings': 'proxy_recordings',
     'connect_debug_mode': 'debug_mode',
 }
@@ -97,6 +100,25 @@ class ResConfigSettings(models.TransientModel):
     connect_transcript_calls = fields.Boolean(
         string='Transcribe calls',
     )
+    connect_card_guard = fields.Boolean(
+        string='Remove card data from recordings',
+        help='Find card numbers, expiry dates and security codes in transcripts, '
+             'replace them in the transcript and summary, and silence them in the '
+             'stored audio. Pause and Stop marks still apply.',
+    )
+    connect_card_guard_scan_all = fields.Boolean(
+        string='Scan every recording for card data',
+        help='Transcribe every recording to look for card data, even when call '
+             'transcripts are off. The transcript is used only to find card data '
+             'and is not kept unless call transcripts are on. Recordings are sent '
+             'to the transcription provider for this.',
+    )
+    connect_redaction_fill = fields.Selection(
+        [('tone', 'Tone'), ('silence', 'Silence')],
+        string='Removed audio sounds like',
+        help='What replaces a removed stretch of audio. A tone tells a listener '
+             'something was removed; silence leaves a gap.',
+    )
     connect_proxy_recordings = fields.Boolean(
         string='Proxy recordings',
         help='Re-stream recordings using Odoo user authentication.',
@@ -116,5 +138,6 @@ class ResConfigSettings(models.TransientModel):
         res = super().get_values()
         Settings = self.env['connect.settings'].sudo()
         for source, target in CONNECT_SETTINGS_FIELDS.items():
-            res[source] = bool(Settings.get_param(target))
+            value = Settings.get_param(target)
+            res[source] = value if self._fields[source].type == 'selection' else bool(value)
         return res

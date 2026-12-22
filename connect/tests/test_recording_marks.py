@@ -95,7 +95,7 @@ class TestRecordingMarks(TransactionCase):
         self.assertTrue(recording.redaction_silenced_at)
         self.assertEqual(recording.redaction_attempts, 0)
         self.assertEqual(base64.b64decode(recording.recording_attachment),
-                         silence_wav_spans(original, [(0, 500)]))
+                         silence_wav_spans(original, [(0, 500)], fill='tone'))
 
     def test_redaction_reads_audio_held_only_by_the_storage_seam(self):
         recording = self._recording(media_url='https://carrier.test/r.wav')
@@ -108,7 +108,7 @@ class TestRecordingMarks(TransactionCase):
         self.assertEqual(recording.redaction_state, 'silenced')
         self.assertFalse(os.path.exists(media.name))
         self.assertEqual(base64.b64decode(recording.recording_attachment),
-                         silence_wav_spans(original, [(0, 500)]))
+                         silence_wav_spans(original, [(0, 500)], fill='tone'))
 
     def _assert_failed(self, recording, note):
         self.assertEqual(recording.redaction_state, 'failed')

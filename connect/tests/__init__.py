@@ -61,3 +61,5 @@ from . import test_ai_call_gate
 from . import test_licence_retired
 from . import test_schema_residue
 from . import test_card_guard
+from . import test_card_guard_recording
+from . import test_migration_card_guard

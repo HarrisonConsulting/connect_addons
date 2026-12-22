@@ -334,9 +334,13 @@ class Call(models.Model):
                 vals if vals.get('tool_id') else {**vals, 'tool_id': tool_id}
                 for vals in vals_list
             ]
+        Recording = self.env['connect.recording']
+        vals_list = [
+            Recording._mask_card_fields(vals, 'connect.call create')[0] for vals in vals_list]
         return super().create(vals_list)
 
     def write(self, vals):
+        vals = self.env['connect.recording']._mask_card_fields(vals, 'connect.call write')[0]
         return super().write(vals)
 
     @api.model

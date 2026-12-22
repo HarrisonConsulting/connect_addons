@@ -75,6 +75,15 @@
                         <setting string="Transcribe calls" help="Transcribe recordings after the call.">
                             <field name="connect_transcript_calls"/>
                         </setting>
+                        <setting string="Remove card data from recordings" help="Find card numbers, expiry dates and security codes in transcripts, replace them in the transcript and summary, and silence them in the stored audio. Pause and Stop marks still apply.">
+                            <field name="connect_card_guard"/>
+                        </setting>
+                        <setting string="Scan every recording for card data" help="Transcribe every recording to look for card data, even when call transcripts are off. The transcript is used only to find card data and is not kept unless call transcripts are on. Recordings are sent to the transcription provider for this." invisible="not connect_card_guard">
+                            <field name="connect_card_guard_scan_all"/>
+                        </setting>
+                        <setting string="Removed audio" help="What replaces a removed stretch of audio. A tone tells a listener something was removed; silence leaves a gap.">
+                            <field name="connect_redaction_fill"/>
+                        </setting>
                         <setting string="Proxy recordings" help="Re-stream recordings using Odoo user auth.">
                             <field name="connect_proxy_recordings"/>
                         </setting>

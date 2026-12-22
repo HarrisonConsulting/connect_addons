@@ -68,6 +68,25 @@
                         <page name="transcript" string="Transcript" invisible="not transcript">
                             <field name="transcript" nolabel="1"/>
                         </page>
+                        <page name="card_data" string="Card data"
+                              groups="connect.group_user,connect.group_admin"
+                              invisible="card_scan_state == 'not_scanned'">
+                            <group>
+                                <group>
+                                    <field name="card_scan_state"/>
+                                    <field name="card_scanned_at"/>
+                                </group>
+                            </group>
+                            <field name="card_span_ids" nolabel="1" invisible="not card_span_ids">
+                                <list create="0" edit="0" delete="0">
+                                    <field name="reason"/>
+                                    <field name="start_ms" string="Start (ms)"/>
+                                    <field name="end_ms" string="End (ms)"/>
+                                    <field name="placed_by"/>
+                                    <field name="origin"/>
+                                </list>
+                            </field>
+                        </page>
                         <page name="details" string="Details">
                             <group>
                                 <group>
@@ -135,6 +154,10 @@
                         domain="[('transcription_error', '!=', False)]"/>
                 <filter name="redaction_open" string="Not yet silenced"
                         domain="[('redaction_state', 'in', ('pending', 'failed'))]"/>
+                <filter name="card_found" string="Card data found"
+                        domain="[('card_scan_state', 'in', ('found', 'unplaced'))]"/>
+                <filter name="card_unplaced" string="Card data not placed in audio"
+                        domain="[('card_scan_state', '=', 'unplaced')]"/>
                 <group>
                     <filter name="by_partner" string="Partner" context="{'group_by': 'partner'}"/>
                     <filter name="by_caller" string="Caller User" context="{'group_by': 'caller_user'}"/>

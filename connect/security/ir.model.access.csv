@@ -11,3 +11,5 @@ access_contact_category_map_user,connect.contact.category_map user,model_connect
 access_contact_category_map_admin,connect.contact.category_map admin,model_connect_contact_category_map,group_admin,1,1,1,1
 access_contact_consent_user,connect.contact.consent user,model_connect_contact_consent,group_user,1,1,1,0
 access_contact_consent_admin,connect.contact.consent admin,model_connect_contact_consent,group_admin,1,1,1,0
+access_recording_span_user,connect.recording.span user,model_connect_recording_span,group_user,1,0,0,0
+access_recording_span_admin,connect.recording.span admin,model_connect_recording_span,group_admin,1,0,0,0

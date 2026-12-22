@@ -36,6 +36,29 @@ class Settings(models.Model):
         help='Record every phone call from the moment it is answered. '
              'A stop during the call keeps the rest of that call silent.',
     )
+    card_guard = fields.Boolean(
+        default=True,
+        string='Remove card data from recordings',
+        help='Find card numbers, expiry dates and security codes in transcripts, '
+             'replace them in the transcript and summary, and silence them in the '
+             'stored audio. Pause and Stop marks still apply.',
+    )
+    card_guard_scan_all = fields.Boolean(
+        default=True,
+        string='Scan every recording for card data',
+        help='Transcribe every recording to look for card data, even when call '
+             'transcripts are off. The transcript is used only to find card data '
+             'and is not kept unless call transcripts are on. Recordings are sent '
+             'to the transcription provider for this.',
+    )
+    redaction_fill = fields.Selection(
+        [('tone', 'Tone'), ('silence', 'Silence')],
+        default='tone',
+        required=True,
+        string='Removed audio sounds like',
+        help='What replaces a removed stretch of audio. A tone tells a listener '
+             'something was removed; silence leaves a gap.',
+    )
     # Provider modules add their key via selection_add. Empty when none is
     # installed, so Connect does not require a carrier.
     rest_provider = fields.Selection(

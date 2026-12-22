@@ -1,6 +1,7 @@
 import base64
 import io
 import logging
+import math
 import mimetypes
 import os
 import re
@@ -12,6 +13,8 @@ from tempfile import NamedTemporaryFile
 from odoo import _, fields, models, api, SUPERUSER_ID
 from odoo.exceptions import AccessError, ValidationError
 
+from .card_guard import (DATA_REMOVED, DETECTOR_VERSION, WITHHELD, Token, mask_chunks, mask_html, mask_text,
+                         merge_intervals, merge_spans, place, scan)
 from .carrier_copy import PROVIDER_DELETE_BATCH, redact_urls
 from .media_fetch import RECORDING_MAX_BYTES, audio_content_type, fetch_trusted_media, sniffed_audio_type
 from .media_html import audio_player, placeholder
@@ -34,11 +37,38 @@ REDACTION_BACKOFF = (
 )
 
 
-def silence_wav_spans(wav_bytes, spans):
-    """Zero the samples that fall inside ``spans``.
+UNPLACED_NOTE = 'card data found in text but not placed in audio'
+# A recording whose card check failed is tried again no sooner than this.
+CARD_RETRY_WAIT = timedelta(hours=1)
+TONE_HZ = 1000
+TONE_DBFS = -20
+REASON_WORDS = {
+    'pause': 'pause or stop', 'pan': 'card number', 'pan_partial': 'card number',
+    'cvc': 'security code', 'expiry': 'expiry date',
+}
+
+
+def _tone_frames(params):
+    """One repeating period of the replacement tone, as frames."""
+    width, rate = params.sampwidth, params.framerate or 1
+    period = rate // math.gcd(rate, TONE_HZ)
+    amplitude = (2 ** (8 * width - 1) - 1) * 10 ** (TONE_DBFS / 20.0)
+    frames = bytearray()
+    for index in range(period):
+        value = int(round(amplitude * math.sin(2 * math.pi * TONE_HZ * index / rate)))
+        # 8 bit wav samples are unsigned around 128; wider ones are signed.
+        sample = bytes([value + 128]) if width == 1 else value.to_bytes(width, 'little', signed=True)
+        frames += sample * params.nchannels
+    return bytes(frames)
+
+
+def silence_wav_spans(wav_bytes, spans, fill='silence'):
+    """Replace the samples that fall inside ``spans``.
 
     Each span is ``(start_ms, end_ms)``. ``end_ms`` of None runs to the end
-    of the file. The result is a wav with the same parameters.
+    of the file. ``fill`` is silence or tone. A tone sample depends only on its
+    position in the file, so filling twice writes the same bytes. The result is
+    a wav with the same parameters.
     """
     source = io.BytesIO(wav_bytes)
     with wave.open(source, 'rb') as reader:
@@ -47,6 +77,7 @@ def silence_wav_spans(wav_bytes, spans):
     width = params.sampwidth * params.nchannels
     rate = params.framerate or 1
     total = len(frames)
+    tone = _tone_frames(params) if fill == 'tone' else None
 
     def _byte(ms):
         if ms is None:
@@ -60,7 +91,12 @@ def silence_wav_spans(wav_bytes, spans):
         if end <= start:
             continue
         start -= start % width
-        frames[start:end] = b'\x00' * (end - start)
+        if tone:
+            offset = start % len(tone)
+            repeats = (offset + end - start) // len(tone) + 1
+            frames[start:end] = (tone * repeats)[offset:offset + end - start]
+        else:
+            frames[start:end] = b'\x00' * (end - start)
     out = io.BytesIO()
     with wave.open(out, 'wb') as writer:
         writer.setparams(params)
@@ -122,6 +158,24 @@ class Recording(models.Model):
         help='Set while a transcription has been requested and not yet returned.')
     transcription_price = fields.Char(help='Cost the provider reported for the transcription.')
     summary = fields.Html(help='Summary of the recorded conversation.')
+    card_scan_state = fields.Selection(
+        [
+            ('not_scanned', 'Not scanned'),
+            ('clean', 'No card data found'),
+            ('found', 'Card data found'),
+            ('unplaced', 'Card data not placed in audio'),
+            ('error', 'Card check did not finish'),
+        ],
+        default='not_scanned', index=True, readonly=True, copy=False,
+        help='Whether this recording was checked for card data, and the result.')
+    card_scanned_at = fields.Datetime(
+        readonly=True, copy=False, help='When the last card data check ran.')
+    card_detector_version = fields.Char(
+        readonly=True, copy=False,
+        help='Version of the card data detector that checked this recording.')
+    card_span_ids = fields.One2many(
+        'connect.recording.span', 'recording', string='Card data stretches', readonly=True,
+        help='Where card data sits in the audio. No digits are kept.')
     list_view_summary = fields.Html(compute='_get_list_view_summary',
         help='Short summary shown in the recordings list.')
     redaction_note = fields.Char(
@@ -130,17 +184,17 @@ class Recording(models.Model):
     )
     redaction_state = fields.Selection(
         [
-            ('none', 'No pause or stop'),
+            ('none', 'Nothing to silence'),
             ('pending', 'Not yet silenced'),
             ('silenced', 'Silenced'),
             ('failed', 'Silencing failed, retrying'),
         ],
         default='none', index=True, readonly=True, copy=False, tracking=True,
-        help='none: no pause or stop stretch. pending: stretches the kept copies '
-             'do not yet silence; audio is archived and served meanwhile. '
-             'silenced: every audio copy we keep is silenced to the current marks. '
-             'failed: the last attempt failed and retries on a backoff; audio is '
-             'archived and served meanwhile.',
+        help='none: no stretch to silence. pending: pause, stop or card data stretches '
+             'the kept copies do not yet silence; audio is archived and served meanwhile. '
+             'silenced: every audio copy we keep is silenced to the current stretches. '
+             'failed: the last attempt failed, or card data could not be placed in the '
+             'audio; it retries on a backoff and audio is archived and served meanwhile.',
     )
     redaction_pending_since = fields.Datetime(
         readonly=True, copy=False, help='When silencing became due.')
@@ -156,6 +210,27 @@ class Recording(models.Model):
              'against archive or carrier retries.')
 
     def _redaction_spans(self):
+        """Pause and stop stretches and detected card data, merged."""
+        self.ensure_one()
+        detected = [
+            (span.start_ms, span.end_ms)
+            for span in self.sudo().card_span_ids if span.reason != 'unplaced']
+        return merge_intervals(self._mark_spans() + detected)
+
+    def _has_unplaced_card_data(self):
+        self.ensure_one()
+        return any(span.reason == 'unplaced' for span in self.sudo().card_span_ids)
+
+    def _redaction_summary(self, spans):
+        """What a silencing pass covers, in words."""
+        reasons = ['pause'] if self._mark_spans() else []
+        reasons += self.sudo().card_span_ids.filtered(
+            lambda span: span.reason != 'unplaced').mapped('reason')
+        words = list(dict.fromkeys(REASON_WORDS[reason] for reason in reasons))
+        note = 'Silenced {} {}'.format(len(spans), 'stretch' if len(spans) == 1 else 'stretches')
+        return '{}: {}.'.format(note, ', '.join(words)) if words else note + '.'
+
+    def _mark_spans(self):
         self.ensure_one()
         marks = self.env['connect.recording.mark'].sudo().search([
             ('call', '=', self.call.id),
@@ -192,9 +267,9 @@ class Recording(models.Model):
         return self._download_recording_bytes()
 
     def _mark_redaction_pending(self):
-        """Flag recordings whose marks call for silencing and wake the redaction cron.
+        """Flag recordings with stretches to silence and wake the redaction cron.
 
-        A recording with pause or stop stretches that is not already pending
+        A recording with stretches that is not already pending
         becomes pending. One left with no stretch drops back to none. Nothing
         here reads audio, so a request that rewrites a recording stays fast.
         """
@@ -202,6 +277,10 @@ class Recording(models.Model):
         due = self.browse()
         for rec in self:
             has_spans = bool(rec._redaction_spans())
+            if not has_spans and rec._has_unplaced_card_data():
+                if rec.redaction_state != 'failed':
+                    rec._redaction_failed(UNPLACED_NOTE)
+                continue
             if has_spans and rec.redaction_state != 'pending':
                 due |= rec
             elif not has_spans and rec.redaction_state in ('pending', 'failed'):
@@ -245,14 +324,19 @@ class Recording(models.Model):
         })
 
     def _redact_stored_audio(self):
-        """Silence pause and stop spans on the copy we keep.
+        """Silence pause, stop and card data spans on the copy we keep.
 
         Provider pause is attempted separately. This is what makes the copy
         match the marks when the provider kept recording. It records its
         outcome in redaction_state and never raises for a bad or missing copy.
         """
+        fill = self.env['connect.settings'].sudo().get_param('redaction_fill') or 'tone'
         for rec in self:
             spans = rec._redaction_spans()
+            unplaced = rec._has_unplaced_card_data()
+            if not spans and unplaced:
+                rec._redaction_failed(UNPLACED_NOTE)
+                continue
             if not spans:
                 if rec.redaction_state != 'none':
                     rec.with_context(recording_redaction=True).write({
@@ -275,15 +359,17 @@ class Recording(models.Model):
                 rec._redaction_failed('Audio is not wav; marks are kept for a later redact.')
                 continue
             try:
-                redacted = silence_wav_spans(payload, spans)
+                redacted = silence_wav_spans(payload, spans, fill=fill)
             except (wave.Error, EOFError) as error:
                 rec._redaction_failed('Could not read wav: {}'.format(error))
                 continue
             rec.with_context(recording_redaction=True).write({
                 'recording_attachment': base64.b64encode(redacted),
-                'redaction_note': 'Silenced {} span(s) on the kept copy.'.format(len(spans)),
+                'redaction_note': rec._redaction_summary(spans)[:200],
             })
-            if rec._redaction_copies_current():
+            if unplaced:
+                rec._redaction_failed(UNPLACED_NOTE)
+            elif rec._redaction_copies_current():
                 rec.with_context(recording_redaction=True).write({
                     'redaction_state': 'silenced',
                     'redaction_silenced_at': fields.Datetime.now(),
@@ -334,7 +420,10 @@ class Recording(models.Model):
         return self.redaction_state in ('none', 'silenced')
 
     def write(self, vals):
+        vals, hits = self._mask_card_fields(vals, 'connect.recording write')
         result = super().write(vals)
+        if hits:
+            self._record_backstop_hits(hits)
         if not self.env.context.get('recording_redaction'):
             watched = {'recording_attachment', 'media_url', 'start_time', 'duration', 'status'}
             if watched.intersection(vals):
@@ -478,34 +567,51 @@ class Recording(models.Model):
         finally:
             os.unlink(path)
 
-    def transcribe_recording(self, openai_api_key, summary_prompt):
-        result = {}
+    # Card data. Text is masked before it is stored or sent to the summary
+    # model; the matching audio is silenced by the redaction pipeline.
+
+    @api.model
+    def _card_guard_enabled(self):
+        return bool(self.env['connect.settings'].sudo().get_param('card_guard'))
+
+    @api.model
+    def _card_scan_only(self):
+        """True when audio is transcribed only to look for card data."""
+        settings = self.env['connect.settings'].sudo()
+        return bool(
+            self._card_guard_enabled()
+            and settings.get_param('card_guard_scan_all')
+            and not settings.get_param('transcript_calls'))
+
+    @api.model
+    def _transcription_granularities(self):
+        """Timestamps to ask for; override for a model without word times."""
+        return ['word', 'segment']
+
+    def _request_transcription(self, client):
+        """The provider's verbose response for this recording's audio."""
+        # OpenAI infers the audio container from the file extension, so
+        # keep the original one when the filename is known.
+        suffix = os.path.splitext(self.recording_filename or '')[1] or '.mp3'
         temp_file_path = None
         try:
-            client = self.env['connect.settings'].get_openai_client()
-            # OpenAI infers the audio container from the file extension, so
-            # keep the original one when the filename is known.
-            suffix = os.path.splitext(self.recording_filename or '')[1] or '.mp3'
             with NamedTemporaryFile(delete=False, suffix=suffix) as temp_file:
-                self._fetch_media_to(temp_file)
                 temp_file_path = temp_file.name
+                self._fetch_media_to(temp_file)
+            granularities = self._transcription_granularities()
             with open(temp_file_path, 'rb') as audio_file:
-                transcript = client.audio.transcriptions.create(
+                request = dict(
                     model=self._get_transcription_model(), file=audio_file,
-                    response_format='verbose_json', timestamp_granularities=["segment"])
-            result['transcription_price'] = self._get_transcription_price(transcript)
-            segments = ''
-            for s in transcript.segments:
-                seconds = int(s.start)
-                ts = f"{int(seconds // 3600):02d}:{int((seconds % 3600) // 60):02d}:{int(seconds % 60):02d}"
-                segments += '{} {}\n'.format(ts, s.text)
-            result['transcript'] = segments
-            if self._is_summarizable(segments):
-                result.update(self.make_summary(client, summary_prompt, segments))
-            result.setdefault('transcription_error', False)
-        except Exception as e:
-            logger.exception(f'Transcribe error: {e}')
-            result['transcription_error'] = redact_urls(str(e))[:200]
+                    response_format='verbose_json')
+                try:
+                    return client.audio.transcriptions.create(
+                        timestamp_granularities=granularities, **request)
+                except Exception as error:
+                    if 'granularit' not in str(error).lower() or granularities == ['segment']:
+                        raise
+                    audio_file.seek(0)
+                    return client.audio.transcriptions.create(
+                        timestamp_granularities=['segment'], **request)
         finally:
             # NamedTemporaryFile(delete=False) is not auto-removed; drop the
             # downloaded audio so /tmp does not grow without bound.
@@ -514,8 +620,193 @@ class Recording(models.Model):
                     os.unlink(temp_file_path)
                 except OSError:
                     logger.warning('Could not remove temp file %s', temp_file_path)
-            result['transcription_pending'] = False
+
+    def _read_transcription(self, response):
+        """Words, segments and length of a response, in milliseconds."""
+
+        def read(item, name):
+            return item.get(name) if isinstance(item, dict) else getattr(item, name, None)
+
+        def ms(value):
+            if isinstance(value, (int, float, Decimal)) and not isinstance(value, bool):
+                return int(value * 1000)
+            return None
+
+        words = [
+            Token(str(read(word, 'word')).strip(), ms(read(word, 'start')), ms(read(word, 'end')))
+            for word in (read(response, 'words') or [])]
+        segments = [
+            Token(str(read(segment, 'text') or '').strip(),
+                  ms(read(segment, 'start')), ms(read(segment, 'end')))
+            for segment in (read(response, 'segments') or [])]
+        text = read(response, 'text')
+        if not segments and isinstance(text, str) and text.strip():
+            segments = [Token(text.strip())]
+        return words, segments, ms(read(response, 'duration'))
+
+    def _drop_marked_words(self, words, segments):
+        """Leave out what was said inside pause and stop stretches."""
+        marked = self._mark_spans()
+        if not marked:
+            return words, segments
+
+        def inside(token):
+            if token.start_ms is None:
+                return False
+            end = token.end_ms if token.end_ms is not None else token.start_ms
+            return any(
+                end > start and (stop is None or token.start_ms < stop)
+                for start, stop in marked)
+
+        kept = [word for word in words if not inside(word)]
+        rebuilt = []
+        for segment in segments:
+            if not inside(segment):
+                rebuilt.append(segment)
+                continue
+            upper = segment.end_ms if segment.end_ms is not None else float('inf')
+            # Without word times the whole segment goes: part of it is marked.
+            text = ' '.join(
+                word.text for word in kept
+                if word.start_ms is not None and segment.start_ms <= word.start_ms < upper)
+            rebuilt.append(Token(text, segment.start_ms, segment.end_ms))
+        return kept, rebuilt
+
+    def _guard_transcript(self, response):
+        """``(transcript lines, card span values)`` with no card data in the text."""
+        words, segments, duration_ms = self._read_transcription(response)
+        words, segments = self._drop_marked_words(words, segments)
+        texts = [segment.text for segment in segments]
+        rows = []
+        if self._card_guard_enabled():
+            word_hits = scan(words)
+            placed = []
+            for hit in word_hits:
+                start, end = words[hit.first].start_ms, words[hit.last].end_ms
+                if start is not None and end is not None:
+                    placed.append(place(
+                        start, end, hit.kind, hit.confidence, 'word', duration_ms))
+            texts, text_hits = mask_chunks(texts)
+            unplaced = set()
+            for hit in text_hits:
+                start = segments[hit.first_chunk].start_ms
+                end = segments[hit.last_chunk].end_ms
+                if start is None or end is None:
+                    unplaced.add(hit.kind)
+                    continue
+                if not any(span['reason'] == hit.kind and span['placed_by'] == 'word'
+                           and span['start_ms'] < end and span['end_ms'] > start
+                           for span in placed):
+                    placed.append(place(
+                        start, end, hit.kind, hit.confidence, 'segment', duration_ms))
+            # A finding in the words that the text scan does not share leaves
+            # the digits in that segment's text, so the text goes.
+            for span in placed:
+                if span['placed_by'] != 'word':
+                    continue
+                for number, segment in enumerate(segments):
+                    if (segment.start_ms is None or segment.end_ms is None
+                            or segment.end_ms <= span['start_ms'] + 400
+                            or segment.start_ms >= span['end_ms'] - 600):
+                        continue
+                    if not any(
+                            hit.kind[:3] == span['reason'][:3]
+                            and hit.first_chunk <= number <= hit.last_chunk
+                            for hit in text_hits):
+                        texts[number] = DATA_REMOVED
+            rows = merge_spans(placed)
+            rows += [{'reason': 'unplaced', 'placed_by': 'none', 'confidence': 'low'}
+                     for _kind in sorted(unplaced)[:1]]
+        lines = ''
+        for segment, text in zip(segments, texts):
+            if not text:
+                continue
+            seconds = (segment.start_ms or 0) // 1000
+            lines += '{:02d}:{:02d}:{:02d} {}\n'.format(
+                seconds // 3600, (seconds % 3600) // 60, seconds % 60, text)
+        return lines, rows
+
+    def _store_card_spans(self, rows, origin='detected'):
+        """Add the spans not already held and return the resulting scan state."""
+        self.ensure_one()
+        held = {
+            (span.reason, span.start_ms, span.end_ms) for span in self.sudo().card_span_ids}
+        new = [
+            dict(row, recording=self.id, origin=origin, detector_version=DETECTOR_VERSION)
+            for row in rows
+            if (row['reason'], row.get('start_ms', 0), row.get('end_ms', 0)) not in held]
+        if new:
+            self.env['connect.recording.span'].sudo().create(new)
+        if self._has_unplaced_card_data():
+            return 'unplaced'
+        return 'found' if self.sudo().card_span_ids else 'clean'
+
+    def _checked_values(self, state):
+        return {
+            'card_scan_state': state,
+            'card_scanned_at': fields.Datetime.now(),
+            'card_detector_version': DETECTOR_VERSION,
+        }
+
+    def _check_failed_values(self, error):
+        """A recording whose card check failed stays queued for a later try."""
+        # The exception type only: its message may quote the text.
+        logger.warning('Card check did not finish for recording %s: %s',
+                       self.id, type(error).__name__)
+        return dict(self._checked_values('error'), transcription_pending=True)
+
+    def _scan_for_card_data(self):
+        """Transcribe to find card data only; keep spans, never the text."""
+        self.ensure_one()
+        client = self.env['connect.settings'].get_openai_client()
+        if not client:
+            logger.warning('OpenAI key is not set! Recordings are not checked for card data.')
+            return False
+        try:
+            response = self._request_transcription(client)
+            _lines, rows = self._guard_transcript(response)
+            values = dict(
+                self._checked_values(self._store_card_spans(rows)),
+                transcription_price=self._get_transcription_price(response),
+                transcription_pending=False)
+        except Exception as error:
+            values = self._check_failed_values(error)
+        self.write(values)
+        if values['card_scan_state'] in ('found', 'unplaced'):
+            self._mark_redaction_pending()
+        return True
+
+    def transcribe_recording(self, openai_api_key, summary_prompt):
+        result = {}
+        rows = []
+        guard = self._card_guard_enabled()
+        try:
+            client = self.env['connect.settings'].get_openai_client()
+            response = self._request_transcription(client)
+            result['transcription_price'] = self._get_transcription_price(response)
+            try:
+                segments, rows = self._guard_transcript(response)
+                if guard:
+                    result.update(self._checked_values(self._store_card_spans(rows)))
+            except Exception as error:
+                result.update(self._check_failed_values(error))
+                result.update(transcript=WITHHELD,
+                              transcription_error='Card check did not finish')
+            else:
+                result['transcript'] = segments
+                if self._is_summarizable(segments):
+                    result.update(self.make_summary(client, summary_prompt, segments))
+                result.setdefault('transcription_error', False)
+        except Exception as e:
+            logger.exception(f'Transcribe error: {e}')
+            result['transcription_error'] = redact_urls(str(e))[:200]
+            if self.card_scan_state == 'error':
+                result.update(card_scanned_at=fields.Datetime.now(), transcription_pending=True)
+        finally:
+            result.setdefault('transcription_pending', False)
             self.write(result)
+            if rows:
+                self._mark_redaction_pending()
             self._delete_after_successful_transcription()
 
     @api.model
@@ -563,6 +854,9 @@ class Recording(models.Model):
     def make_summary(self, client, summary_prompt, transcript):
         logger.info('Make summary!')
         try:
+            guard = self._card_guard_enabled()
+            if guard:
+                transcript = mask_text(transcript)[0]
             model = self._get_completion_model()
             max_tokens = int(os.environ.get('OPENAI_COMPLETION_MAX_TOKENS', 4096))
             completion_params = {
@@ -594,7 +888,8 @@ class Recording(models.Model):
                 })
             response = client.chat.completions.create(**completion_params)
             logger.info('%s', response.usage)
-            return {'summary': response.choices[0].message.content.strip('\n\n')}
+            summary = response.choices[0].message.content.strip('\n\n')
+            return {'summary': mask_html(summary)[0] if guard else summary}
         except Exception as e:
             logger.exception(f'Summary error: {e}')
             return {'transcription_error': redact_urls(str(e))[:200]}
@@ -652,6 +947,7 @@ class Recording(models.Model):
             or not self.call
             or not self.transcript
             or self.transcription_error
+            or self.card_scan_state == 'error'
         ):
             return False
         delete_recording = self.env['connect.settings'].sudo().get_param(
@@ -727,13 +1023,18 @@ class Recording(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        guarded = [
+            self._mask_card_fields(vals, 'connect.recording create') for vals in vals_list]
+        vals_list = [vals for vals, _hits in guarded]
         if self.env.context.get('skip_transcription'):
             recs = super().create(vals_list)
         else:
             transcript_calls = self.env['connect.settings'].sudo().get_param('transcript_calls')
             recs = super(Recording, self.with_context(
                 mail_create_nosubscribe=True, mail_create_nolog=True)).create(vals_list)
-            if transcript_calls:
+            settings = self.env['connect.settings'].sudo()
+            if transcript_calls or (
+                    self._card_guard_enabled() and settings.get_param('card_guard_scan_all')):
                 # Defer transcription to _cron_transcribe_recordings. Running
                 # the Whisper + GPT round trip inline blocked the provider
                 # webhook that created the recording (timeout -> retry ->
@@ -741,6 +1042,9 @@ class Recording(models.Model):
                 # mid-create cr.commit() that broke the caller transaction's
                 # atomicity. The flag is the cron's work queue instead.
                 recs.filtered(lambda r: not r.transcript).transcription_pending = True
+        for rec, (_vals, hits) in zip(recs, guarded):
+            if hits:
+                rec._record_backstop_hits(hits)
         recs._mark_redaction_pending()
         recs._queue_provider_delete()
         return recs
@@ -753,21 +1057,92 @@ class Recording(models.Model):
         blocks a provider webhook. Each recording is committed
         independently so one failure does not roll back the batch.
         """
-        pending = self.search([('transcription_pending', '=', True)], limit=limit)
+        pending = self.search([
+            ('transcription_pending', '=', True),
+            '|', ('card_scan_state', '!=', 'error'),
+            ('card_scanned_at', '<', fields.Datetime.now() - CARD_RETRY_WAIT),
+        ], limit=limit)
         for rec in pending:
+            # Let the first silencing attempt for pause and stop finish, so
+            # the audio sent for transcription is the silenced one.
+            if rec.redaction_state == 'pending' and rec._mark_spans():
+                continue
             try:
-                if not rec.transcript:
-                    rec.get_transcript(fail_silently=True)
+                rec._process_pending_transcription()
             except Exception:
                 logger.exception('Cron transcript error for recording %s', rec.id)
+                if rec.exists() and rec.card_scan_state == 'error':
+                    rec.card_scanned_at = fields.Datetime.now()
             # Clear the flag whether or not it succeeded: transcribe_recording
             # records the transcript or the error, and a single attempt
-            # matches the previous inline behaviour while avoiding an
-            # unbounded retry loop. The commit is safe here — the cron owns
+            # avoids an unbounded retry loop. Only a card check that did not
+            # finish stays queued. The commit is safe here — the cron owns
             # its own transaction, unlike create().
-            if rec.exists():
+            if rec.exists() and rec.card_scan_state != 'error':
                 rec.transcription_pending = False
             self.env.cr.commit()
+
+    def _process_pending_transcription(self):
+        self.ensure_one()
+        if self.transcript and self.card_scan_state != 'error':
+            return
+        if self._card_scan_only():
+            self._scan_for_card_data()
+            return
+        self.get_transcript(fail_silently=True)
+        # Transcription rules choose which calls get a transcript, not which
+        # are checked for card data.
+        if (self.exists() and self.card_scan_state in ('not_scanned', 'error')
+                and not self.transcript and not self.transcription_error
+                and self._card_guard_enabled()
+                and self.env['connect.settings'].sudo().get_param('card_guard_scan_all')
+                and 'connect.transcription_rule' in self.env
+                and not self.env['connect.transcription_rule'].sudo().check_rules(
+                    self.call.caller, self.call.called)):
+            self._scan_for_card_data()
+
+    # Backstop: every writer of transcript and summary text passes here,
+    # including those that never go through transcribe_recording.
+
+    @api.model
+    def _mask_card_fields(self, vals, writer):
+        """``(vals with card data masked, {field: hits})``."""
+        fields_present = [
+            name for name in ('transcript', 'summary', 'voicemail_transcript') if vals.get(name)]
+        if not fields_present or not self._card_guard_enabled():
+            return vals, {}
+        vals, found = dict(vals), {}
+        for name in fields_present:
+            try:
+                mask = mask_html if name == 'summary' else mask_text
+                masked, hits = mask(vals[name])
+            except Exception as error:
+                logger.warning('Card check did not finish on %s, field %s withheld: %s',
+                               writer, name, type(error).__name__)
+                vals[name] = WITHHELD
+                continue
+            if hits:
+                vals[name] = masked
+                found[name] = hits
+        if found:
+            logger.warning('Card data masked on %s, field %s', writer, ', '.join(found))
+        return vals, found
+
+    def _record_backstop_hits(self, found):
+        """Flag audio that holds card data for which no time is known."""
+        kinds = {hit.kind for hits in found.values() for hit in hits}
+        for rec in self:
+            placed = set(rec.sudo().card_span_ids.mapped('reason'))
+            if kinds <= placed:
+                continue
+            state = rec._store_card_spans(
+                [{'reason': 'unplaced', 'placed_by': 'none', 'confidence': 'low'}],
+                origin='backstop')
+            rec.write(rec._checked_values(state))
+            if not rec._redaction_spans():
+                rec._redaction_failed(UNPLACED_NOTE)
+            else:
+                rec._mark_redaction_pending()
 
     @api.depends('duration')
     def _get_duration_human(self):

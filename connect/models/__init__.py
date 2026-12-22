@@ -11,6 +11,7 @@ from . import message
 from . import message_media
 from . import recording
 from . import recording_mark
+from . import recording_span
 from . import res_company
 from . import res_config_settings
 from . import res_partner

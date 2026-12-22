@@ -37,7 +37,7 @@ class TestTwilioContactGate(TwilioContactCommon):
     def test_blacklisted_number_still_texted_on_twilio_and_observed(self):
         self.blacklist(PERSON)
         settings = type(self.env['connect.settings'])
-        with self.license_ok(), self.carrier() as sent, \
+        with self.carrier() as sent, \
                 patch.object(settings, '_get_message_provider', return_value='twilio'):
             self.Message.send(PERSON, 'Hello', outgoing_callerid=LINE_A)
         self.assertEqual(len(sent), 1)
@@ -172,10 +172,9 @@ class TestTwilioContactGate(TwilioContactCommon):
             'AccountSid': SID, 'SmsStatus': 'received', 'MessageSid': 'SMinbound1',
             'From': PERSON, 'To': LINE_A, 'Body': 'STOP', 'NumMedia': '0',
         }
-        with self.license_ok():
-            self.Message.receive(params)
-            self.Message.receive(dict(params, MessageSid='SMinbound2', From='whatsapp:' + OTHER_PERSON,
-                                      To='whatsapp:' + LINE_A))
+        self.Message.receive(params)
+        self.Message.receive(dict(params, MessageSid='SMinbound2', From='whatsapp:' + OTHER_PERSON,
+                                  To='whatsapp:' + LINE_A))
         Revocation = self.env['connect.contact.revocation'].sudo()
         sms = Revocation.search([('external_id', '=', 'SMinbound1')])
         self.assertEqual((sms.source, sms.channel, sms.kind, sms.keyword, sms.line_e164),
@@ -196,7 +195,7 @@ class TestTwilioContactGate(TwilioContactCommon):
         message = self.Message.create({
             'from_number': LINE_A, 'to_number': PERSON, 'body': 'Hello', 'status': 'failed'})
         settings = type(self.env['connect.settings'])
-        with self.license_ok(), self.kill_switch(), self.carrier() as sent, \
+        with self.kill_switch(), self.carrier() as sent, \
                 patch.object(settings, '_get_message_provider', return_value='twilio'):
             message.action_retry()
         self.assertFalse(sent)

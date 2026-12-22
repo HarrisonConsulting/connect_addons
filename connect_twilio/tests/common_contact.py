@@ -59,6 +59,3 @@ class TwilioContactCommon(ContactCommon):
 
     def client(self):
         return self.env['connect.settings'].sudo().get_client()
-
-    def license_ok(self):
-        return patch.object(type(self.env['oduist.license']), 'check_license', return_value=True)

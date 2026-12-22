@@ -26,7 +26,7 @@ class TestTwilioAiCall(TwilioContactCommon):
         self.Gate = self.env['connect.contact.gate']
 
     def dial(self, request):
-        with self.license_ok(), self.carrier() as sent, open_admission(request):
+        with self.carrier() as sent, open_admission(request):
             self.client().calls.create(to=PERSON, from_=LINE, twiml='<Response><Say>Hi</Say></Response>')
         return sent
 

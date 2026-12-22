@@ -25,8 +25,7 @@ class TestContactInstall(TransactionCase):
 
     def test_post_init_hook_creates_rows_and_keys(self):
         self._wipe()
-        with patch.object(type(self.env['oduist.license']), 'update_license_status'), \
-                patch('odoo.addons.connect._alias_legacy_xmlids'):
+        with patch('odoo.addons.connect._alias_legacy_xmlids'):
             post_init_hook(self.env)
         rows = self._rows(self.env.company)
         self.assertEqual(sorted(rows.mapped('deny_class')), sorted(STAGES))
@@ -45,7 +44,6 @@ class TestContactInstall(TransactionCase):
             file_path('connect/migrations/19.0.4.9.0/post-migrate.py'), 'connect_contact_post_migrate')
         Gate = type(self.env['connect.contact.gate'])
         with patch.object(Gate, '_ensure_install_state', autospec=True) as ensure, \
-                patch.object(type(self.env['oduist.license']), 'update_license_status'), \
                 patch('odoo.addons.connect._alias_legacy_xmlids'):
             post_init_hook(self.env)
             migration.migrate(self.env.cr, '19.0.4.6.21')
@@ -69,7 +67,6 @@ class TestContactInstall(TransactionCase):
     def test_install_state_failure_is_not_swallowed(self):
         Gate = type(self.env['connect.contact.gate'])
         with patch.object(Gate, '_ensure_install_state', side_effect=RuntimeError('no keys')), \
-                patch.object(type(self.env['oduist.license']), 'update_license_status'), \
                 patch('odoo.addons.connect._alias_legacy_xmlids'):
             with self.assertRaises(RuntimeError):
                 post_init_hook(self.env)

@@ -48,3 +48,4 @@ from . import test_message_media_fetch
 from . import test_message_partner
 from . import test_contact_http_client
 from . import test_twilio_contact_gate
+from . import test_twilio_ai_call

@@ -154,6 +154,8 @@ class ContactHttpClient(HttpClient):
             channel = 'whatsapp' if to.lower().startswith('whatsapp:') else 'call'
         sender = (data.get('From') or '').replace('whatsapp:', '')
         admitted = admission()
+        if admitted is not None and admitted.channel == 'ai_voice' and channel == 'call':
+            channel = 'ai_voice'
         path = 'wrapper' if admitted is not None else 'fallback'
         request = gate._request(
             'twilio', channel, to, path,
@@ -181,10 +183,15 @@ class ContactHttpClient(HttpClient):
                         ('resource', resource),
                         ('destination', commitment(key, normalize_destination(value) or value) if key else ''),
                     )))
+            if admitted.channel == 'ai_voice' and channel == 'call':
+                # An AI call keeps its channel, category and callee, so the
+                # carrier request is decided by the same AI stages.
+                channel = 'ai_voice'
             request = gate._request(
                 'twilio', channel, admitted.to, 'wrapper', admitted.res_model, admitted.res_id,
+                category=admitted.category if channel == 'ai_voice' else None,
                 sender=sender, company=env['res.company'].browse(admitted.company_id),
-                detail=(('resource', resource),))
+                detail=(('resource', resource),) + (admitted.detail if channel == 'ai_voice' else ()))
             decision = gate._decide(request, raising=True, coverage_hits=coverage)
             gate._record_execution(decision['decision_id'], 'twilio', resource, 'wrapper')
             return

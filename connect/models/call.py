@@ -103,6 +103,7 @@ class Call(models.Model):
     voicemail_url = fields.Char(readonly=True, help='Address of the voicemail the caller left.')
     voicemail_recording_id = fields.Many2one(
         'connect.recording', string='Voicemail recording', ondelete='set null', readonly=True, copy=False,
+        index='btree_not_null',
         help='The recording that holds the voicemail audio, when Connect keeps it.')
     voicemail_duration = fields.Integer(readonly=True, help='Length of the voicemail in seconds.')
     voicemail_icon = fields.Html(compute='_get_voicemail_icon', string='V', store=True,

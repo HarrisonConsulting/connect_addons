@@ -406,6 +406,7 @@ class Call(models.Model):
             ]
         vals_list = [self._guard_card_text(vals, 'connect.call create') for vals in vals_list]
         return super().create(vals_list)
+
     @api.depends('routing_company_id', 'partner.company_id', 'caller_user', 'answered_user')
     def _compute_call_company(self):
         for call in self:

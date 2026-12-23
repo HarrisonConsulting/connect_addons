@@ -177,6 +177,10 @@ class TestMessage(ConnectTestCase):
                 dict(values, from_number=other, sender_user=self.env.user.id),
             ])
             self.assertEqual(rows.mapped('direction'), ['outgoing', 'incoming', 'incoming', 'outgoing'])
+            # Recompute alone: other modules read the lines when a row is made.
+            lines.reset_mock()
+            self.env.add_to_compute(self.Message._fields['direction'], rows)
+            rows.flush_recordset(['direction'])
             lines.assert_called_once()
             rows[1].from_number = own
             self.assertEqual(rows[1].direction, 'outgoing')

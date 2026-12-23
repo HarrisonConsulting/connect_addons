@@ -8,7 +8,7 @@ from .common import LearningCase
 class TestSpanPickerTour(LearningCase, HttpCase):
 
     def test_add_masks_the_selection(self):
-        record = self.recording(transcript='please take banana split today')
+        record = self.recording(transcript='please take one two today')
         action = self.env.ref('connect_learning.action_learning_review_recording')
         self.start_tour(
             '/odoo/action-%s/%s' % (action.id, record.id),

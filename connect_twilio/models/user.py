@@ -63,13 +63,15 @@ class User(models.Model):
 
     @api.model
     def _twilio_is_only_provider(self):
-        """True when Twilio is the only provider a person can place calls on.
+        """True when no other carrier takes over the web phone.
 
         Every carrier module adds its key to connect.user.originate_provider,
-        so a carrier this module has never heard of still counts.
+        so a carrier this module has never heard of still counts. APIdaze is a
+        calling line a person holds beside their Twilio web phone, so it does
+        not turn that phone off.
         """
         providers = self._fields['originate_provider'].get_values(self.env)
-        return not set(providers).difference({'twilio'})
+        return not set(providers).difference({'twilio', 'apidaze'})
 
     @api.model
     def _pbx_number_fields(self):

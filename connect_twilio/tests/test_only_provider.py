@@ -19,3 +19,7 @@ class TestOnlyProvider(TransactionCase):
         for other in ('freeswitch', 'a_carrier_added_later'):
             with self.subTest(other=other), self._with_providers(['twilio', other]):
                 self.assertFalse(self.env['connect.user']._twilio_is_only_provider())
+
+    def test_an_apidaze_line_leaves_the_twilio_phone_on(self):
+        with self._with_providers(['twilio', 'apidaze']):
+            self.assertTrue(self.env['connect.user']._twilio_is_only_provider())

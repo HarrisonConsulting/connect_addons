@@ -116,6 +116,8 @@ class ResConfigSettings(models.TransientModel):
     connect_redaction_fill = fields.Selection(
         [('tone', 'Tone'), ('silence', 'Silence')],
         string='Removed audio sounds like',
+        default='tone',
+        required=True,
         help='What replaces a removed stretch of audio. A tone tells a listener '
              'something was removed; silence leaves a gap.',
     )

@@ -160,6 +160,8 @@
                 <filter name="missed" string="Missed"
                         domain="[('status', 'in', ('no-answer', 'busy', 'canceled'))]"/>
                 <filter name="has_voicemail" string="Voicemail" domain="[('voicemail_icon', '!=', '')]"/>
+                <filter name="voicemail_card_data" string="Voicemail audio holds card data"
+                        domain="[('voicemail_card_data', '=', True)]"/>
                 <filter name="has_recording" string="Has Recording" domain="[('recording_ids', '!=', False)]"/>
                 <group>
                     <filter name="by_partner" string="Partner" context="{'group_by': 'partner'}"/>

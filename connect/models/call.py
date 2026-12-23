@@ -81,6 +81,9 @@ class Call(models.Model):
     voicemail_duration = fields.Integer(readonly=True, help='Length of the voicemail in seconds.')
     voicemail_icon = fields.Html(compute='_get_voicemail_icon', string='V', store=True,
         help='Icon shown in lists when the caller left a voicemail.')
+    voicemail_card_data = fields.Boolean(
+        string='Voicemail audio holds card data', readonly=True, copy=False, index=True,
+        help='The voicemail transcript held card data. The voicemail audio is not silenced.')
     voicemail_widget = fields.Html(compute='_get_voicemail_widget', string='VoiceMail', sanitize=False,
         help='Player for the voicemail.')
     ref = fields.Reference(selection=[('res.partner', 'Partner')], compute='_get_ref',
@@ -334,14 +337,19 @@ class Call(models.Model):
                 vals if vals.get('tool_id') else {**vals, 'tool_id': tool_id}
                 for vals in vals_list
             ]
-        Recording = self.env['connect.recording']
-        vals_list = [
-            Recording._mask_card_fields(vals, 'connect.call create')[0] for vals in vals_list]
+        vals_list = [self._guard_card_text(vals, 'connect.call create') for vals in vals_list]
         return super().create(vals_list)
 
     def write(self, vals):
-        vals = self.env['connect.recording']._mask_card_fields(vals, 'connect.call write')[0]
-        return super().write(vals)
+        return super().write(self._guard_card_text(vals, 'connect.call write'))
+
+    @api.model
+    def _guard_card_text(self, vals, writer):
+        """Mask card data and remember that the voicemail audio holds it."""
+        vals, hits = self.env['connect.recording']._mask_card_fields(vals, writer)
+        if 'voicemail_transcript' in hits:
+            vals = dict(vals, voicemail_card_data=True)
+        return vals
 
     @api.model
     def process_call_event(self, channel, error_data=None):

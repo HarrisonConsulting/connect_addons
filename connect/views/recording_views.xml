@@ -36,6 +36,10 @@
                     <button name="action_redact_now" type="object"
                             string="Silence now" groups="connect.group_admin"
                             invisible="redaction_state not in ('pending', 'failed')"/>
+                    <button name="action_clear_unplaced_card_data" type="object"
+                            string="Dismiss unplaced card data" groups="connect.group_admin"
+                            confirm="The audio is not silenced for this card data. Dismiss it only once it has been dealt with."
+                            invisible="card_scan_state != 'unplaced'"/>
                     <field name="status" widget="badge" invisible="not status"
                            decoration-danger="status == 'failed'"/>
                     <field name="redaction_state" widget="badge"
@@ -158,6 +162,8 @@
                         domain="[('card_scan_state', 'in', ('found', 'unplaced'))]"/>
                 <filter name="card_unplaced" string="Card data not placed in audio"
                         domain="[('card_scan_state', '=', 'unplaced')]"/>
+                <filter name="card_error" string="Card check did not finish"
+                        domain="[('card_scan_state', '=', 'error')]"/>
                 <group>
                     <filter name="by_partner" string="Partner" context="{'group_by': 'partner'}"/>
                     <filter name="by_caller" string="Caller User" context="{'group_by': 'caller_user'}"/>

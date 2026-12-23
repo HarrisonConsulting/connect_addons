@@ -13,8 +13,8 @@ from tempfile import NamedTemporaryFile
 from odoo import _, fields, models, api, SUPERUSER_ID
 from odoo.exceptions import AccessError, ValidationError
 
-from .card_guard import (DATA_REMOVED, DETECTOR_VERSION, WITHHELD, Token, mask_chunks, mask_html, mask_text,
-                         merge_intervals, merge_spans, place, scan)
+from .card_guard import (DATA_REMOVED, DETECTOR_VERSION, PAD_AFTER_MS, PAD_BEFORE_MS, WITHHELD, Token,
+                         mask_chunks, mask_html, mask_text, merge_intervals, merge_spans, place, scan)
 from .carrier_copy import PROVIDER_DELETE_BATCH, redact_urls
 from .media_fetch import RECORDING_MAX_BYTES, audio_content_type, fetch_trusted_media, sniffed_audio_type
 from .media_html import audio_player, placeholder
@@ -40,6 +40,12 @@ REDACTION_BACKOFF = (
 UNPLACED_NOTE = 'card data found in text but not placed in audio'
 # A recording whose card check failed is tried again no sooner than this.
 CARD_RETRY_WAIT = timedelta(hours=1)
+# Failed card checks after which a recording is left for a person.
+MAX_CARD_ATTEMPTS = 5
+# Every stored field that holds speech text.
+CARD_TEXT_FIELDS = (
+    'transcript', 'summary', 'voicemail_transcript',
+    'elevenlabs_transcript', 'elevenlabs_summary')
 TONE_HZ = 1000
 TONE_DBFS = -20
 REASON_WORDS = {
@@ -173,6 +179,10 @@ class Recording(models.Model):
     card_detector_version = fields.Char(
         readonly=True, copy=False,
         help='Version of the card data detector that checked this recording.')
+    card_check_attempts = fields.Integer(
+        readonly=True, copy=False,
+        help='Card checks that failed since the last one that finished. '
+             'After five the recording is no longer retried.')
     card_span_ids = fields.One2many(
         'connect.recording.span', 'recording', string='Card data stretches', readonly=True,
         help='Where card data sits in the audio. No digits are kept.')
@@ -192,7 +202,8 @@ class Recording(models.Model):
         default='none', index=True, readonly=True, copy=False, tracking=True,
         help='none: no stretch to silence. pending: pause, stop or card data stretches '
              'the kept copies do not yet silence; audio is archived and served meanwhile. '
-             'silenced: every audio copy we keep is silenced to the current stretches. '
+             'silenced: every audio copy we keep is silenced to the current stretches; '
+             'a storage bucket that keeps object versions still holds the earlier one. '
              'failed: the last attempt failed, or card data could not be placed in the '
              'audio; it retries on a backoff and audio is archived and served meanwhile.',
     )
@@ -416,11 +427,27 @@ class Recording(models.Model):
         self._trigger_redaction_cron()
         return True
 
+    def action_clear_unplaced_card_data(self):
+        """A person has dealt with card data that no stretch of audio covers."""
+        if not self.env.user.has_group('connect.group_admin'):
+            raise AccessError(_('Only Connect administrators can dismiss card data.'))
+        for rec in self.sudo():
+            unplaced = rec.card_span_ids.filtered(lambda span: span.reason == 'unplaced')
+            if not unplaced:
+                continue
+            unplaced.unlink()
+            rec.write(rec._checked_values('found'))
+            rec._message_log(body=_(
+                'Card data that could not be placed in the audio was dismissed.'))
+            rec._mark_redaction_pending()
+        return True
+
     def _provider_delete_ready(self):
         return self.redaction_state in ('none', 'silenced')
 
     def write(self, vals):
         vals, hits = self._mask_card_fields(vals, 'connect.recording write')
+        vals = self._queue_withheld(vals)
         result = super().write(vals)
         if hits:
             self._record_backstop_hits(hits)
@@ -706,8 +733,8 @@ class Recording(models.Model):
                     continue
                 for number, segment in enumerate(segments):
                     if (segment.start_ms is None or segment.end_ms is None
-                            or segment.end_ms <= span['start_ms'] + 400
-                            or segment.start_ms >= span['end_ms'] - 600):
+                            or segment.end_ms <= span['start_ms'] + PAD_BEFORE_MS
+                            or segment.start_ms >= span['end_ms'] - PAD_AFTER_MS):
                         continue
                     if not any(
                             hit.kind[:3] == span['reason'][:3]
@@ -746,14 +773,17 @@ class Recording(models.Model):
             'card_scan_state': state,
             'card_scanned_at': fields.Datetime.now(),
             'card_detector_version': DETECTOR_VERSION,
+            'card_check_attempts': 0,
         }
 
     def _check_failed_values(self, error):
-        """A recording whose card check failed stays queued for a later try."""
+        """A recording whose card check failed stays queued for a few tries."""
         # The exception type only: its message may quote the text.
         logger.warning('Card check did not finish for recording %s: %s',
                        self.id, type(error).__name__)
-        return dict(self._checked_values('error'), transcription_pending=True)
+        attempts = self.card_check_attempts + 1
+        return dict(self._checked_values('error'), card_check_attempts=attempts,
+                    transcription_pending=attempts < MAX_CARD_ATTEMPTS)
 
     def _scan_for_card_data(self):
         """Transcribe to find card data only; keep spans, never the text."""
@@ -800,8 +830,9 @@ class Recording(models.Model):
         except Exception as e:
             logger.exception(f'Transcribe error: {e}')
             result['transcription_error'] = redact_urls(str(e))[:200]
-            if self.card_scan_state == 'error':
-                result.update(card_scanned_at=fields.Datetime.now(), transcription_pending=True)
+            if (guard and 'card_scan_state' not in result
+                    and self.card_scan_state in ('not_scanned', 'error')):
+                result.update(self._check_failed_values(e))
         finally:
             result.setdefault('transcription_pending', False)
             self.write(result)
@@ -1025,7 +1056,7 @@ class Recording(models.Model):
     def create(self, vals_list):
         guarded = [
             self._mask_card_fields(vals, 'connect.recording create') for vals in vals_list]
-        vals_list = [vals for vals, _hits in guarded]
+        vals_list = [self._queue_withheld(vals) for vals, _hits in guarded]
         if self.env.context.get('skip_transcription'):
             recs = super().create(vals_list)
         else:
@@ -1057,22 +1088,22 @@ class Recording(models.Model):
         blocks a provider webhook. Each recording is committed
         independently so one failure does not roll back the batch.
         """
+        # The first silencing attempt for pause and stop finishes first, so
+        # the audio sent for transcription is the silenced one. Recordings
+        # waiting for it do not use up the batch.
         pending = self.search([
             ('transcription_pending', '=', True),
             '|', ('card_scan_state', '!=', 'error'),
             ('card_scanned_at', '<', fields.Datetime.now() - CARD_RETRY_WAIT),
-        ], limit=limit)
-        for rec in pending:
-            # Let the first silencing attempt for pause and stop finish, so
-            # the audio sent for transcription is the silenced one.
-            if rec.redaction_state == 'pending' and rec._mark_spans():
-                continue
+        ]).filtered(
+            lambda rec: not (rec.redaction_state == 'pending' and rec._mark_spans()))
+        for rec in pending[:limit]:
             try:
                 rec._process_pending_transcription()
-            except Exception:
+            except Exception as error:
                 logger.exception('Cron transcript error for recording %s', rec.id)
                 if rec.exists() and rec.card_scan_state == 'error':
-                    rec.card_scanned_at = fields.Datetime.now()
+                    rec.write(rec._check_failed_values(error))
             # Clear the flag whether or not it succeeded: transcribe_recording
             # records the transcript or the error, and a single attempt
             # avoids an unbounded retry loop. Only a card check that did not
@@ -1107,8 +1138,7 @@ class Recording(models.Model):
     @api.model
     def _mask_card_fields(self, vals, writer):
         """``(vals with card data masked, {field: hits})``."""
-        fields_present = [
-            name for name in ('transcript', 'summary', 'voicemail_transcript') if vals.get(name)]
+        fields_present = [name for name in CARD_TEXT_FIELDS if vals.get(name)]
         if not fields_present or not self._card_guard_enabled():
             return vals, {}
         vals, found = dict(vals), {}
@@ -1128,13 +1158,22 @@ class Recording(models.Model):
             logger.warning('Card data masked on %s, field %s', writer, ', '.join(found))
         return vals, found
 
+    @api.model
+    def _queue_withheld(self, vals):
+        """Queue a new card check for text the write backstop had to withhold."""
+        if 'card_scan_state' in vals or WITHHELD not in (
+                vals.get('transcript'), vals.get('summary')):
+            return vals
+        return dict(vals, card_scan_state='error', card_scanned_at=fields.Datetime.now(),
+                    transcription_pending=True)
+
     def _record_backstop_hits(self, found):
-        """Flag audio that holds card data for which no time is known."""
-        kinds = {hit.kind for hits in found.values() for hit in hits}
+        """Flag audio that holds card data for which no time is known.
+
+        A stored stretch of the same kind may be another number, so every
+        finding in a later text is unplaced.
+        """
         for rec in self:
-            placed = set(rec.sudo().card_span_ids.mapped('reason'))
-            if kinds <= placed:
-                continue
             state = rec._store_card_spans(
                 [{'reason': 'unplaced', 'placed_by': 'none', 'confidence': 'low'}],
                 origin='backstop')

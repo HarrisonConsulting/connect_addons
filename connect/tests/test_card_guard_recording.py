@@ -2,6 +2,7 @@
 """Card data through transcription, silencing and later text writes."""
 import base64
 import io
+import re
 import wave
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -9,7 +10,9 @@ from unittest.mock import MagicMock, patch
 from odoo import fields
 from odoo.tests import TransactionCase, tagged
 
-from odoo.addons.connect.models.card_guard import WITHHELD
+from markupsafe import Markup
+
+from odoo.addons.connect.models.card_guard import WITHHELD, mask_html
 
 LOGGER = 'odoo.addons.connect.models.recording'
 CARD = ['my', 'card', 'number', 'is', '4111', '1111', '1111', '1111', 'thank', 'you']
@@ -79,7 +82,9 @@ class TestCardGuardRecording(TransactionCase):
 
     def _assert_clean_text(self, *values):
         for value in values:
-            self.assertNotIn('4111', str(value or ''))
+            text = re.sub(r'\[[^\]]*\]|\d{1,2}:\d{2}:\d{2}', '|', str(value or ''))
+            self.assertNotRegex(re.sub(r'(?<=\d)[ -]+(?=\d)', '', text), r'\d{5}|4111')
+            self.assertNotIn('one one', text)
 
     def test_only_masked_text_is_summarized_and_stored(self):
         call = self._call()
@@ -198,3 +203,85 @@ class TestCardGuardRecording(TransactionCase):
         recording = self._recording()
         recording.write({'transcript': 'card 4111 1111 1111 1111'})
         self.assertIn('4111', recording.transcript)
+
+    def test_a_second_number_written_later_is_unplaced(self):
+        recording = self._recording()
+        self._transcribe(recording)
+        with self.assertLogs(LOGGER, 'WARNING'):
+            recording.write({'transcript': 'card 5555 5555 5555 4444'})
+        self.assertEqual(recording.card_scan_state, 'unplaced')
+        self.assertIn('unplaced', recording.card_span_ids.mapped('reason'))
+
+    def test_dismissing_unplaced_card_data_ends_the_retries(self):
+        recording = self._recording()
+        with self.assertLogs(LOGGER, 'WARNING'):
+            recording.write({'transcript': 'card 4111 1111 1111 1111'})
+        self.assertEqual(recording.redaction_state, 'failed')
+        recording.with_user(self.env.ref('base.user_admin')).action_clear_unplaced_card_data()
+        self.assertFalse(recording.card_span_ids)
+        self.assertEqual(recording.card_scan_state, 'found')
+        self.assertEqual(recording.redaction_state, 'none')
+
+    def test_a_provider_failure_is_retried_then_left_in_error(self):
+        self.client.audio.transcriptions.create.side_effect = RuntimeError('too large')
+        recording = self._recording()
+        for attempt in range(1, 6):
+            with self.assertLogs(LOGGER, 'WARNING'):
+                recording._scan_for_card_data()
+            self.assertEqual(recording.card_scan_state, 'error')
+            self.assertEqual(recording.card_check_attempts, attempt)
+            self.assertEqual(recording.transcription_pending, attempt < 5)
+
+    def test_a_failed_transcription_is_not_left_unscanned(self):
+        self.client.audio.transcriptions.create.side_effect = RuntimeError('unavailable')
+        recording = self._recording()
+        with self.assertLogs(LOGGER, 'WARNING'):
+            self._transcribe(recording)
+        self.assertEqual(recording.card_scan_state, 'error')
+        self.assertTrue(recording.transcription_pending)
+
+    def test_text_the_backstop_withholds_is_queued_again(self):
+        recording = self._recording()
+        with patch('odoo.addons.connect.models.recording.mask_text',
+                   side_effect=RuntimeError('4111')), \
+                self.assertLogs(LOGGER, 'WARNING'):
+            recording.write({'transcript': 'card 4111 1111 1111 1111'})
+        self.assertEqual(recording.transcript, WITHHELD)
+        self.assertEqual(recording.card_scan_state, 'error')
+        self.assertTrue(recording.transcription_pending)
+
+    def test_the_cron_skip_for_marks_does_not_use_up_the_batch(self):
+        call = self._call()
+        held = self._recording(call=call.id, start_time=fields.Datetime.now())
+        self.env['connect.recording.mark'].create({
+            'call': call.id, 'kind': 'stop', 'occurred_at': held.start_time})
+        other = self._recording()
+        (held + other).write({'transcription_pending': True})
+        held.with_context(recording_redaction=True).write({'redaction_state': 'pending'})
+        self.env['connect.recording'].search([
+            ('id', 'not in', (held + other).ids)]).write({'transcription_pending': False})
+        with patch.object(self.env.cr, 'commit'):
+            self.env['connect.recording']._cron_transcribe_recordings(limit=1)
+        self.assertTrue(held.transcription_pending)
+        self.assertFalse(other.transcription_pending)
+
+    def test_a_voicemail_write_marks_the_call(self):
+        call = self._call()
+        with self.assertLogs(LOGGER, 'WARNING'):
+            vals = call._guard_card_text(
+                {'voicemail_transcript': 'card 4111 1111 1111 1111'}, 'test')
+        self.assertTrue(vals['voicemail_card_data'])
+        self.assertEqual(vals['voicemail_transcript'], 'card [card ending 1111]')
+
+    def test_other_providers_speech_fields_are_masked(self):
+        with self.assertLogs(LOGGER, 'WARNING'):
+            vals, hits = self.env['connect.recording']._mask_card_fields({
+                'elevenlabs_transcript': 'user: card 4111 1111 1111 1111',
+                'elevenlabs_summary': 'Card 4111111111111111.'}, 'test')
+        self.assertEqual(sorted(hits), ['elevenlabs_summary', 'elevenlabs_transcript'])
+        self._assert_clean_text(*vals.values())
+
+    def test_markup_stays_markup(self):
+        masked = mask_html(Markup('<p>card 4111 1111 1111 1111</p>'))[0]
+        self.assertIsInstance(masked, Markup)
+        self.assertEqual(masked, '<p>card [card ending 1111]</p>')

@@ -96,6 +96,21 @@ class TestRecordingTranscriptionErrors(ConnectTestCase):
         self.assertIn('timed out', rec.transcription_error)
         self.assertFalse(rec.transcript)
 
+    def test_the_stored_reason_is_readable_and_holds_no_secret(self):
+        """A person can tell one failure from another without the URL's secret."""
+        rec = self._create_recording(sid='RE_reason_' + 'r' * 22)
+        error = TimeoutError(
+            'timed out fetching https://user:hunter2@media.example/a.mp3?sig=abc123')
+
+        with self.assertLogs('odoo.addons.connect.models.recording', 'WARNING') as logs:
+            reason = rec._analysis_error('Transcription', error)
+
+        self.assertNotIn('hunter2', ''.join(logs.output))
+        self.assertIn('TimeoutError', reason)
+        self.assertIn('timed out', reason)
+        self.assertNotIn('hunter2', reason)
+        self.assertNotIn('abc123', reason)
+
     def test_transcription_file_too_large(self):
         """Transcription rejects files over 26MB limit."""
         self.skipTest(

@@ -5,6 +5,7 @@ import math
 import mimetypes
 import os
 import re
+import traceback
 import wave
 from dataclasses import replace
 from datetime import timedelta
@@ -954,14 +955,18 @@ class Recording(models.Model):
             return {'transcription_error': self._analysis_error('Summary', e)}
 
     def _analysis_error(self, operation, error):
-        """The stored error is generic; the log keeps the detail with URLs redacted.
+        """The reason kept on the record and in the log, free of secrets.
 
-        An exception message can carry a signed URL, a prompt or private text,
-        so the record shows only the operation and the exception type.
+        An exception message can carry a signed URL or card data, so URLs are
+        cut to their host and card data is masked. The traceback is logged as
+        frames only, because its last line repeats the raw message.
         """
-        message = '%s failed (%s)' % (operation, type(error).__name__)
-        logger.warning('%s for recording %s: %s', message, self.id, redact_urls(str(error))[:500])
-        return message
+        reason = mask_text(redact_urls(str(error)))[0]
+        message = '%s failed (%s): %s' % (operation, type(error).__name__, reason)
+        logger.warning(
+            '%s for recording %s: %s\n%s', operation, self.id, message[:500],
+            ''.join(traceback.format_tb(error.__traceback__)))
+        return message[:250]
 
     @api.model
     def _is_summarizable(self, transcript):

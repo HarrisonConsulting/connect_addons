@@ -120,3 +120,31 @@ class TestVoicemailFromRecording(TransactionCase):
         self.assertIn('502', self.recording.transcription_error)
         self.assertFalse(self.recording.transcription_retry_at)
         self.assertEqual(self.recording.card_scan_state, 'error')
+
+    def test_the_recording_transcript_is_taken_once_it_exists(self):
+        self.recording.write({'transcript': 'call me back after lunch'})
+        self._job()._transcribe_voicemail_job()
+        self.assertEqual(self.call.voicemail_transcript, 'call me back after lunch')
+        self.client.audio.transcriptions.create.assert_not_called()
+
+    def test_the_job_waits_while_the_recording_is_queued(self):
+        self.recording.write({'transcription_pending': True})
+        with self.assertRaises(RetryableJobError):
+            self._job()._transcribe_voicemail_job()
+        self.client.audio.transcriptions.create.assert_not_called()
+        self._job(retry=7)._transcribe_voicemail_job()
+        self.assertEqual(self.call.voicemail_transcript, 'call me back')
+
+    def test_a_recording_removed_after_transcription_leaves_its_transcript(self):
+        self.recording.write({'call': self.call.id, 'transcript': 'kept on the call'})
+        self.recording.unlink()
+        self.assertFalse(self.call.voicemail_recording_id)
+        self._job()._transcribe_voicemail_job()
+        self.assertEqual(self.call.voicemail_transcript, 'kept on the call')
+        self.client.audio.transcriptions.create.assert_not_called()
+
+    def test_a_transcribed_voicemail_is_not_transcribed_again(self):
+        self._job()._transcribe_voicemail_job()
+        self.call.write({'voicemail_url': self.call.voicemail_url})
+        self._job()._transcribe_voicemail_job()
+        self.client.audio.transcriptions.create.assert_called_once()

@@ -1,13 +1,18 @@
 import logging
 import os
+import re
 
 from odoo import api, fields, models
 
+from odoo.addons.connect.models.media_fetch import TransientMediaError
 from odoo.addons.connect.models.recording import MAX_TRANSCRIPTION_ATTEMPTS
 from odoo.addons.queue_job.exception import RetryableJobError
 from odoo.addons.queue_job.job import identity_exact
 
 logger = logging.getLogger(__name__)
+
+# The address get_attachment_media_url gives a voicemail one of our recordings holds.
+OWN_RECORDING_URL = re.compile(r'^/connect/recording/([0-9]+)$')
 
 
 class Call(models.Model):
@@ -38,7 +43,7 @@ class Call(models.Model):
         the call.
         """
         call = self.sudo().exists()
-        if not call.voicemail_url:
+        if not call.voicemail_url or (call.voicemail_transcript and not call.voicemail_transcription_error):
             return
         job = self.env['queue.job'].sudo().search(
             [('uuid', '=', self.env.context.get('job_uuid'))], limit=1)
@@ -84,15 +89,38 @@ class Call(models.Model):
             self.summary = result['summary']
             logger.info("Generated voicemail summary for call %s", self.id)
 
+    def _recording_transcript(self):
+        """The transcript the recording behind this voicemail already holds.
+
+        A recording removed after its transcription leaves that transcript on
+        the call.
+        """
+        self.ensure_one()
+        recording = self.sudo().voicemail_recording_id
+        if recording:
+            return '' if recording.transcription_error else recording.transcript or ''
+        own = OWN_RECORDING_URL.match(self.voicemail_url or '')
+        if own and self.transcript_recording_id == int(own.group(1)):
+            return self.transcript or ''
+        return ''
+
     def transcribe_voicemail(self, openai_api_key=None, retry_transient=False):
         """Transcribe voicemail using centralized OpenAI client and configurable model.
 
+        A voicemail whose recording has its transcript takes that transcript.
         With retry_transient, a transient service failure is raised and nothing
-        is stored.
+        is stored, and a recording still queued for its own transcription is
+        waited for.
         """
         result = {}
         temp_file_path = None
         try:
+            kept = self._recording_transcript()
+            if kept:
+                result.update(voicemail_transcript=kept, voicemail_transcription_error=False)
+                return
+            if retry_transient and self.sudo().voicemail_recording_id.transcription_pending:
+                raise TransientMediaError('The recording behind the voicemail is queued for transcription')
             client = self.env['connect.settings'].get_openai_client()
             if not client:
                 result['voicemail_transcription_error'] = 'OpenAI client not configured'

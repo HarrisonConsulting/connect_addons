@@ -6,6 +6,7 @@ import mimetypes
 import os
 import re
 import wave
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from tempfile import NamedTemporaryFile
@@ -13,7 +14,7 @@ from tempfile import NamedTemporaryFile
 from odoo import _, fields, models, api, SUPERUSER_ID
 from odoo.exceptions import AccessError, ValidationError
 
-from .card_guard import (DATA_REMOVED, DETECTOR_VERSION, PAD_AFTER_MS, PAD_BEFORE_MS, WITHHELD, Token,
+from .card_guard import (DATA_REMOVED, PAD_AFTER_MS, PAD_BEFORE_MS, WITHHELD, Token,
                          mask_chunks, mask_html, mask_text, merge_intervals, merge_spans, place, scan)
 from .carrier_copy import PROVIDER_DELETE_BATCH, redact_urls
 from .media_fetch import RECORDING_MAX_BYTES, audio_content_type, fetch_trusted_media, sniffed_audio_type
@@ -706,14 +707,20 @@ class Recording(models.Model):
         texts = [segment.text for segment in segments]
         rows = []
         if self._card_guard_enabled():
+            extra = self.env['connect.card.detector']._extra_detectors()
             word_hits = scan(words)
+            if extra:
+                word_hits += [
+                    replace(hit, learned=True)
+                    for hit in scan(words, extra) if hit not in word_hits]
             placed = []
             for hit in word_hits:
                 start, end = words[hit.first].start_ms, words[hit.last].end_ms
                 if start is not None and end is not None:
-                    placed.append(place(
-                        start, end, hit.kind, hit.confidence, 'word', duration_ms))
-            texts, text_hits = mask_chunks(texts)
+                    placed.append(dict(place(
+                        start, end, hit.kind, hit.confidence, 'word', duration_ms),
+                        learned=hit.learned))
+            texts, text_hits = mask_chunks(texts, extra)
             unplaced = set()
             for hit in text_hits:
                 start = segments[hit.first_chunk].start_ms
@@ -721,7 +728,9 @@ class Recording(models.Model):
                 if start is None or end is None:
                     unplaced.add(hit.kind)
                     continue
+                # A learned word span never stands in for a rule finding.
                 if not any(span['reason'] == hit.kind and span['placed_by'] == 'word'
+                           and (hit.learned or not span.get('learned'))
                            and span['start_ms'] < end and span['end_ms'] > start
                            for span in placed):
                     placed.append(place(
@@ -729,7 +738,7 @@ class Recording(models.Model):
             # A finding in the words that the text scan does not share leaves
             # the digits in that segment's text, so the text goes.
             for span in placed:
-                if span['placed_by'] != 'word':
+                if span['placed_by'] != 'word' or span.get('learned'):
                     continue
                 for number, segment in enumerate(segments):
                     if (segment.start_ms is None or segment.end_ms is None
@@ -737,7 +746,7 @@ class Recording(models.Model):
                             or segment.start_ms >= span['end_ms'] - PAD_AFTER_MS):
                         continue
                     if not any(
-                            hit.kind[:3] == span['reason'][:3]
+                            not hit.learned and hit.kind[:3] == span['reason'][:3]
                             and hit.first_chunk <= number <= hit.last_chunk
                             for hit in text_hits):
                         texts[number] = DATA_REMOVED
@@ -758,8 +767,9 @@ class Recording(models.Model):
         self.ensure_one()
         held = {
             (span.reason, span.start_ms, span.end_ms) for span in self.sudo().card_span_ids}
+        version = self.env['connect.card.detector']._detector_version()
         new = [
-            dict(row, recording=self.id, origin=origin, detector_version=DETECTOR_VERSION)
+            dict(row, recording=self.id, origin=origin, detector_version=version)
             for row in rows
             if (row['reason'], row.get('start_ms', 0), row.get('end_ms', 0)) not in held]
         if new:
@@ -772,7 +782,7 @@ class Recording(models.Model):
         return {
             'card_scan_state': state,
             'card_scanned_at': fields.Datetime.now(),
-            'card_detector_version': DETECTOR_VERSION,
+            'card_detector_version': self.env['connect.card.detector']._detector_version(),
             'card_check_attempts': 0,
         }
 
@@ -886,8 +896,9 @@ class Recording(models.Model):
         logger.info('Make summary!')
         try:
             guard = self._card_guard_enabled()
+            extra = self.env['connect.card.detector']._extra_detectors() if guard else []
             if guard:
-                transcript = mask_text(transcript)[0]
+                transcript = mask_text(transcript, extra)[0]
             model = self._get_completion_model()
             max_tokens = int(os.environ.get('OPENAI_COMPLETION_MAX_TOKENS', 4096))
             completion_params = {
@@ -920,7 +931,7 @@ class Recording(models.Model):
             response = client.chat.completions.create(**completion_params)
             logger.info('%s', response.usage)
             summary = response.choices[0].message.content.strip('\n\n')
-            return {'summary': mask_html(summary)[0] if guard else summary}
+            return {'summary': mask_html(summary, extra)[0] if guard else summary}
         except Exception as e:
             logger.exception(f'Summary error: {e}')
             return {'transcription_error': redact_urls(str(e))[:200]}
@@ -1142,10 +1153,11 @@ class Recording(models.Model):
         if not fields_present or not self._card_guard_enabled():
             return vals, {}
         vals, found = dict(vals), {}
+        extra = self.env['connect.card.detector']._extra_detectors()
         for name in fields_present:
             try:
                 mask = mask_html if name == 'summary' else mask_text
-                masked, hits = mask(vals[name])
+                masked, hits = mask(vals[name], extra)
             except Exception as error:
                 logger.warning('Card check did not finish on %s, field %s withheld: %s',
                                writer, name, type(error).__name__)

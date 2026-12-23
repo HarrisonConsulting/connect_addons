@@ -1,7 +1,7 @@
 # -*- encoding: utf-8 -*-
 {
     'name': 'Connect Enterprise',
-    'version': '19.0.1.2.16',
+    'version': '19.0.1.2.17',
     'author': 'Oduist, Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
     'license': 'Other proprietary',

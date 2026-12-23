@@ -738,7 +738,7 @@ class Recording(models.Model):
             # A finding in the words that the text scan does not share leaves
             # the digits in that segment's text, so the text goes.
             for span in placed:
-                if span['placed_by'] != 'word' or span.get('learned'):
+                if span['placed_by'] != 'word':
                     continue
                 for number, segment in enumerate(segments):
                     if (segment.start_ms is None or segment.end_ms is None
@@ -746,7 +746,8 @@ class Recording(models.Model):
                             or segment.start_ms >= span['end_ms'] - PAD_AFTER_MS):
                         continue
                     if not any(
-                            not hit.learned and hit.kind[:3] == span['reason'][:3]
+                            (span.get('learned') or not hit.learned)
+                            and hit.kind[:3] == span['reason'][:3]
                             and hit.first_chunk <= number <= hit.last_chunk
                             for hit in text_hits):
                         texts[number] = DATA_REMOVED

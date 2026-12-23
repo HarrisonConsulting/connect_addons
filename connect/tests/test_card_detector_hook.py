@@ -75,3 +75,32 @@ class TestCardDetectorHook(TransactionCase):
                 skip_transcription=True).create({'transcript': 'one banana please'})
             self.assertNotIn('banana', recording.transcript)
             self.assertEqual(recording.card_detector_version, '1+test.1')
+
+    def test_extra_detectors_run_once_over_masked_text(self):
+        calls = []
+
+        def next_word(tokens):
+            calls.append(len(tokens))
+            free = [i for i, token in enumerate(tokens) if not token.text.startswith('[')]
+            return [Hit('cvc', free[0], free[0], 'low')] if free else []
+
+        masked, _hits = card_guard.mask_text('one two three', [next_word])
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(masked, '[security code removed] two three')
+
+    def test_a_learned_word_finding_leaves_no_text_behind(self):
+        self.env['connect.settings'].sudo().set_param('card_guard', True)
+
+        def timed_only(tokens):
+            return [Hit('cvc', i, i, 'low') for i, token in enumerate(tokens)
+                    if token.text == 'banana' and token.start_ms is not None]
+
+        response = {
+            'words': [{'word': 'banana', 'start': 1.0, 'end': 1.5}],
+            'segments': [{'text': 'banana', 'start': 1.0, 'end': 1.5}],
+        }
+        detector = type(self.env['connect.card.detector'])
+        with patch.object(detector, '_extra_detectors', lambda self: [timed_only]):
+            lines, rows = self.env['connect.recording']._guard_transcript(response)
+        self.assertNotIn('banana', lines)
+        self.assertTrue(rows)

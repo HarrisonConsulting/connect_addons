@@ -620,14 +620,17 @@ def mask_chunks(chunks, extra=()):
     """Mask card data in consecutive pieces of one text, scanning across them.
 
     Returns the masked pieces and a ``TextHit`` per finding. The rules run
-    first, then the ``extra`` detectors on what the rules left, so they can
-    only add. Masking repeats until a scan finds nothing, so masking the
-    result again changes nothing.
+    first and repeat until they find nothing, so masking the result again
+    changes nothing. The ``extra`` detectors then run once on what the rules
+    left, so they can only add and a label they place draws no further ones.
     """
     found = []
     chunks = list(chunks)
-    for detect in (_scan_rules, *((_learned_scan(extra),) if extra else ())):
-        for _pass in range(MASK_PASSES):
+    scans = [(_scan_rules, MASK_PASSES)]
+    if extra:
+        scans.append((_learned_scan(extra), 1))
+    for detect, passes in scans:
+        for _pass in range(passes):
             tokens, places = _tokenize(chunks)
             hits = detect(tokens)
             if not hits:

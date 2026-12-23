@@ -4,6 +4,7 @@ import time
 
 from odoo import models, fields
 
+from odoo.addons.connect.models.card_guard import mask_text
 from odoo.addons.connect.models.carrier_copy import redact_urls
 
 logger = logging.getLogger(__name__)
@@ -64,7 +65,10 @@ class ConnectMessage(models.Model):
             segments = ''
             for s in transcript.segments:
                 segments += '{}\n'.format(s.text)
-            result['body'] = segments.strip()
+            body = segments.strip()
+            if self.env['connect.recording']._card_guard_enabled():
+                body = mask_text(body)[0]
+            result['body'] = body
         except Exception as e:
             logger.exception('Transcribe error:')
             result['transcription_error'] = redact_urls(str(e))[:200]

@@ -151,12 +151,13 @@ class TestVoicemailWebhook(HttpCase):
             data=b'RIFFxxxx')
 
         self.assertEqual(resp.status_code, 200)
-        call.invalidate_recordset(['voicemail_url', 'voicemail_duration'])
-        self.assertIn('/web/content?model=connect.recording', call.voicemail_url)
-        self.assertIn('field=recording_attachment', call.voicemail_url)
+        call.invalidate_recordset(['voicemail_url', 'voicemail_recording_id', 'voicemail_duration'])
+        recording = call.voicemail_recording_id
+        self.assertTrue(recording)
+        self.assertEqual(call.voicemail_url, '/connect/recording/%d' % recording.id)
         self.assertEqual(call.voicemail_duration, 12)
         self.assertIn('fa-envelope-o', call.voicemail_icon)
-        self.assertIn('/web/content?model=connect.recording', call.voicemail_widget)
+        self.assertIn('/connect/voicemail/%d' % call.id, call.voicemail_widget)
 
 
 @tagged('post_install', '-at_install', 'connect_freeswitch', 'voicemail')
@@ -191,6 +192,6 @@ class TestVoicemailCdrLink(TransactionCase):
         recording.invalidate_recordset(['call', 'channel'])
         self.assertEqual(recording.call, call)
         self.assertTrue(recording.channel)
-        self.assertIn('/web/content?model=connect.recording', call.voicemail_url)
-        self.assertIn('field=recording_attachment', call.voicemail_url)
+        self.assertEqual(call.voicemail_recording_id, recording)
+        self.assertEqual(call.voicemail_url, '/connect/recording/%d' % recording.id)
         self.assertEqual(call.voicemail_duration, 9)

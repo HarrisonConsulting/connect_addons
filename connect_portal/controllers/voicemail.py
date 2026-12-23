@@ -21,8 +21,8 @@ from odoo.http import request
 
 from .portal_base import PortalOwlController, portal_route_guard
 
-# Mirrors connect.controllers.main HTTP_API_TIMEOUT for provider media fetches.
 _logger = logging.getLogger(__name__)
+# Mirrors connect.controllers.main HTTP_API_TIMEOUT for provider media fetches.
 _MEDIA_TIMEOUT = 30
 
 

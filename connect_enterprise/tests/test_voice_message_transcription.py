@@ -5,6 +5,8 @@ from unittest.mock import MagicMock, patch
 
 from odoo.tests import TransactionCase, tagged
 
+from odoo.addons.connect.models.card_guard import Hit
+
 AUDIO = b'ID3 voice-message-bytes'
 URL = 'https://api.twilio.com/2010-04-01/Accounts/AC1/Messages/MM1/Media/ME1'
 
@@ -44,6 +46,19 @@ class TestVoiceMessageTranscription(TransactionCase):
         sent = self.openai.audio.transcriptions.create.call_args.kwargs['file']
         self.assertEqual(sent[1], AUDIO)
 
+    def test_transcribed_body_passes_through_the_extra_detectors(self):
+        self.env['connect.settings'].sudo().set_param('card_guard', True)
+
+        def there(tokens):
+            return [Hit('cvc', i, i, 'low') for i, token in enumerate(tokens)
+                    if token.text == 'there']
+
+        with patch.object(
+                type(self.env['connect.card.detector']), '_extra_detectors',
+                lambda self: [there]):
+            values = self._receive()
+        self.assertNotIn('there', values['body'])
+
     def test_message_without_audio_media_is_not_transcribed(self):
         with patch.object(
                 type(self.env['connect.settings']), '_is_trusted_media_url',
@@ -82,7 +97,7 @@ class TestVoiceMessageTranscription(TransactionCase):
         values = self._receive()
         self.assertEqual(self.openai.audio.transcriptions.create.call_count, 3)
         self.assertIn('503', values['transcription_error'])
-        self.assertNotIn('body', values)
+        self.assertFalse(values.get('body'))
 
     def test_client_error_is_not_retried(self):
         self.openai.audio.transcriptions.create.side_effect = self._transient(400)

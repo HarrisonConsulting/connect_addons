@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="ir_cron_learning_finetune" model="ir.cron">
+        <field name="name">Connect Learning: propose a fine-tuned version</field>
+        <field name="model_id" ref="model_connect_learning_model"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_finetune()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">weeks</field>
+    </record>
+
+    <record id="ir_cron_learning_retry_recording" model="ir.cron">
+        <field name="name">Connect Learning: re-check recordings</field>
+        <field name="model_id" ref="connect.model_connect_recording"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_learning_retry()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">hours</field>
+    </record>
+
+    <record id="ir_cron_learning_retry_call" model="ir.cron">
+        <field name="name">Connect Learning: re-check calls</field>
+        <field name="model_id" ref="connect.model_connect_call"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_learning_retry()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">hours</field>
+    </record>
+
+    <record id="ir_cron_learning_cluster" model="ir.cron">
+        <field name="name">Connect Learning: group recent calls</field>
+        <field name="model_id" ref="model_connect_learning_cluster_run"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_cluster(days=90)</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">months</field>
+    </record>
+</odoo>

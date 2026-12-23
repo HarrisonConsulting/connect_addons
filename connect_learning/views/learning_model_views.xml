@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_learning_model_list" model="ir.ui.view">
+        <field name="name">view_learning_model_list</field>
+        <field name="model">connect.learning.model</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="kind"/>
+                <field name="state" widget="badge" decoration-success="state == 'promoted'" decoration-danger="state == 'failed'"/>
+                <field name="recall"/>
+                <field name="rule_recall"/>
+                <field name="precision"/>
+                <field name="union_precision"/>
+                <field name="promoted_at"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_learning_model_form" model="ir.ui.view">
+        <field name="name">view_learning_model_form</field>
+        <field name="model">connect.learning.model</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_train" type="object" string="Train" class="btn-primary" invisible="state not in ('draft', 'failed')" groups="connect_learning.group_learning_manager"/>
+                    <button name="action_promote" type="object" string="Put in use" class="btn-primary" invisible="state not in ('trained', 'retired')" groups="connect_learning.group_learning_manager"/>
+                    <button name="action_evaluate" type="object" string="Evaluate" invisible="state in ('draft', 'training')" groups="connect_learning.group_learning_manager"/>
+                    <button name="action_revert_to_previous" type="object" string="Revert to previous" invisible="state != 'promoted'" groups="connect_learning.group_learning_manager"/>
+                    <button name="action_retire" type="object" string="Retire" invisible="state != 'promoted'" groups="connect_learning.group_learning_manager"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,training,trained,promoted"/>
+                </header>
+                <sheet>
+                    <div class="oe_title"><h1><field name="name"/></h1></div>
+                    <group>
+                        <group string="Training">
+                            <field name="kind" readonly="state != 'draft'"/>
+                            <field name="seed" readonly="state != 'draft'"/>
+                            <field name="parent_id"/>
+                            <field name="data_scope"/>
+                            <field name="dataset_hash"/>
+                            <field name="threshold"/>
+                        </group>
+                        <group string="On the test set">
+                            <field name="recall"/>
+                            <field name="precision"/>
+                            <field name="f1"/>
+                            <field name="rule_recall"/>
+                            <field name="rule_precision"/>
+                            <field name="union_recall"/>
+                            <field name="union_precision"/>
+                        </group>
+                        <group string="Use">
+                            <field name="promoted_at"/>
+                            <field name="promoted_by"/>
+                            <field name="promotion_note"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                        </group>
+                    </group>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_learning_model" model="ir.actions.act_window">
+        <field name="name">Classifiers</field>
+        <field name="path">learning-model</field>
+        <field name="res_model">connect.learning.model</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+</odoo>

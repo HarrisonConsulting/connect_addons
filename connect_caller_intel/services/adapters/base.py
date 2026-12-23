@@ -13,6 +13,10 @@ class AdapterError(Exception):
     """Transient failure; the job is retried."""
 
 
+class AdapterRefused(AdapterError):
+    """The source refuses the credential or the account; a person has to act."""
+
+
 class AdapterThrottled(AdapterError):
     """The source is paced; retry after ``seconds`` without counting a failure."""
 
@@ -64,7 +68,8 @@ class Adapter:
         except requests.RequestException as exc:
             raise AdapterError(str(exc)) from exc
         if response.status_code in (401, 403):
-            raise AdapterError("%s rejected the credential (%s)" % (self.code, response.status_code))
+            raise AdapterRefused(
+                "%s rejected the credential (%s)" % (self.code, response.status_code))
         if response.status_code == 429 or response.status_code >= 500:
             raise AdapterError("%s returned %s" % (self.code, response.status_code))
         response.raise_for_status()
@@ -122,8 +127,7 @@ class KeyedAdapter(Adapter):
     def _request(self, method, url, **kwargs):
         try:
             return super()._request(method, url, **kwargs)
-        except AdapterError as exc:
-            if 'rejected the credential' in str(exc):
-                _logger.warning("Caller intel source %s: the key in %s was rejected",
-                                self.code, self.param)
+        except AdapterRefused:
+            _logger.warning("Caller intel source %s: the key in %s was rejected",
+                            self.code, self.param)
             raise

@@ -88,6 +88,7 @@ class Hit:
     confidence: str = 'high'
     brand: str = None
     last4: str = None
+    learned: bool = False
 
 
 @dataclass
@@ -96,6 +97,7 @@ class TextHit:
     first_chunk: int
     last_chunk: int
     confidence: str
+    learned: bool = False
 
 
 @dataclass
@@ -415,8 +417,36 @@ def _tail_hits(digits):
     return [_hit_over('cvc', digits)]
 
 
-def scan(tokens):
-    """Card data in ``tokens``, as ``Hit`` rows ordered by position."""
+def scan(tokens, extra=()):
+    """Card data in ``tokens``, as ``Hit`` rows ordered by position.
+
+    Each ``extra`` detector is a callable ``tokens -> [Hit]``. Their hits add
+    to the rule hits and never remove or narrow one.
+    """
+    hits = _scan_rules(tokens)
+    if not extra:
+        return hits
+    return _union(hits, [hit for detector in extra for hit in detector(tokens)])
+
+
+def _union(rules, others):
+    """``rules`` widened by overlapping hits of their kind, plus the rest."""
+    hits = [Hit(**vars(hit)) for hit in rules]
+    added = []
+    for other in others:
+        overlapping = [hit for hit in hits if hit.kind == other.kind
+                       and hit.first <= other.last and other.first <= hit.last]
+        if not overlapping:
+            added.append(Hit(other.kind, other.first, other.last, other.confidence, learned=True))
+            continue
+        for hit in overlapping:
+            hit.first = min(hit.first, other.first)
+            hit.last = max(hit.last, other.last)
+    return sorted(hits + added, key=lambda hit: (hit.first, _PRIORITY[hit.kind], hit.learned))
+
+
+def _scan_rules(tokens):
+    """Card data the rules find in ``tokens``."""
     words = _words(tokens)
     runs = _runs(tokens, words)
     card = _find_triggers(words, _CARD_TRIGGERS)
@@ -542,7 +572,7 @@ def _tokenize(chunks):
         for match in _TOKEN_RE.finditer(chunk):
             if _TIMESTAMP_RE.match(match.group()):
                 continue
-            tokens.append(Token(match.group()))
+            tokens.append(Token(match.group(), segment=number))
             places.append((number, match.start(), match.end()))
     return tokens, places
 
@@ -552,7 +582,11 @@ def _combine(hits):
     combined = []
     for hit in hits:
         if combined and hit.first <= combined[-1].last:
-            combined[-1].last = max(combined[-1].last, hit.last)
+            held = combined[-1]
+            if held.learned and not hit.learned:
+                held.kind, held.confidence = hit.kind, hit.confidence
+                held.brand, held.last4, held.learned = hit.brand, hit.last4, False
+            held.last = max(held.last, hit.last)
             continue
         combined.append(Hit(**vars(hit)))
     return combined
@@ -582,37 +616,62 @@ def _replace(chunks, places, hits):
     return out
 
 
-def mask_chunks(chunks):
+def mask_chunks(chunks, extra=()):
     """Mask card data in consecutive pieces of one text, scanning across them.
 
-    Returns the masked pieces and a ``TextHit`` per finding. Masking repeats
-    until a scan finds nothing, so masking the result again changes nothing.
+    Returns the masked pieces and a ``TextHit`` per finding. The rules run
+    first and repeat until they find nothing, so masking the result again
+    changes nothing. The ``extra`` detectors then run once on what the rules
+    left, so they can only add and a label they place draws no further ones.
     """
     found = []
     chunks = list(chunks)
-    for _pass in range(MASK_PASSES):
-        tokens, places = _tokenize(chunks)
-        hits = scan(tokens)
-        if not hits:
-            break
-        found.extend(TextHit(hit.kind, places[hit.first][0], places[hit.last][0], hit.confidence)
-                     for hit in hits)
-        chunks = _replace(chunks, places, hits)
+    scans = [(_scan_rules, MASK_PASSES)]
+    if extra:
+        scans.append((_learned_scan(extra), 1))
+    for detect, passes in scans:
+        for _pass in range(passes):
+            tokens, places = _tokenize(chunks)
+            hits = detect(tokens)
+            if not hits:
+                break
+            found.extend(
+                TextHit(hit.kind, places[hit.first][0], places[hit.last][0],
+                        hit.confidence, hit.learned)
+                for hit in hits)
+            chunks = _replace(chunks, places, hits)
     return chunks, found
 
 
-def mask_text(text):
+def _learned_scan(extra):
+    """The ``extra`` detectors as one pass that leaves existing labels alone."""
+    def detect(tokens):
+        hits = []
+        for hit in _union([], [hit for detector in extra for hit in detector(tokens)]):
+            start = None
+            for index in range(hit.first, hit.last + 2):
+                free = index <= hit.last and not tokens[index].text.startswith('[')
+                if free and start is None:
+                    start = index
+                elif not free and start is not None:
+                    hits.append(Hit(hit.kind, start, index - 1, hit.confidence, learned=True))
+                    start = None
+        return sorted(hits, key=lambda hit: (hit.first, _PRIORITY[hit.kind]))
+    return detect
+
+
+def mask_text(text, extra=()):
     """``(masked text, hits)`` for a plain string."""
     if not text:
         return text, []
-    chunks, hits = mask_chunks([str(text)])
+    chunks, hits = mask_chunks([str(text)], extra)
     return (chunks[0] if hits else text), hits
 
 
-def mask_html(value):
+def mask_html(value, extra=()):
     """``mask_text`` over the text nodes of an HTML value only."""
     if not value or '<' not in str(value):
-        return mask_text(value)
+        return mask_text(value, extra)
     from lxml import etree, html
     from markupsafe import Markup
 
@@ -629,7 +688,7 @@ def mask_html(value):
     for event, element in etree.iterwalk(root, events=('start', 'end')):
         order[(element, 'text' if event == 'start' else 'tail')] = len(order)
     slots.sort(key=order.get)
-    chunks, hits = mask_chunks([getattr(element, name) for element, name in slots])
+    chunks, hits = mask_chunks([getattr(element, name) for element, name in slots], extra)
     if not hits:
         return value, []
     for (element, name), chunk in zip(slots, chunks):

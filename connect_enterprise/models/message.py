@@ -67,7 +67,8 @@ class ConnectMessage(models.Model):
                 segments += '{}\n'.format(s.text)
             body = segments.strip()
             if self.env['connect.recording']._card_guard_enabled():
-                body = mask_text(body)[0]
+                extra = self.env['connect.card.detector']._extra_detectors()
+                body = mask_text(body, extra)[0]
             result['body'] = body
         except Exception as e:
             logger.exception('Transcribe error:')

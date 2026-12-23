@@ -6,10 +6,10 @@ from odoo.exceptions import UserError
 from odoo.tests import TransactionCase, tagged
 from odoo.tools import mute_logger
 
-from odoo.addons.queue_job.exception import RetryableJobError
+from odoo.addons.queue_job.exception import FailedJobError, RetryableJobError
 
 from ..services.adapters import registry
-from ..services.adapters.base import Adapter, AdapterThrottled
+from ..services.adapters.base import Adapter, AdapterError, AdapterRefused, AdapterThrottled
 
 
 class FakeAdapter(Adapter):
@@ -85,6 +85,38 @@ class TestRefreshContract(TransactionCase):
         self.assertEqual(ctx.exception.seconds, 3)
         self.assertTrue(ctx.exception.ignore_retry)
         self.assertNotIn('fake_nanp', self.rep.source_checked_json or {})
+
+    def _job_on_its_last_attempt(self, error):
+        """A two-attempt lookup job whose first attempt has asked for a retry."""
+        self.adapter.error = error
+        job = self.rep.with_delay(max_retries=2)._refresh_source('fake_nanp')
+        with self.assertRaises(RetryableJobError):
+            job.perform()
+        job.store()
+        return job
+
+    def test_unreachable_source_ends_the_last_attempt_quietly(self):
+        """An unanswered source completes the job and keeps an error outcome to ask again."""
+        job = self._job_on_its_last_attempt(AdapterError('timed out'))
+        with self.assertLogs('odoo.addons.connect_caller_intel.models.reputation_refresh',
+                             level='WARNING'):
+            self.assertEqual(job.perform(), 'error')
+        self.assertEqual(self.rep.source_checked_json['fake_nanp']['outcome'], 'error')
+        self.assertFalse(self.rep._source_is_fresh(self.source, fields.Datetime.now()))
+
+    def test_refused_credential_fails_the_job(self):
+        """A refusal fails the job on its last attempt."""
+        job = self._job_on_its_last_attempt(AdapterRefused('rejected'))
+        with self.assertRaises(FailedJobError):
+            job.perform()
+
+    def test_error_outcome_keeps_the_last_answer_time(self):
+        """An error does not make a source look answered more recently than it was."""
+        self.rep.source_checked_json = {
+            'fake_nanp': {'at': '2026-01-01 00:00:00', 'outcome': 'found'}}
+        self.rep._record_outcome('fake_nanp', 'error')
+        self.assertEqual(self.rep.source_checked_json['fake_nanp'],
+                         {'at': '2026-01-01 00:00:00', 'outcome': 'error'})
 
     def test_identities_upsert_follow_top_confidence_and_clear(self):
         """Identities upsert by external_ref, drive the candidate name, and go on found=False."""

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_learning_redaction_list" model="ir.ui.view">
+        <field name="name">view_learning_redaction_list</field>
+        <field name="model">connect.learning.redaction</field>
+        <field name="arch" type="xml">
+            <list create="false" edit="false" delete="false">
+                <field name="applied_at"/>
+                <field name="model_id"/>
+                <field name="run_id"/>
+                <field name="source_model"/>
+                <field name="source_id"/>
+                <field name="field"/>
+                <field name="kind"/>
+                <field name="count" sum="Total"/>
+                <field name="span_ids" widget="many2many_tags" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_learning_redaction_pivot" model="ir.ui.view">
+        <field name="name">view_learning_redaction_pivot</field>
+        <field name="model">connect.learning.redaction</field>
+        <field name="arch" type="xml">
+            <pivot>
+                <field name="model_id" type="row"/>
+                <field name="kind" type="col"/>
+                <field name="count" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="action_learning_redaction" model="ir.actions.act_window">
+        <field name="name">Redactions</field>
+        <field name="path">learning-redaction</field>
+        <field name="res_model">connect.learning.redaction</field>
+        <field name="view_mode">list,pivot</field>
+    </record>
+
+</odoo>

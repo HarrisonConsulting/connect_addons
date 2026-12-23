@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="menu_learning_root" name="Learning" parent="connect.menu_connect_root"
+              sequence="70" groups="connect_learning.group_learning_reviewer"/>
+    <menuitem id="menu_learning_review_recording" name="Review recordings" parent="menu_learning_root"
+              action="action_learning_review_recording" sequence="10"/>
+    <menuitem id="menu_learning_review_call" name="Review calls" parent="menu_learning_root"
+              action="action_learning_review_call" sequence="20"/>
+    <menuitem id="menu_learning_feedback" name="Feedback" parent="menu_learning_root"
+              action="action_learning_feedback" sequence="30"/>
+    <menuitem id="menu_learning_model" name="Classifiers" parent="menu_learning_root"
+              action="action_learning_model" sequence="40"/>
+    <menuitem id="menu_learning_run" name="Runs" parent="menu_learning_root"
+              action="action_learning_run" sequence="50"/>
+    <menuitem id="menu_learning_redaction" name="Redactions" parent="menu_learning_root"
+              action="action_learning_redaction" sequence="60"/>
+    <menuitem id="menu_learning_backfill" name="Apply to stored calls" parent="menu_learning_root"
+              action="action_learning_backfill" sequence="70"
+              groups="connect_learning.group_learning_manager"/>
+    <menuitem id="menu_learning_cluster_run" name="Call clusterings" parent="menu_learning_root"
+              action="action_learning_cluster_run" sequence="80"
+              groups="connect_learning.group_learning_manager"/>
+    <menuitem id="menu_learning_cluster" name="Call clusters" parent="menu_learning_root"
+              action="action_learning_cluster" sequence="90"
+              groups="connect_learning.group_learning_manager"/>
+    <menuitem id="menu_learning_metrics" name="Service metrics" parent="menu_learning_root"
+              sequence="100" groups="connect_learning.group_learning_manager">
+        <menuitem id="menu_learning_metrics_volume" name="Volume by hour and outcome"
+                  action="action_learning_metrics_volume" sequence="10"/>
+        <menuitem id="menu_learning_metrics_duration" name="Duration by cluster"
+                  action="action_learning_metrics_duration" sequence="20"/>
+        <menuitem id="menu_learning_metrics_missed" name="Missed calls by hour"
+                  action="action_learning_metrics_missed" sequence="30"/>
+        <menuitem id="menu_learning_metrics_voicemail" name="Voicemail backlog"
+                  action="action_learning_metrics_voicemail" sequence="40"/>
+        <menuitem id="menu_learning_metrics_calls" name="All calls"
+                  action="action_learning_metrics_calls" sequence="50"/>
+    </menuitem>
+</odoo>

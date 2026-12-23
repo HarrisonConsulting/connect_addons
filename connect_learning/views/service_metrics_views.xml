@@ -1,0 +1,248 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_learning_member_list" model="ir.ui.view">
+        <field name="name">view_learning_member_list</field>
+        <field name="model">connect.learning.cluster.member</field>
+        <field name="arch" type="xml">
+            <list create="false">
+                <field name="call_id"/>
+                <field name="cluster_id"/>
+                <field name="outcome"/>
+                <field name="direction"/>
+                <field name="weekday"/>
+                <field name="hour"/>
+                <field name="duration"/>
+                <field name="queue_name" optional="hide"/>
+                <field name="wait_seconds" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_learning_member_search" model="ir.ui.view">
+        <field name="name">view_learning_member_search</field>
+        <field name="model">connect.learning.cluster.member</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="cluster_id"/>
+                <field name="outcome"/>
+                <filter name="latest" string="Latest clustering" domain="[('run_id.is_latest', '=', True), ('run_id.source', '=', 'call')]"/>
+                <filter name="incoming" string="Incoming" domain="[('direction', '=', 'incoming')]"/>
+                <filter name="unanswered" string="Not answered" domain="[('answered', '=', False)]"/>
+                <group>
+                    <filter name="group_cluster" string="Cluster" context="{'group_by': 'cluster_id'}"/>
+                    <filter name="group_hour" string="Hour" context="{'group_by': 'hour'}"/>
+                    <filter name="group_weekday" string="Weekday" context="{'group_by': 'weekday'}"/>
+                    <filter name="group_outcome" string="Outcome" context="{'group_by': 'outcome'}"/>
+                    <filter name="group_direction" string="Direction" context="{'group_by': 'direction'}"/>
+                    <filter name="group_stage" string="Voicemail stage" context="{'group_by': 'voicemail_stage'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_learning_volume_graph" model="ir.ui.view">
+        <field name="name">view_learning_volume_graph</field>
+        <field name="model">connect.learning.cluster.member</field>
+        <field name="arch" type="xml">
+            <graph string="Call volume" type="bar" sample="1">
+                <field name="hour"/>
+                <field name="outcome"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="view_learning_volume_pivot" model="ir.ui.view">
+        <field name="name">view_learning_volume_pivot</field>
+        <field name="model">connect.learning.cluster.member</field>
+        <field name="arch" type="xml">
+            <pivot string="Call volume" sample="1">
+                <field name="weekday" type="row"/>
+                <field name="hour" type="col"/>
+                <field name="outcome" type="row"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_learning_duration_graph" model="ir.ui.view">
+        <field name="name">view_learning_duration_graph</field>
+        <field name="model">connect.learning.cluster.member</field>
+        <field name="arch" type="xml">
+            <graph string="Duration by cluster" type="bar" sample="1">
+                <field name="cluster_id"/>
+                <field name="duration" type="measure"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="view_learning_duration_pivot" model="ir.ui.view">
+        <field name="name">view_learning_duration_pivot</field>
+        <field name="model">connect.learning.cluster.member</field>
+        <field name="arch" type="xml">
+            <pivot string="Duration by cluster" sample="1">
+                <field name="cluster_id" type="row"/>
+                <field name="duration" type="measure"/>
+                <field name="distance" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_learning_missed_graph" model="ir.ui.view">
+        <field name="name">view_learning_missed_graph</field>
+        <field name="model">connect.learning.cluster.member</field>
+        <field name="arch" type="xml">
+            <graph string="Calls not answered" type="bar" sample="1">
+                <field name="hour"/>
+                <field name="direction"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="view_learning_missed_pivot" model="ir.ui.view">
+        <field name="name">view_learning_missed_pivot</field>
+        <field name="model">connect.learning.cluster.member</field>
+        <field name="arch" type="xml">
+            <pivot string="Calls not answered" sample="1">
+                <field name="hour" type="row"/>
+                <field name="direction" type="col"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_learning_voicemail_graph" model="ir.ui.view">
+        <field name="name">view_learning_voicemail_graph</field>
+        <field name="model">connect.learning.cluster.member</field>
+        <field name="arch" type="xml">
+            <graph string="Voicemails" type="bar" sample="1">
+                <field name="voicemail_stage"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="view_learning_voicemail_pivot" model="ir.ui.view">
+        <field name="name">view_learning_voicemail_pivot</field>
+        <field name="model">connect.learning.cluster.member</field>
+        <field name="arch" type="xml">
+            <pivot string="Voicemails" sample="1">
+                <field name="voicemail_stage" type="row"/>
+                <field name="weekday" type="col"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_learning_queue_graph" model="ir.ui.view">
+        <field name="name">view_learning_queue_graph</field>
+        <field name="model">connect.learning.cluster.member</field>
+        <field name="arch" type="xml">
+            <graph string="Queue abandonment" type="bar" sample="1">
+                <field name="hour"/>
+                <field name="abandoned"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="view_learning_queue_pivot" model="ir.ui.view">
+        <field name="name">view_learning_queue_pivot</field>
+        <field name="model">connect.learning.cluster.member</field>
+        <field name="arch" type="xml">
+            <pivot string="Queue waits" sample="1">
+                <field name="queue_name" type="row"/>
+                <field name="abandoned" type="col"/>
+                <field name="wait_seconds" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="action_learning_metrics_volume" model="ir.actions.act_window">
+        <field name="name">Volume by hour and outcome</field>
+        <field name="path">learning-volume</field>
+        <field name="res_model">connect.learning.cluster.member</field>
+        <field name="view_mode">graph,pivot,list</field>
+        <field name="view_ids" eval="[Command.clear(),
+            Command.create({'view_mode': 'graph', 'view_id': ref('view_learning_volume_graph')}),
+            Command.create({'view_mode': 'pivot', 'view_id': ref('view_learning_volume_pivot')})]"/>
+        <field name="context">{'search_default_latest': 1}</field>
+    </record>
+
+    <record id="action_learning_metrics_duration" model="ir.actions.act_window">
+        <field name="name">Duration by cluster</field>
+        <field name="path">learning-duration</field>
+        <field name="res_model">connect.learning.cluster.member</field>
+        <field name="view_mode">graph,pivot,list</field>
+        <field name="view_ids" eval="[Command.clear(),
+            Command.create({'view_mode': 'graph', 'view_id': ref('view_learning_duration_graph')}),
+            Command.create({'view_mode': 'pivot', 'view_id': ref('view_learning_duration_pivot')})]"/>
+        <field name="context">{'search_default_latest': 1}</field>
+    </record>
+
+    <record id="action_learning_metrics_missed" model="ir.actions.act_window">
+        <field name="name">Calls not answered</field>
+        <field name="path">learning-missed</field>
+        <field name="res_model">connect.learning.cluster.member</field>
+        <field name="view_mode">graph,pivot,list</field>
+        <field name="view_ids" eval="[Command.clear(),
+            Command.create({'view_mode': 'graph', 'view_id': ref('view_learning_missed_graph')}),
+            Command.create({'view_mode': 'pivot', 'view_id': ref('view_learning_missed_pivot')})]"/>
+        <field name="domain">[('answered', '=', False)]</field>
+        <field name="context">{'search_default_latest': 1}</field>
+    </record>
+
+    <record id="action_learning_metrics_voicemail" model="ir.actions.act_window">
+        <field name="name">Voicemail backlog</field>
+        <field name="path">learning-voicemail</field>
+        <field name="res_model">connect.learning.cluster.member</field>
+        <field name="view_mode">graph,pivot,list</field>
+        <field name="view_ids" eval="[Command.clear(),
+            Command.create({'view_mode': 'graph', 'view_id': ref('view_learning_voicemail_graph')}),
+            Command.create({'view_mode': 'pivot', 'view_id': ref('view_learning_voicemail_pivot')})]"/>
+        <field name="domain">[('voicemail', '=', True)]</field>
+        <field name="context">{'search_default_latest': 1}</field>
+    </record>
+
+    <record id="action_learning_metrics_queue" model="ir.actions.act_window">
+        <field name="name">Queue abandonment</field>
+        <field name="path">learning-queue</field>
+        <field name="res_model">connect.learning.cluster.member</field>
+        <field name="view_mode">graph,pivot,list</field>
+        <field name="view_ids" eval="[Command.clear(),
+            Command.create({'view_mode': 'graph', 'view_id': ref('view_learning_queue_graph')}),
+            Command.create({'view_mode': 'pivot', 'view_id': ref('view_learning_queue_pivot')})]"/>
+        <field name="domain">[('queued', '=', True)]</field>
+        <field name="context">{}</field>
+    </record>
+
+    <record id="view_learning_calls_graph" model="ir.ui.view">
+        <field name="name">view_learning_calls_graph</field>
+        <field name="model">connect.call</field>
+        <field name="priority">99</field>
+        <field name="arch" type="xml">
+            <graph string="Calls" type="bar" sample="1">
+                <field name="create_date" interval="week"/>
+                <field name="status"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="view_learning_calls_pivot" model="ir.ui.view">
+        <field name="name">view_learning_calls_pivot</field>
+        <field name="model">connect.call</field>
+        <field name="priority">99</field>
+        <field name="arch" type="xml">
+            <pivot string="Calls" sample="1">
+                <field name="create_date" interval="month" type="col"/>
+                <field name="direction" type="row"/>
+                <field name="status" type="row"/>
+                <field name="duration" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="action_learning_metrics_calls" model="ir.actions.act_window">
+        <field name="name">All calls</field>
+        <field name="path">learning-calls</field>
+        <field name="res_model">connect.call</field>
+        <field name="view_mode">graph,pivot,list,form</field>
+        <field name="view_ids" eval="[Command.clear(),
+            Command.create({'view_mode': 'graph', 'view_id': ref('view_learning_calls_graph')}),
+            Command.create({'view_mode': 'pivot', 'view_id': ref('view_learning_calls_pivot')})]"/>
+    </record>
+</odoo>

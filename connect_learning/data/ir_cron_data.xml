@@ -26,4 +26,13 @@
         <field name="interval_number">1</field>
         <field name="interval_type">hours</field>
     </record>
+
+    <record id="ir_cron_learning_cluster" model="ir.cron">
+        <field name="name">Connect Learning: group recent calls</field>
+        <field name="model_id" ref="model_connect_learning_cluster_run"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_cluster(days=90)</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">months</field>
+    </record>
 </odoo>

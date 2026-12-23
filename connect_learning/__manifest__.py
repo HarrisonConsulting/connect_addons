@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Connect Learning',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.1.0',
     'category': 'Phone',
-    'summary': 'Classifiers trained inside your database, starting with card data',
+    'summary': 'Classifiers and call clusters built inside your database',
     'description': """
 Train small classifiers on your own transcripts, inside your own database.
 
@@ -11,6 +11,9 @@ The first one finds card data in transcripts and masks it, on top of the
 rule detector in Connect. It can only add redactions. Reviewers correct it,
 a gate decides which version is used, and tools apply the current version to
 calls already stored.
+
+Calls are grouped into clusters by how they went and what was said, with
+service metrics over the groups.
 """,
     'author': 'Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
@@ -31,6 +34,8 @@ calls already stored.
         'views/call_views.xml',
         'wizard/learning_backfill_views.xml',
         'views/res_config_settings_views.xml',
+        'views/cluster_views.xml',
+        'views/service_metrics_views.xml',
         'views/menus.xml',
     ],
     'assets': {

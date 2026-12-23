@@ -7,3 +7,6 @@ access_learning_run_reviewer,learning run reviewer,model_connect_learning_run,gr
 access_learning_run_manager,learning run manager,model_connect_learning_run,group_learning_manager,1,1,1,0
 access_learning_redaction_reviewer,learning redaction reviewer,model_connect_learning_redaction,group_learning_reviewer,1,0,0,0
 access_learning_backfill_manager,learning backfill manager,model_connect_learning_backfill,group_learning_manager,1,1,1,1
+access_learning_cluster_run_manager,learning cluster run manager,model_connect_learning_cluster_run,group_learning_manager,1,1,1,1
+access_learning_cluster_manager,learning cluster manager,model_connect_learning_cluster,group_learning_manager,1,1,0,0
+access_learning_cluster_member_manager,learning cluster member manager,model_connect_learning_cluster_member,group_learning_manager,1,0,0,0

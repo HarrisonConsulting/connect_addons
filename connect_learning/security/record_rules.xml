@@ -25,4 +25,19 @@
         <field name="model_id" ref="model_connect_learning_redaction"/>
         <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
     </record>
+    <record id="rule_learning_cluster_run_company" model="ir.rule">
+        <field name="name">Connect Learning cluster run: own companies</field>
+        <field name="model_id" ref="model_connect_learning_cluster_run"/>
+        <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_learning_cluster_company" model="ir.rule">
+        <field name="name">Connect Learning cluster: own companies</field>
+        <field name="model_id" ref="model_connect_learning_cluster"/>
+        <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_learning_cluster_member_company" model="ir.rule">
+        <field name="name">Connect Learning cluster member: own companies</field>
+        <field name="model_id" ref="model_connect_learning_cluster_member"/>
+        <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+    </record>
 </odoo>

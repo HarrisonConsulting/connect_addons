@@ -10,3 +10,6 @@ from . import test_consent
 from . import test_no_leak
 from . import test_access
 from . import test_span_picker_tour
+from . import test_kmeans
+from . import test_call_features
+from . import test_cluster_run

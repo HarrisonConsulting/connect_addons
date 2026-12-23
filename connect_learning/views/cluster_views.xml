@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_learning_model_form_clusters" model="ir.ui.view">
+        <field name="name">view_learning_model_form_clusters</field>
+        <field name="model">connect.learning.model</field>
+        <field name="inherit_id" ref="view_learning_model_form"/>
+        <field name="arch" type="xml">
+            <button name="action_promote" position="attributes">
+                <attribute name="invisible">kind == 'kmeans' or state not in ('trained', 'retired')</attribute>
+            </button>
+            <button name="action_evaluate" position="attributes">
+                <attribute name="invisible">kind == 'kmeans' or state in ('draft', 'training')</attribute>
+            </button>
+        </field>
+    </record>
+
+    <record id="view_learning_cluster_run_list" model="ir.ui.view">
+        <field name="name">view_learning_cluster_run_list</field>
+        <field name="model">connect.learning.cluster.run</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="create_date"/>
+                <field name="name"/>
+                <field name="source"/>
+                <field name="call_count"/>
+                <field name="k"/>
+                <field name="silhouette"/>
+                <field name="state" widget="badge" decoration-success="state == 'done'" decoration-danger="state == 'failed'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_learning_cluster_run_form" model="ir.ui.view">
+        <field name="name">view_learning_cluster_run_form</field>
+        <field name="model">connect.learning.cluster.run</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_run" type="object" string="Group calls" class="btn-primary" invisible="state not in ('draft', 'failed')"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,queued,running,done"/>
+                </header>
+                <sheet>
+                    <div name="button_box" class="oe_button_box">
+                        <button name="action_view_queue" type="object" class="oe_stat_button" icon="fa-users" invisible="not queue_collected" string="Queue waits"/>
+                    </div>
+                    <div class="oe_title"><h1><field name="name" readonly="state != 'draft'"/></h1></div>
+                    <group>
+                        <group string="Calls">
+                            <field name="source" readonly="state != 'draft'"/>
+                            <field name="date_from" readonly="state != 'draft'"/>
+                            <field name="date_to" readonly="state != 'draft'"/>
+                            <field name="k_max" readonly="state != 'draft'"/>
+                            <field name="seed" readonly="state != 'draft'"/>
+                        </group>
+                        <group string="Result" invisible="state in ('draft', 'queued')">
+                            <field name="call_count"/>
+                            <field name="k"/>
+                            <field name="silhouette"/>
+                            <field name="started_at"/>
+                            <field name="finished_at"/>
+                            <field name="error_type" invisible="not error_type"/>
+                        </group>
+                    </group>
+                    <div class="text-muted" invisible="state != 'done' or queue_collected">
+                        Queue data is not collected for these calls, so waits and abandonment are not shown.
+                    </div>
+                    <field name="queue_collected" invisible="1"/>
+                    <field name="cluster_ids" invisible="state != 'done'">
+                        <list>
+                            <field name="name"/>
+                            <field name="size"/>
+                            <field name="share" widget="percentage"/>
+                            <field name="median_duration"/>
+                            <field name="answered_share" widget="percentage"/>
+                            <field name="voicemail_share" widget="percentage"/>
+                        </list>
+                    </field>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_learning_cluster_run" model="ir.actions.act_window">
+        <field name="name">Call clusterings</field>
+        <field name="path">learning-clustering</field>
+        <field name="res_model">connect.learning.cluster.run</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="view_learning_cluster_kanban" model="ir.ui.view">
+        <field name="name">view_learning_cluster_kanban</field>
+        <field name="model">connect.learning.cluster</field>
+        <field name="arch" type="xml">
+            <kanban create="false">
+                <templates>
+                    <t t-name="card">
+                        <field name="name" class="fw-bold fs-5"/>
+                        <div><field name="size"/> calls, <field name="share" widget="percentage"/></div>
+                        <div>Answered <field name="answered_share" widget="percentage"/>, voicemail <field name="voicemail_share" widget="percentage"/></div>
+                        <div class="text-muted"><field name="top_terms"/></div>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
+    <record id="view_learning_cluster_list" model="ir.ui.view">
+        <field name="name">view_learning_cluster_list</field>
+        <field name="model">connect.learning.cluster</field>
+        <field name="arch" type="xml">
+            <list create="false">
+                <field name="run_id"/>
+                <field name="name"/>
+                <field name="size"/>
+                <field name="share" widget="percentage"/>
+                <field name="median_duration"/>
+                <field name="answered_share" widget="percentage"/>
+                <field name="voicemail_share" widget="percentage"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_learning_cluster_form" model="ir.ui.view">
+        <field name="name">view_learning_cluster_form</field>
+        <field name="model">connect.learning.cluster</field>
+        <field name="arch" type="xml">
+            <form create="false">
+                <sheet>
+                    <div name="button_box" class="oe_button_box">
+                        <button name="action_view_calls" type="object" class="oe_stat_button" icon="fa-phone">
+                            <field name="size" widget="statinfo" string="Calls"/>
+                        </button>
+                    </div>
+                    <div class="oe_title"><h1><field name="name"/></h1></div>
+                    <group>
+                        <group string="Calls">
+                            <field name="run_id"/>
+                            <field name="share" widget="percentage"/>
+                            <field name="median_duration"/>
+                            <field name="answered_share" widget="percentage"/>
+                            <field name="voicemail_share" widget="percentage"/>
+                        </group>
+                        <group string="Typical">
+                            <field name="top_outcome"/>
+                            <field name="top_hours"/>
+                            <field name="top_terms"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_learning_cluster_search" model="ir.ui.view">
+        <field name="name">view_learning_cluster_search</field>
+        <field name="model">connect.learning.cluster</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="top_terms"/>
+                <filter name="latest" string="Latest clustering" domain="[('run_id.is_latest', '=', True)]"/>
+                <group>
+                    <filter name="group_run" string="Clustering" context="{'group_by': 'run_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_learning_cluster" model="ir.actions.act_window">
+        <field name="name">Call clusters</field>
+        <field name="path">learning-cluster</field>
+        <field name="res_model">connect.learning.cluster</field>
+        <field name="view_mode">kanban,list,form</field>
+        <field name="context">{'search_default_latest': 1}</field>
+    </record>
+</odoo>

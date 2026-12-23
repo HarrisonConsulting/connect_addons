@@ -33,7 +33,8 @@ class LearningModel(models.Model):
 
     name = fields.Char(compute='_compute_name', store=True, help='Kind and version number.')
     kind = fields.Selection(
-        [('card_cnn', 'Card data (convolutional)'), ('card_linear', 'Card data (linear)')],
+        [('card_cnn', 'Card data (convolutional)'), ('card_linear', 'Card data (linear)'),
+         ('kmeans', 'Call clusters')],
         required=True, default='card_cnn', help='What the classifier does and how.')
     version = fields.Integer(required=True, readonly=True, help='Counted per kind and company.')
     state = fields.Selection(
@@ -121,6 +122,10 @@ class LearningModel(models.Model):
     def _hyper(self):
         return dict(DEFAULT_HYPER, **(self.hyperparameters or {}))
 
+    def _check_classifier(self):
+        if 'kmeans' in self.mapped('kind'):
+            raise UserError(_('Call clusters are made by a clustering run, not trained or put in use.'))
+
     # -- data ----------------------------------------------------------------
 
     def _own_examples(self, split, origins=('rule',) + HUMAN_ORIGINS):
@@ -154,6 +159,7 @@ class LearningModel(models.Model):
 
     def action_train(self):
         self._check_manager()
+        self._check_classifier()
         for model in self:
             if model.state not in ('draft', 'failed', 'trained'):
                 raise UserError(_('Only a version that is not in use or retired can be trained.'))
@@ -254,6 +260,7 @@ class LearningModel(models.Model):
 
     def action_evaluate(self):
         self._check_manager()
+        self._check_classifier()
         for model in self:
             if not model.sudo().weights:
                 raise UserError(_('Train the version first.'))
@@ -294,6 +301,7 @@ class LearningModel(models.Model):
     def _promote(self, note=None):
         """Put the version in use if it passes the gate."""
         self.ensure_one()
+        self._check_classifier()
         if self.state not in ('trained', 'retired'):
             raise UserError(_('Only a trained version can be put in use.'))
         reasons, numbers = self._promotion_gate()

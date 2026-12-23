@@ -17,4 +17,23 @@
     <menuitem id="menu_learning_backfill" name="Apply to stored calls" parent="menu_learning_root"
               action="action_learning_backfill" sequence="70"
               groups="connect_learning.group_learning_manager"/>
+    <menuitem id="menu_learning_cluster_run" name="Call clusterings" parent="menu_learning_root"
+              action="action_learning_cluster_run" sequence="80"
+              groups="connect_learning.group_learning_manager"/>
+    <menuitem id="menu_learning_cluster" name="Call clusters" parent="menu_learning_root"
+              action="action_learning_cluster" sequence="90"
+              groups="connect_learning.group_learning_manager"/>
+    <menuitem id="menu_learning_metrics" name="Service metrics" parent="menu_learning_root"
+              sequence="100" groups="connect_learning.group_learning_manager">
+        <menuitem id="menu_learning_metrics_volume" name="Volume by hour and outcome"
+                  action="action_learning_metrics_volume" sequence="10"/>
+        <menuitem id="menu_learning_metrics_duration" name="Duration by cluster"
+                  action="action_learning_metrics_duration" sequence="20"/>
+        <menuitem id="menu_learning_metrics_missed" name="Missed calls by hour"
+                  action="action_learning_metrics_missed" sequence="30"/>
+        <menuitem id="menu_learning_metrics_voicemail" name="Voicemail backlog"
+                  action="action_learning_metrics_voicemail" sequence="40"/>
+        <menuitem id="menu_learning_metrics_calls" name="All calls"
+                  action="action_learning_metrics_calls" sequence="50"/>
+    </menuitem>
 </odoo>

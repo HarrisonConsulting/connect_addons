@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="module_learning_privilege" model="res.groups.privilege">
+        <field name="name">Connect Learning</field>
+        <field name="sequence">20</field>
+        <field name="category_id" ref="connect.module_category_connect"/>
+    </record>
+
+    <record id="group_learning_reviewer" model="res.groups">
+        <field name="name">Reviewer</field>
+        <field name="privilege_id" ref="module_learning_privilege"/>
+        <field name="implied_ids" eval="[Command.link(ref('connect.group_user'))]"/>
+    </record>
+
+    <record id="group_learning_manager" model="res.groups">
+        <field name="name">Manager</field>
+        <field name="privilege_id" ref="module_learning_privilege"/>
+        <field name="implied_ids" eval="[Command.link(ref('group_learning_reviewer'))]"/>
+    </record>
+
+    <record id="connect.group_admin" model="res.groups">
+        <field name="implied_ids" eval="[Command.link(ref('connect_learning.group_learning_manager'))]"/>
+    </record>
+</odoo>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_learning.SpanPicker">
+        <div class="o_connect_span_picker">
+            <div class="o_connect_span_toolbar d-flex gap-2 align-items-center mb-2">
+                <select class="o_connect_span_kind form-select w-auto" t-model="state.kind">
+                    <option t-foreach="kinds" t-as="kind" t-key="kind[0]" t-att-value="kind[0]" t-esc="kind[1]"/>
+                </select>
+                <button type="button" class="o_connect_span_add btn btn-primary"
+                        t-att-disabled="state.first === null" t-on-click="() => this.send('add')">Add</button>
+                <button type="button" class="o_connect_span_confirm btn btn-secondary"
+                        t-att-disabled="state.first === null" t-on-click="() => this.send('confirm')">Confirm</button>
+                <button type="button" class="o_connect_span_reject btn btn-secondary"
+                        t-att-disabled="state.first === null" t-on-click="() => this.send('reject')">Reject</button>
+            </div>
+            <div class="o_connect_span_text"><t t-foreach="state.items" t-as="item" t-key="item_index"><span
+                    t-if="item.index === null" t-esc="item.text"/><span t-else=""
+                    class="o_connect_span_word"
+                    t-att-class="{ o_selected: isSelected(item.index), o_label: item.label }"
+                    t-att-data-index="item.index"
+                    t-on-click="() => this.pick(item.index)"
+                    t-esc="item.text"/></t></div>
+        </div>
+    </t>
+</templates>

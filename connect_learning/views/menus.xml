@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="menu_learning_root" name="Learning" parent="connect.menu_connect_root"
+              sequence="70" groups="connect_learning.group_learning_reviewer"/>
+    <menuitem id="menu_learning_review_recording" name="Review recordings" parent="menu_learning_root"
+              action="action_learning_review_recording" sequence="10"/>
+    <menuitem id="menu_learning_review_call" name="Review calls" parent="menu_learning_root"
+              action="action_learning_review_call" sequence="20"/>
+    <menuitem id="menu_learning_feedback" name="Feedback" parent="menu_learning_root"
+              action="action_learning_feedback" sequence="30"/>
+    <menuitem id="menu_learning_model" name="Classifiers" parent="menu_learning_root"
+              action="action_learning_model" sequence="40"/>
+    <menuitem id="menu_learning_run" name="Runs" parent="menu_learning_root"
+              action="action_learning_run" sequence="50"/>
+    <menuitem id="menu_learning_redaction" name="Redactions" parent="menu_learning_root"
+              action="action_learning_redaction" sequence="60"/>
+    <menuitem id="menu_learning_backfill" name="Apply to stored calls" parent="menu_learning_root"
+              action="action_learning_backfill" sequence="70"
+              groups="connect_learning.group_learning_manager"/>
+</odoo>

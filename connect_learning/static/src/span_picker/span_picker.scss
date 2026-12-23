@@ -1,0 +1,22 @@
+.o_connect_span_text {
+    white-space: pre-wrap;
+    line-height: 1.8;
+
+    .o_connect_span_word {
+        cursor: pointer;
+        border-radius: $border-radius-sm;
+
+        &:hover {
+            background-color: $o-gray-200;
+        }
+
+        &.o_label {
+            font-weight: $font-weight-bold;
+        }
+
+        &.o_selected {
+            background-color: $o-action;
+            color: $o-white;
+        }
+    }
+}

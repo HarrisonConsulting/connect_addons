@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_learning_feedback_list" model="ir.ui.view">
+        <field name="name">view_learning_feedback_list</field>
+        <field name="model">connect.learning.feedback</field>
+        <field name="arch" type="xml">
+            <list create="false" edit="false" delete="false">
+                <field name="create_date"/>
+                <field name="reviewer_id"/>
+                <field name="recording_id"/>
+                <field name="call_id"/>
+                <field name="field"/>
+                <field name="verdict"/>
+                <field name="kind"/>
+                <field name="state"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_learning_feedback" model="ir.actions.act_window">
+        <field name="name">Feedback</field>
+        <field name="path">learning-feedback</field>
+        <field name="res_model">connect.learning.feedback</field>
+        <field name="view_mode">list</field>
+    </record>
+
+</odoo>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="res_config_settings_view_form_connect_learning" model="ir.ui.view">
+        <field name="name">res_config_settings_view_form_connect_learning</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="connect.res_config_settings_view_form_connect"/>
+        <field name="arch" type="xml">
+            <xpath expr="//app[@name='connect']" position="inside">
+                <block title="Card data classifier" name="connect_learning_settings">
+                    <setting help="Use the card classifier in use on top of the rule detector. It only adds redactions.">
+                        <field name="connect_learning_card_model"/>
+                    </setting>
+                    <setting help="Own transcripts become training examples, kept as word shapes, never card numbers or text. Training stays inside this database. Turn it on only with the consent of the data owner.">
+                        <field name="connect_learning_train_on_own_data"/>
+                        <div invisible="connect_learning_train_on_own_data">
+                            <button name="action_connect_learning_purge" type="object" string="Delete own-data examples" class="btn-link" confirm="Delete every example taken from this database's calls?"/>
+                        </div>
+                    </setting>
+                    <setting help="Put a newly trained classifier in use when it passes the gate.">
+                        <field name="connect_learning_auto_promote"/>
+                    </setting>
+                    <setting string="Gate" help="What a version must reach before it is used.">
+                        <div class="row"><label for="connect_learning_min_test_spans" class="col-lg-6"/><field name="connect_learning_min_test_spans"/></div>
+                        <div class="row"><label for="connect_learning_precision_floor" class="col-lg-6"/><field name="connect_learning_precision_floor"/></div>
+                    </setting>
+                </block>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>

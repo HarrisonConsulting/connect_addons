@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="rule_learning_model_company" model="ir.rule">
+        <field name="name">Connect Learning model: own companies</field>
+        <field name="model_id" ref="model_connect_learning_model"/>
+        <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_learning_example_company" model="ir.rule">
+        <field name="name">Connect Learning example: own companies</field>
+        <field name="model_id" ref="model_connect_learning_example"/>
+        <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_learning_feedback_company" model="ir.rule">
+        <field name="name">Connect Learning feedback: own companies</field>
+        <field name="model_id" ref="model_connect_learning_feedback"/>
+        <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_learning_run_company" model="ir.rule">
+        <field name="name">Connect Learning run: own companies</field>
+        <field name="model_id" ref="model_connect_learning_run"/>
+        <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_learning_redaction_company" model="ir.rule">
+        <field name="name">Connect Learning redaction: own companies</field>
+        <field name="model_id" ref="model_connect_learning_redaction"/>
+        <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+    </record>
+</odoo>

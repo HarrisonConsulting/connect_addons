@@ -28,7 +28,7 @@ A module whose work started elsewhere also carries a `NOTICE` naming the origina
 
 **Written by Harrison Consulting.** Licensor: Harrison Consulting, LLC.
 
-`connect_apidaze`, `connect_caller_intel`, `connect_endpoint`, `connect_grandstream`, `connect_mass_mailing_sms`, `connect_portal`, `connect_s3`, `connect_sms`, `connect_stripe`, `connect_stripe_enterprise`, `connect_textable`.
+`connect_apidaze`, `connect_caller_intel`, `connect_endpoint`, `connect_grandstream`, `connect_learning`, `connect_mass_mailing_sms`, `connect_portal`, `connect_s3`, `connect_sms`, `connect_stripe`, `connect_stripe_enterprise`, `connect_textable`.
 
 **Derived from Oduist's public Connect releases.** Each carries Oduist's BSL 1.1 text, with Oduist OÜ as Licensor, and a `NOTICE` naming the release it came from. Our changes are under the same terms.
 
@@ -44,7 +44,7 @@ These modules were copied from Oduist releases that predate Oduist's BSL 1.1 rel
 
 ### What some modules need from outside this repository
 
-- `connect_caller_intel`, `connect_elevenlabs` and `connect_enqueue` need OCA `queue_job`, and so does every module that depends on them, such as `connect_portal`.
+- `connect_caller_intel`, `connect_elevenlabs`, `connect_enqueue` and `connect_learning` need OCA `queue_job`, and so does every module that depends on them, such as `connect_portal`.
 - `connect_helpdesk`, `connect_elevenlabs_helpdesk` and `connect_stripe_enterprise` need Odoo Enterprise.
 - `connect_voicetel` needs the `voiceml` Python package from VoiceTel. See `requirements.txt`.
 

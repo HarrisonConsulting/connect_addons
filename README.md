@@ -6,6 +6,10 @@ Upstream public source:
 - https://github.com/oduist/connect_addons
 - https://github.com/oduist/connect_addons_ng
 
+## How it is built
+
+`docs/ARCHITECTURE.md` explains the core, the provider seams, how to add a carrier or a device and how admins manage Connect in Odoo. `docs/STANDARD.md` holds the rules every module follows.
+
 ## Licence
 
 Every module directory holds its own `LICENSE`, and that file governs the module. All but two modules are under the Business Source License 1.1, with the same parameters Oduist uses for Connect 19.0:

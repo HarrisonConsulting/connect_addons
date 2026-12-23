@@ -44,11 +44,14 @@ class ConnectController(http.Controller):
             recording.check_access('read')
         except AccessError:
             return http.Response(status=404)
-        archived = recording.sudo()
-        if archived._archive_available():
-            data = self._archived_audio(archived)
+        return self._recording_response(recording.sudo())
+
+    def _recording_response(self, recording):
+        """Audio of a recording the caller is already authorized to hear."""
+        if recording._archive_available():
+            data = self._archived_audio(recording)
             if data is not None:
-                return self._media_response(data, archived._stored_content_type(data))
+                return self._media_response(data, recording._stored_content_type(data))
         if not recording.media_url:
             return http.Response(status=404)
         media_url = recording._get_media_download_url()
@@ -80,6 +83,9 @@ class ConnectController(http.Controller):
             return http.Response(status=404)
         if not call.voicemail_url:
             return http.Response(status=404)
+        recording = call.sudo().voicemail_recording_id
+        if recording:
+            return self._recording_response(recording)
         media_url = call._get_voicemail_download_url()
         if not media_url:
             return http.Response(status=404)

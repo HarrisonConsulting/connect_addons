@@ -165,6 +165,7 @@ class WebhookTokenHttpCase(HttpCase):
         self.assertTrue(recording)
         call.invalidate_recordset()
         self.assertEqual(call.voicemail_url, recording.get_attachment_media_url())
+        self.assertEqual(call.voicemail_recording_id, recording)
 
 
 @tagged('post_install', '-at_install', 'connect_freeswitch_webhook_token')

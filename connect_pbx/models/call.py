@@ -203,7 +203,7 @@ class Call(models.Model):
     def _store_voicemail_as_attachment(self):
         """Download the voicemail from the provider and keep it as an attachment."""
         self.ensure_one()
-        if not self.voicemail_url:
+        if not self.voicemail_url or self.voicemail_recording_id:
             return
         settings = self.env['connect.settings'].sudo()
         if not settings._is_trusted_media_url(self.voicemail_url):
@@ -226,6 +226,8 @@ class Call(models.Model):
     def _get_voicemail_listen_url(self):
         """URL the notification email links to. Storage modules override this."""
         self.ensure_one()
+        if self.voicemail_recording_id:
+            return '/connect/voicemail/{}'.format(self.id)
         if self.voicemail_attachment_id:
             return '/web/content/{}?download=false'.format(self.voicemail_attachment_id.id)
         return self.voicemail_url
@@ -354,16 +356,20 @@ class Call(models.Model):
     def _download_voicemail_audio(self):
         """Write the voicemail audio to a temporary file and return its path.
 
-        Provider credentials go only to an HTTPS URL of the provider that
-        hosts the recording, with no userinfo and no redirects.
+        A recording of ours answers through its own media seam. Provider
+        credentials go only to an HTTPS URL of the provider that hosts the
+        audio, with no userinfo and no redirects. An address on our own site
+        with no recording behind it has no audio to read.
         """
         self.ensure_one()
+        if self.voicemail_recording_id:
+            return self.voicemail_recording_id.sudo()._download_recording_audio()
         if self.voicemail_attachment_id:
             data = base64.b64decode(self.voicemail_attachment_id.sudo().datas)
             with NamedTemporaryFile(delete=False, suffix='.mp3') as stream:
                 stream.write(data)
                 return stream.name
-        if not self.voicemail_url:
+        if not self.voicemail_url or self.voicemail_url.startswith('/'):
             return None
         media_url = urlsplit(self.voicemail_url)
         if media_url.scheme != 'https' or media_url.username or media_url.password:

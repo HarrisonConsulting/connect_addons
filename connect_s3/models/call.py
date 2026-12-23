@@ -28,7 +28,7 @@ class Call(models.Model):
         if settings.recording_storage != 's3':
             return super()._store_voicemail_as_attachment()
         self.ensure_one()
-        if not self.voicemail_url:
+        if not self.voicemail_url or self.voicemail_recording_id:
             return
         s3 = settings.get_s3_client()
         bucket = settings.s3_bucket
@@ -77,7 +77,7 @@ class Call(models.Model):
         """
         self.ensure_one()
         settings = self.env['connect.settings'].sudo().search([], limit=1)
-        if settings.recording_storage != 's3':
+        if self.voicemail_recording_id or settings.recording_storage != 's3':
             return super()._download_voicemail_audio()
         s3 = settings.get_s3_client()
         bucket = settings.s3_bucket

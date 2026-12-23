@@ -154,5 +154,6 @@ class FreeSwitchRecordingController(http.Controller):
             return
         recording.call.write({
             'voicemail_url': recording.get_attachment_media_url(),
+            'voicemail_recording_id': recording.id,
             'voicemail_duration': recording.duration or 0,
         })

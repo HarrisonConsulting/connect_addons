@@ -56,6 +56,7 @@ class S3MigrateWizard(models.TransientModel):
         res['voicemail_count'] = Call.search_count([
             ('voicemail_s3_key', '=', False),
             ('voicemail_url', '!=', False),
+            ('voicemail_recording_id', '=', False),
         ])
         settings = self.env['connect.settings'].sudo().search([], limit=1)
         res['delete_source'] = bool(settings and settings.delete_provider_recording)

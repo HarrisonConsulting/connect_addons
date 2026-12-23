@@ -69,3 +69,4 @@ from . import test_company_scope
 from . import test_contact_documents
 from . import test_bridge_upgrade
 from . import test_call_outcome
+from . import test_voicemail_recording_link

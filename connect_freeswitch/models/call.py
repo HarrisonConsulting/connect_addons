@@ -434,6 +434,7 @@ class Call(models.Model):
                     recording = max(voicemail_recordings, key=lambda rec: rec.id)
                     recording.call.write({
                         'voicemail_url': recording.get_attachment_media_url(),
+                        'voicemail_recording_id': recording.id,
                         'voicemail_duration': recording.duration or 0,
                     })
                 logger.info('Linked %d orphan recording(s) to channel %s',

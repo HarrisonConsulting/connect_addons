@@ -121,6 +121,7 @@ class Settings(models.Model):
             calls = self.env['connect.call'].sudo().search([
                 ('voicemail_s3_key', '=', False),
                 ('voicemail_url', '!=', False),
+                ('voicemail_recording_id', '=', False),
             ], limit=remaining)
             for call in calls:
                 try:

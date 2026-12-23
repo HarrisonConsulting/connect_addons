@@ -71,15 +71,14 @@ class Recording(models.Model):
                     diarize=True,  # Whether to annotate who is speaking
                     tag_audio_events=False,  # Tag audio events like laughter, applause, etc.
                 )
-                logger.info('Transcript: %s', response.text)
-                logger.debug('Transcription response: %s', response)
                 result['transcript'] = response.text if response.text else ""
                 # Make a summary
                 openai_client = self.env['connect.settings'].get_openai_client()
                 result.update(self.make_summary(openai_client, summary_prompt, result['transcript']))
             except Exception as e:
-                logger.exception(f"Transcribe error: {e}")
-                result['transcription_error'] = str(e)
+                # The exception type only: its message may quote the text.
+                logger.error('Transcribe error on recording %s: %s', self.id, type(e).__name__)
+                result['transcription_error'] = type(e).__name__
             finally:
                 self.write(result)
         else:

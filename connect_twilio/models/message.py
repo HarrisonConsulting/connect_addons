@@ -330,15 +330,19 @@ class ConnectMessage(models.Model):
                 outgoing_callerid=outgoing_callerid, **kwargs)
         sender_user = self.env.user
         if res_model and res_id:
+            # Texting a record needs sight of it: a person who may read a
+            # contact may text it, whether or not they may edit it.
             target = self.env[res_model].browse(res_id)
             if release.version_info[0] >= 18:
-                target.check_access('write')
+                target.check_access('read')
             else:
-                target.check_access_rights('write')
-                target.check_access_rule('write')
-        whatsapp = bool(kwargs.get('whatsapp'))
+                target.check_access_rights('read')
+                target.check_access_rule('read')
+        # WhatsApp first with a fall back to SMS, unless the caller names the
+        # channel.
+        whatsapp = kwargs.get('whatsapp')
         message_data = {
-            'message_type': 'WhatsApp' if whatsapp else 'sms',
+            'message_type': 'WhatsApp',
             'to_number': recipient,
             'body': body,
             'sender_user': sender_user.id,
@@ -355,7 +359,12 @@ class ConnectMessage(models.Model):
                     _('You dont have an outgoing callerid number!')
                 )
             sender = number.number
-        message = self.client_send(recipient, sender, body, whatsapp=whatsapp)
+        message = None
+        if whatsapp is None or whatsapp:
+            message = self.client_send(recipient, sender, body, whatsapp=True)
+        if not message and not whatsapp:
+            message = self.client_send(recipient, sender, body)
+            message_data['message_type'] = 'sms'
         if not message:
             raise ValidationError(
                 _('Unexpected error! Contact admin or maintainer!')

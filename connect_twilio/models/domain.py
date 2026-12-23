@@ -370,10 +370,12 @@ class Domain(models.Model):
                 "another domain or remove them before deleting it.", count=in_use))
 
     def unlink(self):
+        # People first: the reason a person can act on, whatever the delete
+        # protection says.
+        self._check_no_people()
         for rec in self:
             if rec.delete_protection and not self.env.context.get('force_delete'):
                 raise ValidationError(_("Remove delete protection to delete the domain!"))
-        self._check_no_people()
         # Check if twilio_auto_sync is disabled
         if not self.env["connect.settings"].get_param("twilio_auto_sync"):
             return super().unlink()

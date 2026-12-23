@@ -1,6 +1,6 @@
 import requests
 
-from .base import HTTP_TIMEOUT, Adapter, AdapterError
+from .base import HTTP_TIMEOUT, Adapter, AdapterError, AdapterRefused
 
 ENDPOINT = 'https://lookups.twilio.com/v2/PhoneNumbers/%s'
 
@@ -46,7 +46,9 @@ class TwilioLookup(Adapter):
             raise AdapterError(str(exc)) from exc
         if response.status_code == 404:
             return {'found': False, 'marks': []}
-        if response.status_code in (401, 403, 429) or response.status_code >= 500:
+        if response.status_code in (401, 403):
+            raise AdapterRefused('%s returned %s' % (self.code, response.status_code))
+        if response.status_code == 429 or response.status_code >= 500:
             raise AdapterError('%s returned %s' % (self.code, response.status_code))
         response.raise_for_status()
         data = response.json()

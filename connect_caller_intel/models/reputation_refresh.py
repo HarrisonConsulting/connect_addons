@@ -5,7 +5,7 @@ from odoo import api, fields, models
 
 from odoo.addons.queue_job.exception import RetryableJobError
 
-from ..services.adapters.base import AdapterError, AdapterThrottled
+from ..services.adapters.base import AdapterError, AdapterRefused, AdapterThrottled
 from ..services.adapters.registry import ADAPTERS
 
 _logger = logging.getLogger(__name__)
@@ -55,8 +55,20 @@ class ConnectCallerReputation(models.Model):
                     description='Caller intel %s for %s' % (source.code, rec.e164),
                 )._refresh_source(source.code)
 
+    def _is_final_attempt(self):
+        """True when the running job has no retry left; False outside a job."""
+        uuid = self.env.context.get('job_uuid')
+        if not uuid:
+            return False
+        job = self.env['queue.job'].sudo().search([('uuid', '=', uuid)], limit=1)
+        return bool(job.max_retries) and job.retry + 1 >= job.max_retries
+
     def _refresh_source(self, code):
-        """Job body: query one source for one number and cache the outcome, negative included."""
+        """Job body: query one source for one number and cache the outcome, negative included.
+
+        A source that gives no answer on the last attempt leaves an ``error`` outcome, which
+        the next call asks again. A refusal fails the job.
+        """
         self.ensure_one()
         source = self.env['connect.caller.source'].sudo().search([('code', '=', code)], limit=1)
         adapter = ADAPTERS.get(code)
@@ -70,7 +82,12 @@ class ConnectCallerReputation(models.Model):
             raise RetryableJobError(str(exc), seconds=exc.seconds, ignore_retry=True) from exc
         except AdapterError as exc:
             self._record_outcome(code, 'error')
-            raise RetryableJobError(str(exc)) from exc
+            # A raise rolls the job's writes back, so the outcome is kept only by returning.
+            if isinstance(exc, AdapterRefused) or not self._is_final_attempt():
+                raise RetryableJobError(str(exc)) from exc
+            _logger.warning(
+                "Caller intel source %s gave no answer after every attempt: %s", code, exc)
+            return 'error'
         self._apply_result(source, result)
         self._record_outcome(code, 'found' if result.get('found') else 'not_found')
         return 'found' if result.get('found') else 'not_found'
@@ -140,7 +157,9 @@ class ConnectCallerReputation(models.Model):
     def _record_outcome(self, code, outcome):
         now = fields.Datetime.now()
         checked = dict(self.source_checked_json or {})
-        checked[code] = {'at': fields.Datetime.to_string(now), 'outcome': outcome}
+        # An error keeps the time of the last answer, which ages the source's marks.
+        answered = (checked.get(code) or {}).get('at') if outcome == 'error' else None
+        checked[code] = {'at': answered or fields.Datetime.to_string(now), 'outcome': outcome}
         self.sudo().write({
             'source_checked_json': checked,
             'next_refresh_at': self._next_refresh(checked),

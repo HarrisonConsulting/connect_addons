@@ -1,6 +1,6 @@
 import requests
 
-from .base import AdapterError, KeyedAdapter
+from .base import AdapterError, AdapterRefused, KeyedAdapter
 
 ENDPOINT = 'https://www.ipqualityscore.com/api/json/phone/%s/%s'
 MARK_FROM_PARAM = 'connect_caller_intel.ipqs_mark_from'
@@ -36,10 +36,11 @@ class Ipqs(KeyedAdapter):
         try:
             data = self._get(ENDPOINT % (key, e164), params=params)
         except (AdapterError, requests.HTTPError) as exc:
-            raise AdapterError(str(exc).replace(key, '***')) from None
+            error = AdapterRefused if isinstance(exc, AdapterRefused) else AdapterError
+            raise error(str(exc).replace(key, '***')) from None
         if data.get('success') is False:
-            raise AdapterError('ipqs refused the request: %s' % str(data.get('message', ''))
-                               .replace(key, '***'))
+            raise AdapterRefused('ipqs refused the request: %s' % str(data.get('message', ''))
+                                 .replace(key, '***'))
         result = {'found': data.get('valid') is not False, 'marks': []}
         line_type = LINE_TYPES.get((data.get('line_type') or '').lower())
         if data.get('VOIP'):

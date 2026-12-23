@@ -208,9 +208,10 @@ class TestPaidIdentity(TransactionCase):
         self._enable('ipqs')
         with self.assertLogs('odoo.addons.connect_caller_intel.services.adapters.base',
                              level='WARNING') as logs:
-            for response in (_response(401, None), _response(404, None)):
+            for response, error in ((_response(401, None), base.AdapterRefused),
+                                    (_response(404, None), base.AdapterError)):
                 with mock.patch('requests.get', return_value=response):
-                    with self.assertRaises(base.AdapterError) as caught:
+                    with self.assertRaises(error) as caught:
                         ADAPTERS['ipqs'].lookup(self.env, '+16015550100')
                 self.assertNotIn(KEY, str(caught.exception))
         self.assertEqual(len(logs.records), 1)

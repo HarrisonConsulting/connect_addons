@@ -179,7 +179,8 @@ class TestPortalVoicemailRoutes(PortalVoicemailCommon, HttpCase):
         vm = self.env['connect.call'].create({
             'voicemail_url': '/connect/recording/%d' % recording.id,
             'voicemail_recording_id': recording.id,
-            'voicemail_box_id': self.box_a.id,
+            'voicemail_box_id': self.env['connect.voicemail_box'].create({
+                'name': 'Recording box', 'member_ids': [Command.link(self.user_a.id)]}).id,
             'caller': '+15550000000',
         })
         with patch('odoo.addons.connect_portal.controllers.voicemail.requests.get') as get:

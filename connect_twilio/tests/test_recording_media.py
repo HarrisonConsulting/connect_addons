@@ -58,6 +58,13 @@ class TestRecordingMedia(TwilioTestCommon):
 
         self.assertIsNone(auth)
 
+    def test_media_credentials_need_the_superuser_environment(self):
+        """A caller that forgets sudo gets nothing, and playback would be empty."""
+        url = 'https://api.twilio.com/2010-04-01/Recordings/RE1'
+        person = self.env['connect.settings'].with_user(self.env.ref('base.user_admin'))
+
+        self.assertIsNone(person._get_media_auth(url))
+
     def test_media_credentials_are_not_reachable_over_rpc(self):
         """call_kw only exposes public methods: the Twilio token must not be one."""
         with self.assertRaises(AccessError):

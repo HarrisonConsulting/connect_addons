@@ -5,9 +5,9 @@ Pure Python: no ORM. The input is a token stream, either words with their
 audio times or the whitespace tokens of a text. A hit names a token range and
 never carries the full number.
 
-Known limits: a spoken correction is masked as one run; digits split across
-the two speakers of a call are joined only by timing; a misheard number word
-("for", "to") is not read as a digit.
+Known limits: a spoken correction is masked as one run; a number read in
+groups with other talk between them is joined only near a card word; a misheard
+number word ("for", "to") is not read as a digit.
 """
 import re
 from dataclasses import dataclass
@@ -22,6 +22,9 @@ CONTEXT_MS = 20000
 CODE_TOKENS = 15
 CODE_MS = 10000
 MAX_FILLERS = 3
+JOIN_WORDS = 6
+JOIN_GAP_MS = 8000
+JOIN_MIN_DIGITS = 3
 MASK_PASSES = 4
 
 WITHHELD = '[transcript withheld: card check did not finish]'
@@ -46,11 +49,13 @@ _MONTHS = {word: value for value, word in enumerate(
     'november december'.split(), 1)}
 _FILLERS = frozenset((
     'um uh er ah like ok okay so and is it\'s that\'s the number dash hyphen comma '
-    'space sorry hmm yeah yes wait slash its thats of').split())
+    'space sorry hmm yeah yes wait slash its thats of mm mm-hmm mmhmm mhm uh-huh '
+    'got it right alright then next ok-then').split())
 
 _CARD_TRIGGERS = (
     'card', 'cards', 'credit', 'debit', 'visa', 'mastercard', 'amex', 'american express',
-    'discover', 'card number', 'long number', 'on the front')
+    'discover', 'card number', 'long number', 'on the front', 'pay', 'paying',
+    'payment', 'charge', 'billing')
 _CODE_TRIGGERS = (
     'cvc', 'cvv', 'cvv2', 'cid', 'c v v', 'see vee vee', 'cbv', 'security code',
     'verification', 'three digit code', 'four digit code', '3 digit code',
@@ -59,7 +64,8 @@ _EXPIRY_TRIGGERS = (
     'exp date', 'valid thru', 'valid through', 'good through', 'good thru',
     'good till', 'good til')
 _NEGATIVE_TRIGGERS = (
-    'phone number', 'call me at', 'callback', 'order number', 'account number',
+    'phone number', 'call me at', 'reach me at', 'reach me on', 'callback',
+    'order number', 'account number',
     'invoice', 'tracking', 'routing', 'confirmation', 'reference', 'zip', 'extension')
 
 _PRIORITY = {'pan': 0, 'pan_partial': 1, 'cvc': 2, 'expiry': 3}
@@ -98,6 +104,7 @@ class _Item:
     first: int
     last: int
     date: tuple = None
+    lead: bool = False
 
 
 def luhn_valid(digits):
@@ -225,6 +232,7 @@ def _runs(tokens, words):
                 current = tokens[element.first].start_ms
                 if previous is not None and current is not None and current - previous > RUN_GAP_MS:
                     close()
+            element.lead = not run or fillers > 0
             run.append(element)
             fillers = 0
         elif element is None:
@@ -236,6 +244,49 @@ def _runs(tokens, words):
             fillers = 0
     close()
     return runs
+
+
+def _joinable(tokens, words, left, right, negative):
+    """True when digit run ``right`` can carry on the number in run ``left``."""
+    first, second = left[-1].last, right[0].first
+    between = [word for word, index in words if first < index < second]
+    if len(between) > JOIN_WORDS or any(word.startswith('[') for word in between):
+        return False
+    if any(first < trigger[0] and trigger[1] < second for trigger in negative):
+        return False
+    end, start = tokens[first].end_ms, tokens[second].start_ms
+    return end is None or start is None or start - end <= JOIN_GAP_MS
+
+
+def _join_card_runs(tokens, words, runs, card, negative):
+    """Join the groups of a card number that other talk broke apart.
+
+    Only near a card word, and only up to the 19 digits of a card number. The
+    first join that is a whole card number wins, else the longest one.
+    """
+    joined, position = [], 0
+    while position < len(runs):
+        first = runs[position]
+        take, total = position, len(_run_digits(first))
+        following = position + 1
+        while (JOIN_MIN_DIGITS <= total < 19 and following < len(runs)
+               and len(_run_digits(first)) < 13):
+            size = len(_run_digits(runs[following]))
+            if (size < JOIN_MIN_DIGITS or total + size > 19
+                    or not _joinable(tokens, words, runs[following - 1], runs[following], negative)):
+                break
+            total += size
+            span = (first[0].first, runs[following][-1].last)
+            if total >= 13 and _card_context(tokens, card, negative, span):
+                take = following
+                text = ''.join(
+                    item.digits for run in runs[position:following + 1] for item in run)
+                if card_brand(text) and luhn_valid(text):
+                    break
+            following += 1
+        joined.append([item for run in runs[position:take + 1] for item in run])
+        position = take + 1
+    return joined
 
 
 def _find_triggers(words, phrases):
@@ -278,6 +329,13 @@ def _closest(tokens, triggers, span):
     distances = [_distance(span, trigger) for trigger in triggers
                  if _near(tokens, span, trigger)]
     return min(distances) if distances else None
+
+
+def _card_context(tokens, card, negative, span):
+    """True when a card word is near ``span`` and nothing else names the digits."""
+    trigger = _closest(tokens, card, span)
+    excluded = _closest(tokens, negative, span)
+    return trigger is not None and (excluded is None or excluded >= trigger)
 
 
 # -- rules --------------------------------------------------------------------
@@ -327,6 +385,24 @@ def _pan_windows(digits):
     return sorted(found)
 
 
+def _on_groups(run, start, end):
+    """True when digits ``start`` to ``end`` of ``run`` are whole spoken groups.
+
+    A run said in one breath is bounded by its items instead. Two phone numbers
+    joined by "and" hold card shaped windows that cross from one into the other.
+    """
+    starts, ends, leads, offset = [], [], [], 0
+    for item in run:
+        starts.append(offset)
+        if item.lead:
+            leads.append(offset)
+        offset += len(item.digits)
+        ends.append(offset)
+    if len(leads) > 1:
+        starts, ends = leads, leads[1:] + [offset]
+    return start in starts and end in ends
+
+
 def _tail_hits(digits):
     """What follows a card number in the same run: expiry, code, or both."""
     text = ''.join(digit[0] for digit in digits)
@@ -353,11 +429,13 @@ def scan(tokens):
     pans = [(index, index) for word, index in words
             if word.startswith(('[card ending', '[card number removed'))]
     others = []
-    for run in runs:
+    for run in _join_card_runs(tokens, words, runs, card, negative):
         digits = _run_digits(run)
         text = ''.join(digit[0] for digit in digits)
         span = (run[0].first, run[-1].last)
         windows = _pan_windows(digits)
+        if windows and not _card_context(tokens, card, negative, span):
+            windows = [window for window in windows if _on_groups(run, window[0], window[1])]
         if windows:
             for start, end, brand in windows:
                 hit = _hit_over('pan', digits[start:end], 'high', brand, text[end - 4:end])
@@ -365,9 +443,7 @@ def scan(tokens):
                 pans.append((hit.first, hit.last))
             hits.extend(_tail_hits(digits[windows[-1][1]:]))
             continue
-        trigger = _closest(tokens, card, span) if len(text) >= 12 else None
-        excluded = _closest(tokens, negative, span)
-        if trigger is not None and (excluded is None or excluded >= trigger):
+        if len(text) >= 12 and _card_context(tokens, card, negative, span):
             if 13 <= len(text) <= 19 and luhn_valid(text) and not card_brand(text):
                 hits.append(_hit_over('pan', digits, 'medium', None, text[-4:]))
             else:

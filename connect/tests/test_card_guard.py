@@ -101,3 +101,31 @@ class TestCardGuard(TransactionCase):
         tokens = [Token('4111', 0, 500), Token('1111', 600, 900),
                   Token('1111', 6000, 6300), Token('1111', 6400, 6800)]
         self.assertEqual(scan(tokens), [])
+
+    def test_a_number_read_in_groups_with_acknowledgements_is_masked(self):
+        for text in (
+                'card is 4111 1111 got it 1111 1111',
+                'card 4111 mm-hmm 1111 mm-hmm 1111 mm-hmm 1111',
+                'card 4111 uh-huh 1111 uh-huh 1111 uh-huh 1111',
+                'card number 4111 then 1111 then 1111 then 1111',
+                'card 4111 right 1111 alright 1111 next 1111',
+                'card 4111 perfect go ahead 1111 perfect go ahead 1111 okay great 1111',
+                'my card number is four one one one one one one one, got it, '
+                'one one one one one one one one'):
+            masked, kinds = self._kinds(text)
+            self.assertEqual(kinds, ['pan'], text)
+            self.assertRegex(masked, r'^(my )?card( is| number| number is)? \[card ending 1111\]$', text)
+
+    def test_two_phone_numbers_joined_by_and_stay(self):
+        # The first 16 digits of this pair are a published Visa test number.
+        for text in (
+                'you can reach me at 411 111 1111 and 111 111 0199',
+                'you can reach me at 4111111111 and 1111110199',
+                '411-111-1111, 111-111-0199',
+                'numbers are 411 111 1111 and 111 111 0199'):
+            self.assertEqual(self._kinds(text), (text, []))
+
+    def test_payment_words_are_card_context(self):
+        masked, kinds = self._kinds('I would like to pay, it is 4111 1111 1111 1112')
+        self.assertEqual(kinds, ['pan_partial'])
+        self.assertEqual(masked, 'I would like to pay, it is [card number removed]')

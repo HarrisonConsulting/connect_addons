@@ -6,7 +6,8 @@ import logging
 import mimetypes
 import os
 
-from botocore.exceptions import BotoCoreError, ClientError
+from botocore.exceptions import BotoCoreError, ClientError, HTTPClientError
+from botocore.exceptions import ConnectionError as BotoConnectionError
 from odoo import _, api, fields, models
 from odoo.addons.connect.models.carrier_copy import redact_urls
 from odoo.addons.connect.models.media_fetch import audio_content_type, sniffed_audio_type
@@ -36,6 +37,14 @@ class Recording(models.Model):
         string='S3 Checksum', readonly=True, copy=False,
         help='SHA-1 of the bytes uploaded to S3. The carrier copy is deleted only '
              'after the object reads back with this checksum.')
+
+    @api.model
+    def _is_transient_error(self, error):
+        if isinstance(error, (BotoConnectionError, HTTPClientError)):
+            return True
+        if isinstance(error, ClientError):
+            return error.response.get('ResponseMetadata', {}).get('HTTPStatusCode', 0) >= 500
+        return super()._is_transient_error(error)
 
     def _s3_object_key(self):
         self.ensure_one()

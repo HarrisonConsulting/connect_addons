@@ -44,7 +44,7 @@ These modules were copied from Oduist releases that predate Oduist's BSL 1.1 rel
 
 ### What some modules need from outside this repository
 
-- `connect_caller_intel`, `connect_elevenlabs`, `connect_enqueue` and `connect_learning` need OCA `queue_job`, and so does every module that depends on them, such as `connect_portal`.
+- `connect_caller_intel`, `connect_elevenlabs`, `connect_enqueue`, `connect_enterprise` and `connect_learning` need OCA `queue_job`, and so does every module that depends on them, such as `connect_portal`.
 - `connect_helpdesk`, `connect_elevenlabs_helpdesk` and `connect_stripe_enterprise` need Odoo Enterprise.
 - `connect_voicetel` needs the `voiceml` Python package from VoiceTel. See `requirements.txt`.
 

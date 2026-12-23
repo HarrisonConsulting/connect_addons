@@ -26,10 +26,11 @@
                 <header>
                     <button name="get_transcript" type="object" string="Transcribe"
                             class="btn-primary"
-                            invisible="transcript or transcription_error or (not media_url and not recording_attachment)"/>
+                            invisible="transcript or transcription_error or not audio_available"/>
+                    <field name="audio_available" invisible="1"/>
                     <button name="get_transcript" type="object" string="Retry transcription"
                             groups="connect.group_admin"
-                            invisible="not transcription_error or (not media_url and not recording_attachment)"/>
+                            invisible="not transcription_error or not audio_available"/>
                     <button name="action_retry_provider_delete" type="object"
                             string="Retry carrier delete" groups="connect.group_admin"
                             invisible="provider_deleted_at or not provider_delete_error"/>

@@ -23,6 +23,10 @@ DOWNLOAD_TYPES = frozenset({'application/pdf'})
 OPAQUE_TYPE = 'application/octet-stream'
 
 
+class TransientMediaError(ValueError):
+    """A media host that may answer on a later attempt."""
+
+
 def has_dot_segment(path):
     """True when a URL path holds a '.' or '..' segment, literal or percent-encoded.
 
@@ -121,11 +125,12 @@ def fetch_trusted_media(settings, url, max_bytes=MEDIA_MAX_BYTES):
                     url = urljoin(url, location)
                     continue
                 if response.status_code >= 400:
-                    raise ValueError('Carrier host {} answered HTTP {}'.format(
+                    failure = TransientMediaError if response.status_code >= 500 else ValueError
+                    raise failure('Carrier host {} answered HTTP {}'.format(
                         host, response.status_code))
                 return _read_body(response, host, max_bytes)
         except requests.RequestException as error:
-            raise ValueError('Carrier host {} could not be read: {}'.format(
+            raise TransientMediaError('Carrier host {} could not be read: {}'.format(
                 host, type(error).__name__)) from None
     raise ValueError('Carrier host {} redirected too many times'.format(first_host))
 

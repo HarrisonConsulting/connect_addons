@@ -3,7 +3,9 @@ import os
 
 from odoo import api, fields, models
 
-from odoo.addons.connect.models.carrier_copy import redact_urls
+from odoo.addons.connect.models.recording import MAX_TRANSCRIPTION_ATTEMPTS
+from odoo.addons.queue_job.exception import RetryableJobError
+from odoo.addons.queue_job.job import identity_exact
 
 logger = logging.getLogger(__name__)
 
@@ -16,20 +18,46 @@ class Call(models.Model):
 
     @api.constrains('voicemail_url')
     def _auto_transcribe_voicemail(self):
-        """Auto-transcribe voicemail when URL is set."""
-        self.ensure_one()
+        """Queue the transcription of each new voicemail."""
+        calls = self.filtered('voicemail_url')
+        if not calls:
+            return
         if not self.env['connect.settings'].sudo().get_param('openai_api_key'):
             logger.warning('OpenAI key is not set! Voicemail transcription will not be available.')
-            return False
-        if self.voicemail_url:
-            self.transcribe_voicemail()
-        else:
-            logger.warning('Voicemail is not available yet!')
+            return
+        for call in calls:
+            call.sudo().with_delay(
+                max_retries=MAX_TRANSCRIPTION_ATTEMPTS, identity_key=identity_exact,
+                description='Transcribe voicemail of call {}'.format(call.id),
+            )._transcribe_voicemail_job()
+
+    def _transcribe_voicemail_job(self):
+        """Transcribe a queued voicemail, trying a transient failure again.
+
+        The last attempt, like a run outside the queue, records the failure on
+        the call.
+        """
+        call = self.sudo().exists()
+        if not call.voicemail_url:
+            return
+        job = self.env['queue.job'].sudo().search(
+            [('uuid', '=', self.env.context.get('job_uuid'))], limit=1)
+        attempts = job.retry
+        retry = bool(job) and attempts + 1 < job.max_retries
+        try:
+            call.transcribe_voicemail(retry_transient=retry)
+        except Exception as error:
+            recording = self.env['connect.recording']
+            if not (retry and recording._is_transient_error(error)):
+                raise
+            raise RetryableJobError(
+                'Voicemail transcription of call {} met {}'.format(call.id, type(error).__name__),
+                seconds=recording._transcription_retry_delay(attempts)) from error
 
     def action_transcribe(self):
         """Extend to handle voicemail transcription and summary."""
         self.ensure_one()
-        if not self.recording and self.voicemail_url:
+        if self.voicemail_url and (not self.recording or self.voicemail_transcription_error):
             self.transcribe_voicemail()
             if self.voicemail_transcript:
                 self._summarize_voicemail()
@@ -56,8 +84,12 @@ class Call(models.Model):
             self.summary = result['summary']
             logger.info("Generated voicemail summary for call %s", self.id)
 
-    def transcribe_voicemail(self, openai_api_key=None):
-        """Transcribe voicemail using centralized OpenAI client and configurable model."""
+    def transcribe_voicemail(self, openai_api_key=None, retry_transient=False):
+        """Transcribe voicemail using centralized OpenAI client and configurable model.
+
+        With retry_transient, a transient service failure is raised and nothing
+        is stored.
+        """
         result = {}
         temp_file_path = None
         try:
@@ -92,8 +124,10 @@ class Call(models.Model):
             result['voicemail_transcript'] = segments.strip()
             result['voicemail_transcription_error'] = False
         except Exception as e:
-            logger.exception('Voicemail transcribe error for call %s: %s', self.id, e)
-            result['voicemail_transcription_error'] = redact_urls(str(e))[:200]
+            if retry_transient and self.env['connect.recording']._is_transient_error(e):
+                raise
+            result['voicemail_transcription_error'] = self.voicemail_recording_id._analysis_error(
+                'Voicemail transcription', e)
         finally:
             if temp_file_path and os.path.exists(temp_file_path):
                 os.remove(temp_file_path)

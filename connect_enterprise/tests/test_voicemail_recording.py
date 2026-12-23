@@ -1,0 +1,122 @@
+# -*- coding: utf-8 -*-
+"""A voicemail held by a recording is transcribed by a queued job that survives an outage."""
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import httpx
+import openai
+
+from odoo.tests import TransactionCase, tagged
+
+from odoo.addons.queue_job.exception import RetryableJobError
+
+
+def _status_error(status):
+    request = httpx.Request('POST', 'https://gateway.test/v1/audio/transcriptions')
+    return openai.APIStatusError(
+        'gateway answered %s' % status, response=httpx.Response(status, request=request), body=None)
+
+
+@tagged('post_install', '-at_install')
+class TestVoicemailFromRecording(TransactionCase):
+
+    def setUp(self):
+        super().setUp()
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('openai_api_key', 'test-key')
+        settings.set_param('card_guard', True)
+        self.client = MagicMock()
+        self.client.audio.transcriptions.create.return_value = SimpleNamespace(
+            segments=[SimpleNamespace(text='call me back')], duration=2.0)
+        self.startPatcher(patch.object(
+            type(settings), 'get_openai_client', autospec=True, return_value=self.client))
+        Recording = type(self.env['connect.recording'])
+        # The audio lives only in an archive behind the media seam.
+        self.startPatcher(patch.object(
+            Recording, '_archive_available', autospec=True, return_value=True))
+        self.fetch = self.startPatcher(patch.object(
+            Recording, '_fetch_media_to', autospec=True,
+            side_effect=lambda record, media: media.write(b'RIFFarchived')))
+        self.recording = self.env['connect.recording'].with_context(
+            skip_transcription=True).create({'status': 'completed'})
+        self.call = self.env['connect.call'].create({
+            'direction': 'incoming', 'status': 'no-answer',
+            'caller': '+15551234567', 'called': '+15559876543'})
+        self.call.write({
+            'voicemail_url': '/connect/recording/%d' % self.recording.id,
+            'voicemail_recording_id': self.recording.id})
+
+    def _job(self, retry=0):
+        job = self.env['queue.job'].sudo().search(
+            [('method_name', '=', '_transcribe_voicemail_job')], order='id desc', limit=1)
+        self.env.cr.execute('UPDATE queue_job SET retry = %s WHERE id = %s', (retry, job.id))
+        job.invalidate_recordset(['retry'])
+        return self.call.with_context(job_uuid=job.uuid)
+
+    def test_the_write_queues_a_job_and_calls_nothing(self):
+        jobs = self.env['queue.job'].sudo().search(
+            [('method_name', '=', '_transcribe_voicemail_job')])
+        self.assertIn(self.call, jobs.mapped('records'))
+        self.client.audio.transcriptions.create.assert_not_called()
+
+    def test_the_job_transcribes_from_the_recording(self):
+        self._job()._transcribe_voicemail_job()
+        self.assertEqual(self.call.voicemail_transcript, 'call me back')
+        self.assertFalse(self.call.voicemail_transcription_error)
+        self.assertEqual(self.fetch.call_args.args[0], self.recording)
+
+    def test_a_502_is_retried_and_then_succeeds(self):
+        answer = self.client.audio.transcriptions.create.return_value
+        self.client.audio.transcriptions.create.side_effect = [_status_error(502), answer]
+        with self.assertRaises(RetryableJobError):
+            self._job()._transcribe_voicemail_job()
+        self.assertFalse(self.call.voicemail_transcription_error)
+        self._job(retry=1)._transcribe_voicemail_job()
+        self.assertEqual(self.call.voicemail_transcript, 'call me back')
+
+    def test_the_last_attempt_records_the_error(self):
+        self.client.audio.transcriptions.create.side_effect = _status_error(502)
+        with self.assertLogs('odoo.addons.connect.models.recording', 'WARNING'):
+            self._job(retry=7)._transcribe_voicemail_job()
+        self.assertIn('502', self.call.voicemail_transcription_error)
+
+    def test_a_permanent_error_is_recorded_at_once(self):
+        self.client.audio.transcriptions.create.side_effect = _status_error(400)
+        with self.assertLogs('odoo.addons.connect.models.recording', 'WARNING'):
+            self._job()._transcribe_voicemail_job()
+        self.assertIn('400', self.call.voicemail_transcription_error)
+
+    def test_the_transcript_of_a_job_is_masked(self):
+        self.client.audio.transcriptions.create.return_value = SimpleNamespace(
+            segments=[SimpleNamespace(text='my card is 4111 1111 1111 1111')])
+        with self.assertLogs('odoo.addons.connect.models.recording', 'WARNING'):
+            self._job()._transcribe_voicemail_job()
+        self.assertEqual(self.call.voicemail_transcript, 'my card is [card ending 1111]')
+
+    def test_the_recording_waits_out_a_502(self):
+        self.recording.write({'transcription_pending': True})
+        answer = self.client.audio.transcriptions.create.return_value
+        self.client.audio.transcriptions.create.side_effect = [_status_error(502), answer]
+        self.env['connect.recording'].search(
+            [('id', '!=', self.recording.id)]).write({'transcription_pending': False})
+        with patch.object(self.env.cr, 'commit'), \
+                patch.object(type(self.env['connect.transcription_rule']), 'check_rules',
+                             return_value=True):
+            self.env['connect.recording']._cron_transcribe_recordings()
+            self.assertTrue(self.recording.transcription_pending)
+            self.assertEqual(self.recording.transcription_attempts, 1)
+            self.assertFalse(self.recording.transcription_error)
+            self.recording.write({'transcription_retry_at': False})
+            self.env['connect.recording']._cron_transcribe_recordings()
+        self.assertFalse(self.recording.transcription_pending)
+        self.assertIn('call me back', self.recording.transcript)
+        self.assertEqual(self.recording.transcription_attempts, 0)
+
+    def test_the_recording_records_the_error_on_the_last_attempt(self):
+        self.recording.write({'transcription_attempts': 7})
+        self.client.audio.transcriptions.create.side_effect = _status_error(502)
+        with self.assertLogs('odoo.addons.connect.models.recording', 'WARNING'):
+            self.recording.transcribe_recording('test-key', 'Summarize')
+        self.assertIn('502', self.recording.transcription_error)
+        self.assertFalse(self.recording.transcription_retry_at)
+        self.assertEqual(self.recording.card_scan_state, 'error')

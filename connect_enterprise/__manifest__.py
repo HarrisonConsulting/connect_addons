@@ -1,14 +1,14 @@
 # -*- encoding: utf-8 -*-
 {
     'name': 'Connect Enterprise',
-    'version': '19.0.1.2.17',
+    'version': '19.0.1.3.0',
     'author': 'Oduist, Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
     'license': 'Other proprietary',
     'category': 'Phone',
     'summary': 'Connect Enterprise module',
     'description': "",
-    'depends': ['connect', 'connect_twilio', 'connect_pbx', 'mail'],
+    'depends': ['connect', 'connect_twilio', 'connect_pbx', 'mail', 'queue_job'],
     'data': [
         # Security
         'security/admin.xml',

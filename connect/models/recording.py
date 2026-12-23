@@ -12,6 +12,9 @@ from datetime import timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from tempfile import NamedTemporaryFile
 
+import httpx
+import openai
+import requests
 from psycopg2.errors import SerializationFailure
 
 from odoo import _, fields, models, api, SUPERUSER_ID
@@ -20,7 +23,8 @@ from odoo.exceptions import AccessError, ValidationError
 from .card_guard import (DATA_REMOVED, PAD_AFTER_MS, PAD_BEFORE_MS, WITHHELD, Token,
                          mask_chunks, mask_html, mask_text, merge_intervals, merge_spans, place, scan)
 from .carrier_copy import PROVIDER_DELETE_BATCH, redact_urls
-from .media_fetch import RECORDING_MAX_BYTES, audio_content_type, fetch_trusted_media, sniffed_audio_type
+from .media_fetch import (RECORDING_MAX_BYTES, TransientMediaError, audio_content_type, fetch_trusted_media,
+                          sniffed_audio_type)
 from .media_html import audio_player, placeholder
 
 logger = logging.getLogger(__name__)
@@ -40,6 +44,10 @@ REDACTION_BACKOFF = (
     timedelta(hours=24),
 )
 
+# Wait before an automatic transcription is tried again after a transient
+# failure, by failed attempts so far. The last step repeats.
+TRANSCRIPTION_BACKOFF = (60, 300, 900, 3600)
+MAX_TRANSCRIPTION_ATTEMPTS = 8
 
 UNPLACED_NOTE = 'card data found in text but not placed in audio'
 # A recording whose card check failed is tried again no sooner than this.
@@ -161,6 +169,14 @@ class Recording(models.Model):
     recording_widget = fields.Html(compute='_get_recording_widget', string='Recording', sanitize=False,
         help='Player for the recording.')
     transcript = fields.Text(help='Text transcript of the recording.')
+    transcription_attempts = fields.Integer(
+        readonly=True, copy=False,
+        help='Automatic transcription attempts that met a transient service failure.')
+    transcription_retry_at = fields.Datetime(
+        readonly=True, copy=False, help='When automatic transcription is tried again.')
+    audio_available = fields.Boolean(
+        compute='_compute_audio_available',
+        help='The audio can be read, from our archive or from the carrier.')
     transcription_token = fields.Char(
         groups='connect.group_admin,connect.group_webhook', copy=False,
         help='One-time token that matches the transcription callback to this recording.')
@@ -275,6 +291,27 @@ class Recording(models.Model):
                 offset = max(0, int((mark.occurred_at - anchor).total_seconds() * 1000))
             points.append(_Point(mark.kind, offset))
         return self.env['connect.recording.mark'].spans_ms(points, duration_ms)
+
+    @api.depends('media_url', 'recording_attachment')
+    def _compute_audio_available(self):
+        for rec in self:
+            rec.audio_available = bool(rec.media_url or rec._archive_available())
+
+    @api.model
+    def _is_transient_error(self, error):
+        """True for a failure that a later attempt may not meet: a connection
+        error, a timeout or an HTTP 5xx answer. Storage add-ons add their own."""
+        if isinstance(error, (TransientMediaError, openai.APIConnectionError, httpx.TransportError,
+                              requests.ConnectionError, requests.Timeout)):
+            return True
+        status = getattr(error, 'status_code', None) or getattr(
+            getattr(error, 'response', None), 'status_code', None)
+        return isinstance(status, int) and status >= 500
+
+    @api.model
+    def _transcription_retry_delay(self, attempts):
+        """Seconds to wait after the given number of earlier failed attempts."""
+        return TRANSCRIPTION_BACKOFF[min(attempts, len(TRANSCRIPTION_BACKOFF) - 1)]
 
     def _read_audio_bytes(self):
         """The attachment bytes, else what the storage seam holds for this recording.
@@ -833,10 +870,17 @@ class Recording(models.Model):
         return True
 
     def transcribe_recording(self, openai_api_key, summary_prompt):
+        """Transcribe and summarize, storing the result or the reason it failed.
+
+        A transient service failure queues the recording for another attempt
+        while attempts are left; nothing is raised, so an override that
+        catches errors cannot turn it into a permanent one.
+        """
         self._check_transcription_access()
         result = {}
         rows = []
         guard = self._card_guard_enabled()
+        retry = self.transcription_attempts + 1 < MAX_TRANSCRIPTION_ATTEMPTS
         try:
             client = self.env['connect.settings'].get_openai_client()
             response = self._request_transcription(client)
@@ -852,22 +896,39 @@ class Recording(models.Model):
             else:
                 result['transcript'] = segments
                 if self._is_summarizable(segments):
-                    result.update(self.make_summary(client, summary_prompt, segments))
+                    result.update(self.with_context(connect_retry_transient=retry).make_summary(
+                        client, summary_prompt, segments))
                 result.setdefault('transcription_error', False)
         except Exception as e:
+            if retry and self._is_transient_error(e):
+                self._queue_transcription_retry(e)
+                return
             result['transcription_error'] = self._analysis_error('Transcription', e)
             if (guard and 'card_scan_state' not in result
                     and self.card_scan_state in ('not_scanned', 'error')):
                 result.update(self._check_failed_values(e))
-        finally:
-            result.setdefault('transcription_pending', False)
-            if 'transcription_price' in result:
-                # Only the server-generated billing field needs elevated rights.
-                self.sudo().transcription_price = result.pop('transcription_price')
-            self.write(result)
-            if rows:
-                self._mark_redaction_pending()
-            self._delete_after_successful_transcription()
+        result.setdefault('transcription_pending', False)
+        result.update(transcription_attempts=0, transcription_retry_at=False)
+        if 'transcription_price' in result:
+            # Only the server-generated billing field needs elevated rights.
+            self.sudo().transcription_price = result.pop('transcription_price')
+        self.write(result)
+        if rows:
+            self._mark_redaction_pending()
+        self._delete_after_successful_transcription()
+
+    def _queue_transcription_retry(self, error):
+        """Leave the recording to the transcription cron, after a growing wait."""
+        self.ensure_one()
+        attempts = self.transcription_attempts
+        logger.warning('Transcription of recording %s is tried again: %s', self.id, type(error).__name__)
+        self.write({
+            'transcription_pending': True,
+            'transcription_error': False,
+            'transcription_attempts': attempts + 1,
+            'transcription_retry_at': fields.Datetime.now() + timedelta(
+                seconds=self._transcription_retry_delay(attempts)),
+        })
 
     @api.model
     def _format_transcription_price(self, price):
@@ -952,6 +1013,8 @@ class Recording(models.Model):
             summary = response.choices[0].message.content.strip('\n\n')
             return {'summary': mask_html(summary, extra)[0] if guard else summary}
         except Exception as e:
+            if self.env.context.get('connect_retry_transient') and self._is_transient_error(e):
+                raise
             return {'transcription_error': self._analysis_error('Summary', e)}
 
     def _analysis_error(self, operation, error):
@@ -1019,7 +1082,7 @@ class Recording(models.Model):
             result['transcription_pending'] = False
             recording.write(result)
             return
-        if not recording.media_url and not recording.recording_attachment:
+        if not recording.audio_available:
             raise ValidationError(_('Recording is not available yet!'))
         recording.transcribe_recording(openai_key, summary_prompt)
 
@@ -1184,6 +1247,8 @@ class Recording(models.Model):
         # waiting for it do not use up the batch.
         pending = self.search([
             ('transcription_pending', '=', True),
+            '|', ('transcription_retry_at', '=', False),
+            ('transcription_retry_at', '<=', fields.Datetime.now()),
             '|', ('card_scan_state', '!=', 'error'),
             ('card_scanned_at', '<', fields.Datetime.now() - CARD_RETRY_WAIT),
         ]).filtered(
@@ -1201,11 +1266,13 @@ class Recording(models.Model):
                 if rec.exists() and rec.card_scan_state == 'error':
                     rec.write(rec._check_failed_values(error))
             # Clear the flag whether or not it succeeded: transcribe_recording
-            # records the transcript or the error, and a single attempt
-            # avoids an unbounded retry loop. Only a card check that did not
-            # finish stays queued. The commit is safe here — the cron owns
+            # records the transcript or the error. Only a bounded retry of a
+            # transient failure and a card check that did not finish stay
+            # queued. The commit is safe here — the cron owns
             # its own transaction, unlike create().
-            if rec.exists() and rec.card_scan_state != 'error':
+            waiting = rec.exists() and rec.transcription_retry_at and (
+                rec.transcription_retry_at > fields.Datetime.now())
+            if rec.exists() and rec.card_scan_state != 'error' and not waiting:
                 rec.transcription_pending = False
             self.env.cr.commit()
 

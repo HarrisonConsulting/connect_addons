@@ -43,6 +43,14 @@ class TestSingleLineFreeze(HttpCase):
         self.patch(ConnectUser, 'get_client_token', get_client_token)
         self.patch(ConnectUser, '_get_phone_provider', _get_phone_provider)
 
+        # The tour signs in as the admin, who on a cloned database can hold a
+        # line on each of several providers. Backup rows are not lines, so this
+        # makes the admin the one-line person the freeze is about.
+        self.env['connect.user.tool'].search([
+            ('user_id.user', '=', self.admin.id),
+            ('role', '=', 'active'),
+        ]).write({'role': 'backup'})
+
     def _connect_user(self):
         login = 'single-line-%s' % uuid4().hex
         odoo_user = self.env['res.users'].with_context(no_reset_password=True).create({

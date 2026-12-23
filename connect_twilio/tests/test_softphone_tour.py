@@ -49,16 +49,24 @@ class TestSoftphoneTour(HttpCase):
             no_clear_cache=True, no_twilio_create=True)
         connect_user = ConnectUser.search([('user', '=', cls.admin.id)], limit=1)
         values = {
-            'username': 'systrayadmin',
             'domain': domain.id,
             'sip_enabled': False,
             'client_enabled': True,
             'originate_provider': 'twilio',
         }
         if connect_user:
+            # A cloned database's admin keeps its Twilio username, which cannot
+            # change, and its lines on other providers become backup rows so
+            # the phone mounts the one Twilio line this tour drives.
+            cls.env['connect.user.tool'].search([
+                ('user_id', '=', connect_user.id),
+                ('role', '=', 'active'),
+            ]).write({'role': 'backup'})
+            if not connect_user.username:
+                values['username'] = 'systrayadmin'
             connect_user.write(values)
             return connect_user
-        return ConnectUser.create({**values, 'user': cls.admin.id})
+        return ConnectUser.create({**values, 'username': 'systrayadmin', 'user': cls.admin.id})
 
     def test_phone_tray_renders_state_not_toasts(self):
         self._enable_softphone()

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Connect Learning',
-    'version': '19.0.1.1.0',
+    'version': '19.0.1.1.1',
     'category': 'Phone',
     'summary': 'Classifiers and call clusters built inside your database',
     'description': """

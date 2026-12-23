@@ -1,20 +1,15 @@
 # -*- coding: utf-8 -*-
 """Reviewer verdicts on a stored transcript. Positions only, never the words."""
-import hashlib
-
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
 
 from odoo.addons.connect.models import card_guard
 
 from ..learning import features
+from .learning_example import text_digest
 
 REVIEW_FIELDS = ('transcript', 'voicemail_transcript')
 REVIEW_MODELS = {'connect.recording': 'recording_id', 'connect.call': 'call_id'}
-
-
-def _sha(text):
-    return hashlib.sha256((text or '').encode()).hexdigest()
 
 
 class LearningFeedback(models.Model):
@@ -42,7 +37,7 @@ class LearningFeedback(models.Model):
     span_source = fields.Char(help='Detector that made the finding being judged.')
     reviewer_id = fields.Many2one(
         'res.users', readonly=True, default=lambda self: self.env.user, help='Who reviewed.')
-    text_sha256 = fields.Char(required=True, help='Digest of the text the reviewer saw.')
+    text_sha256 = fields.Char(required=True, help='Keyed digest of the text the reviewer saw.')
     state = fields.Selection(
         [('recorded', 'Recorded'), ('applied', 'Applied'), ('stale', 'Text changed')],
         readonly=True, default='recorded', help='What became of the verdict.')
@@ -82,7 +77,7 @@ class LearningFeedback(models.Model):
             end = stop
         if end < len(text):
             items.append({'text': text[end:], 'index': None})
-        return {'sha': _sha(text), 'items': items}
+        return {'sha': text_digest(self.env, text), 'items': items}
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -93,7 +88,7 @@ class LearningFeedback(models.Model):
             source = self._source(res_model, vals.get(REVIEW_MODELS[res_model]), field)
             vals = dict(vals, reviewer_id=self.env.user.id, state='recorded')
             text = source[field] or ''
-            if vals.get('text_sha256') != _sha(text):
+            if vals.get('text_sha256') != text_digest(self.env, text):
                 vals['state'] = 'stale'
                 records += super().create([vals])
                 continue
@@ -101,6 +96,11 @@ class LearningFeedback(models.Model):
             first, last = vals.get('token_first', -1), vals.get('token_last', -1)
             if not 0 <= first <= last < len(tokens):
                 raise UserError(_('Select words of the text.'))
+            selected = card_guard._words(tokens[first:last + 1])
+            if vals.get('verdict') == 'add' and not any(
+                    isinstance(item, card_guard._Item)
+                    for item in card_guard._elements(selected)):
+                raise UserError(_('Only a selection with a number in it can be masked.'))
             vals.update(char_start=places[first][1], char_end=places[last][2])
             record = super().create([vals])
             record._apply(source, field, text, tokens, places)
@@ -115,31 +115,14 @@ class LearningFeedback(models.Model):
 
     def _apply(self, source, field, text, tokens, places):
         self.ensure_one()
-        Example = self.env['connect.learning.example']
+        judged = 0 if self.verdict == 'reject' else features.CLASS_ID[self.kind]
+        example = self.env['connect.learning.example']._capture(
+            source, field, self._labels(tokens, judged),
+            'feedback' if self.verdict == 'reject' else 'review_confirmed', text=text)
         if self.verdict == 'add':
-            example = Example._capture(
-                source, field, self._labels(tokens, features.CLASS_ID[self.kind]),
-                'review_confirmed', text=text)
             self._mask(source, field, text, places)
-        elif self.verdict == 'reject':
-            example = Example._capture(
-                source, field, self._labels(tokens, 0), 'feedback', text=text)
-        else:
-            example = self._confirm(source, field)
         state = 'recorded' if self.verdict == 'confirm' and not example else 'applied'
         self.sudo().write({'example_id': example.id, 'state': state})
-
-    def _confirm(self, source, field):
-        """The weak label taken at transcription becomes a human one."""
-        Example = self.env['connect.learning.example']
-        recordings = source if source._name == 'connect.recording' else source.sudo().recording_ids
-        weak = Example.sudo().search([
-            ('source_model', '=', 'connect.recording'), ('source_id', 'in', recordings.ids),
-            ('field', '=', field), ('origin', '=', 'rule')], limit=1)
-        if not weak or not Example._consent():
-            return Example.browse()
-        return Example._capture(
-            source, field, weak._load()[0], 'review_confirmed', text=source[field])
 
     def _mask(self, source, field, text, places):
         """Replace the selection by its label, here and in every copy of the text."""

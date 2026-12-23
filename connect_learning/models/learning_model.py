@@ -22,6 +22,14 @@ THRESHOLDS = (0.95, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1)
 THRESHOLD_MARGIN = 0.05
 OWN_SHARE = 0.3
 HUMAN_ORIGINS = ('feedback', 'review_confirmed')
+# What training, evaluation and promotion alone write.
+GATED_FIELDS = frozenset((
+    'state', 'version', 'threshold', 'weights', 'checksum', 'metrics', 'recall', 'precision', 'f1',
+    'rule_recall', 'rule_precision', 'union_recall', 'union_precision', 'feature_version',
+    'generator_version', 'dataset_hash', 'sample_counts', 'data_scope', 'promoted_at',
+    'promoted_by', 'promotion_note'))
+# What a person sets while a version is a draft.
+DRAFT_FIELDS = frozenset(('kind', 'company_id', 'hyperparameters'))
 DEFAULT_HYPER = {'synthetic': 2500, 'valid': 1200, 'test': 800, 'epochs': 12}
 
 
@@ -117,7 +125,22 @@ class LearningModel(models.Model):
                      ('company_id', '=', vals.get('company_id', self.env.company.id))],
                     order='version desc', limit=1)
                 vals['version'] = latest.version + 1
-        return super().create(vals_list)
+        records = super().create(vals_list)
+        # Read back, so a value a context default supplies is refused too.
+        if not self.env.su and records.sudo().filtered(
+                lambda m: m.state != 'draft' or m.weights or m.checksum or m.threshold
+                or m.metrics or m.promoted_at):
+            raise AccessError(_('A new version starts as an untrained draft.'))
+        return records
+
+    def write(self, vals):
+        if not self.env.su and (
+                GATED_FIELDS.intersection(vals)
+                or (DRAFT_FIELDS.intersection(vals)
+                    and any(model.state != 'draft' for model in self))):
+            raise AccessError(_(
+                'A version changes only through training, evaluation and promotion.'))
+        return super().write(vals)
 
     def _hyper(self):
         return dict(DEFAULT_HYPER, **(self.hyperparameters or {}))
@@ -136,6 +159,12 @@ class LearningModel(models.Model):
             ('split', '=', split), ('origin', 'in', list(origins)),
             ('feature_version', '=', features.FEATURE_VERSION),
             ('company_id', '=', self.company_id.id)], order='id')
+        # A text a person has judged replaces the rule labels taken from it.
+        judged = {
+            (example.source_model, example.source_id, example.field)
+            for example in records.sudo().search([('origin', '=', 'review_confirmed')])}
+        records = records.filtered(lambda e: e.origin != 'rule' or (
+            e.source_model, e.source_id, e.field) not in judged)
         return records._load()
 
     def _training_data(self):
@@ -172,6 +201,8 @@ class LearningModel(models.Model):
 
     def _network(self):
         arrays = store.load(base64.b64decode(self.sudo().with_context(bin_size=False).weights))
+        if store.checksum(arrays) != self.checksum:
+            raise ValueError('weights do not match their checksum')
         head = self.hyperparameters.get('head', 'softmax') if self.hyperparameters else 'softmax'
         if self.kind == 'card_linear':
             head = 'hinge'
@@ -383,6 +414,6 @@ class LearningModel(models.Model):
             if fresh < int(self._setting('finetune_min', 20)):
                 continue
             proposal = self.with_company(promoted.company_id)._create_version(
-                promoted.kind, dict(promoted.hyperparameters or {}, promote_on_pass=False),
+                promoted.kind, dict(promoted.hyperparameters or {}),
                 parent=promoted)
             proposal.action_train()

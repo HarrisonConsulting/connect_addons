@@ -17,6 +17,7 @@ FLAGS = 'connect_learning_flags'
 TEXT_FIELDS = ('transcript', 'summary', 'voicemail_transcript')
 # Loaded networks by database, version and weights.
 _NETWORKS = {}
+MAX_NETWORKS = 8
 
 
 class CardDetector(models.AbstractModel):
@@ -42,7 +43,10 @@ class CardDetector(models.AbstractModel):
             key = (self.env.cr.dbname, model.id, model.checksum)
             network = _NETWORKS.get(key)
             if network is None:
-                network = _NETWORKS[key] = model._network()
+                network = model._network()
+                if len(_NETWORKS) >= MAX_NETWORKS:
+                    _NETWORKS.clear()
+                _NETWORKS[key] = network
             threshold = model.threshold
         except Exception as error:
             _logger.warning('Card classifier not loaded: %s', type(error).__name__)

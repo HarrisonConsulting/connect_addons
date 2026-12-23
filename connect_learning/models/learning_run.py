@@ -73,7 +73,7 @@ class LearningRun(models.Model):
                     run.model_id._evaluate()
                 else:
                     run.model_id._train()
-                    if run.model_id._hyper().get('promote_on_pass') or run.model_id._flag('auto_promote'):
+                    if run.model_id._flag('auto_promote'):
                         run.model_id._promote()
         except Exception as error:
             # The exception type only: its message may quote data.

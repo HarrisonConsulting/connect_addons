@@ -192,7 +192,9 @@ if [ -n "$new_migrations" ]; then
   echo "new NG migrations (read every one before the gate):"
   while read -r f; do
     m=${f%%/*}; v=$(cut -d/ -f3 <<<"$f"); ours=$(manifest_version HEAD "$m")
-    if [ -n "$ours" ] && ! version_gt "$v" "$ours"; then
+    if [ "$(tr -cd / <<<"$f")" = // ]; then
+      echo "  $f  helper beside the version folders: runs only through a script that imports it"
+    elif [ -n "$ours" ] && ! version_gt "$v" "$ours"; then
       echo "  $f  NEVER RUNS here: $m is already at $ours; port it into our next version folder"
     else
       echo "  $f"

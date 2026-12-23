@@ -63,6 +63,8 @@ class TestCallDashboard(ConnectTestCommon):
                          {active.id, next_call.id})
 
     def test_filters_empty_days_and_company(self):
+        # The company rules ship inactive; this is the report with them on.
+        self.env.ref('connect.rule_connect_call_company').active = True
         current = self.at('2026-10-25 01:45:00', status='busy')
         self.at('2026-10-25 00:45:00', status='failed')
         other = self.env['res.company'].create({'name': 'Different queue company'})

@@ -1,7 +1,7 @@
 # -*- encoding: utf-8 -*-
 {
     "name": "Twilio BYOC",
-    "version": "19.0.1.1.8",
+    "version": "19.0.1.1.9",
     "author": "Oduist",
     "website": "https://www.harrison.consulting",
     "license": "Other proprietary",

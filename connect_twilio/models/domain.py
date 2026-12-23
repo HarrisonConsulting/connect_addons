@@ -356,10 +356,24 @@ class Domain(models.Model):
             rec.create_domain(client)
         return rec
 
+    def _check_no_people(self):
+        """Refuse while a person's line still sits on one of these domains.
+
+        Checked before the carrier is touched, so a refused removal leaves the
+        domain in place on both sides.
+        """
+        in_use = self.env['connect.user'].sudo().with_context(active_test=False).search_count(
+            [('domain', 'in', self.ids)])
+        if in_use:
+            raise ValidationError(_(
+                "%(count)s Connect user(s) still use this SIP domain. Move them to "
+                "another domain or remove them before deleting it.", count=in_use))
+
     def unlink(self):
         for rec in self:
             if rec.delete_protection and not self.env.context.get('force_delete'):
                 raise ValidationError(_("Remove delete protection to delete the domain!"))
+        self._check_no_people()
         # Check if twilio_auto_sync is disabled
         if not self.env["connect.settings"].get_param("twilio_auto_sync"):
             return super().unlink()

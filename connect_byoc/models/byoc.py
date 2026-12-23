@@ -157,6 +157,7 @@ class BYOC(models.Model):
             rec.domain = domain
 
     def unlink(self):
+        self.env['connect.twilio.domain'].search([('byoc', 'in', self.ids)])._check_no_people()
         for rec in self:
             client = self.env["connect.settings"].get_client()
             # Delete the BYOC trunk in Twilio.

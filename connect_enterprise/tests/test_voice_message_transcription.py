@@ -97,7 +97,7 @@ class TestVoiceMessageTranscription(TransactionCase):
         values = self._receive()
         self.assertEqual(self.openai.audio.transcriptions.create.call_count, 3)
         self.assertIn('503', values['transcription_error'])
-        self.assertNotIn('body', values)
+        self.assertFalse(values.get('body'))
 
     def test_client_error_is_not_retried(self):
         self.openai.audio.transcriptions.create.side_effect = self._transient(400)

@@ -101,6 +101,8 @@ class TestCardDetectorHook(TransactionCase):
         }
         detector = type(self.env['connect.card.detector'])
         with patch.object(detector, '_extra_detectors', lambda self: [timed_only]):
-            lines, rows = self.env['connect.recording']._guard_transcript(response)
+            recording = self.env['connect.recording'].with_context(
+                skip_transcription=True).create({'status': 'completed'})
+            lines, rows = recording._guard_transcript(response)
         self.assertNotIn('banana', lines)
         self.assertTrue(rows)

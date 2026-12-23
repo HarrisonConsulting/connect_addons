@@ -10,6 +10,7 @@ from twilio.rest import Client
 
 from odoo.addons.connect.models.media_fetch import has_dot_segment, path_is_under
 from odoo.addons.connect.models.settings import debug
+from odoo.addons.connect.models.shared_defaults import install_column_defaults
 
 from . import s3_utils
 from ..tools.contact_http_client import ContactHttpClient
@@ -62,6 +63,10 @@ def strip_number(number):
 
 class Settings(models.Model):
     _inherit = "connect.settings"
+
+    def init(self):
+        super().init()
+        install_column_defaults(self, ('twilio_region', 'twilio_edge', 'aws_region'))
 
     account_sid = fields.Char(string="Account SID", help='Twilio account Connect works in.')
     # Never grant this to connect.group_webhook: the webhook user is the
@@ -140,7 +145,12 @@ class Settings(models.Model):
         Connect does not hold -- the player will report a 0-second recording
         and the proxy logs the upstream status).
         """
-        host = (urlparse(media_url or '').hostname or '').lower()
+        if not self.env.su:
+            return None
+        parsed = urlparse(media_url or '')
+        if parsed.scheme != 'https':
+            return None
+        host = (parsed.hostname or '').lower()
         if host != 'twilio.com' and not host.endswith('.twilio.com'):
             return super()._get_media_auth(media_url)
         account_sid = self._twilio_param(
@@ -344,7 +354,7 @@ class Settings(models.Model):
         if requested_caller:
             user.connect_user._twilio_external_caller_id(requested_caller)
         first_flow = self.env['connect.twilio.user_callflow'].search([
-            ('user', '=', user.id),
+            ('user', '=', user.connect_user.id),
             ('callflow_type', 'in', ['client', 'sip'])
         ], order='prio', limit=1)
         if first_flow.callflow_type == 'sip':
@@ -352,7 +362,7 @@ class Settings(models.Model):
         else:
             to = (
                 "client:{}?autoAnswer=yes&Partner={}&CallerName={}".format(
-                    self.env.user.connect_user.uri,
+                    user.connect_user.uri,
                     partner_id or '',
                     caller_name or ''
                 )
@@ -388,7 +398,7 @@ class Settings(models.Model):
             # callee's connect.user, which the record rules keep private to
             # its owner. Without sudo, calling a colleague's extension fails
             # with an AccessError on connect.user.
-            twiml = exten.sudo().render()
+            twiml = exten.sudo().render(request={'Caller': callerId, 'Called': number})
         else:
             if whatsapp_call:
                 pbx_user = user.connect_user

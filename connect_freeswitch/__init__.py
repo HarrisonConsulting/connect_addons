@@ -1,10 +1,7 @@
 from . import controllers
 from . import models
 
-import logging
 import secrets
-
-_logger = logging.getLogger(__name__)
 
 
 def backfill_endpoint_passwords(env):
@@ -54,7 +51,4 @@ def ensure_deployment_tokens(env):
 
 
 def post_init_hook(env):
-    try:
-        ensure_deployment_tokens(env)
-    except Exception as e:
-        _logger.error('Error in post_init_hook: %s', str(e))
+    ensure_deployment_tokens(env)

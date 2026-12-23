@@ -57,14 +57,15 @@ patch(PhoneField.prototype, {
         onMounted(() => { void this.whatsapp.refresh() })
     },
 
-    _onClickCallButton(e) {
+    async _onClickCallButton(e) {
         if (window.connectBus) {
             return super._onClickCallButton(e)
         }
         // No softphone is not no phone: the server rings the user's first
         // callflow, which can be a desk phone on SIP.
         e.preventDefault()
-        this._originateCall()
+        const result = await this._originateCall()
+        if (result?.type) return this.action.doAction(result)
     },
 
     async _onClickWhatsappCallButton(e) {

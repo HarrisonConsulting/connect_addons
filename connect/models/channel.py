@@ -25,6 +25,10 @@ class Channel(models.Model):
 
     sid = fields.Char('SID', readonly=True, index=True)
     call = fields.Many2one('connect.call', ondelete='cascade')
+    company_id = fields.Many2one('res.company', compute='_compute_channel_company',
+                                 store=True, index=True, compute_sudo=True,
+                                 help="Company the leg belongs to: its call's, else the contact's, "
+                                      "else the company of the user who placed or took it.")
     parent_channel = fields.Many2one('connect.channel', ondelete='cascade', tracking=True)
     parent_sid = fields.Char('Parent SID', tracking=True, readonly=True)
     partner = fields.Many2one('res.partner', ondelete='set null', tracking=True)
@@ -92,6 +96,12 @@ class Channel(models.Model):
         for rec in self:
             rec.caller_number = _get_number(rec.caller)
             rec.called_number = _get_number(rec.called)
+
+    @api.depends('call.company_id', 'partner.company_id', 'caller_user', 'called_user')
+    def _compute_channel_company(self):
+        for leg in self:
+            leg.company_id = (leg.call.company_id or leg.partner.company_id
+                              or leg.caller_user.company_id or leg.called_user.company_id)
 
     @api.model
     def process_channel_event(self, params):
@@ -223,6 +233,11 @@ class Channel(models.Model):
             debug(self, 'Channel %s created.' % channel.id)
 
         return channel
+
+    def _ready_for_registration(self):
+        """A provider can defer business actions until a root's parties are known."""
+        self.ensure_one()
+        return True
 
     def _find_partner(self, caller_pbx_user, called_pbx_user, caller, called, direction):
         """Determine which number is external and find the partner."""

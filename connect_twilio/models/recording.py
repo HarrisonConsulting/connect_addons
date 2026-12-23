@@ -77,7 +77,7 @@ class Recording(models.Model):
     def sync(self):
         client = self.env['connect.settings'].get_client()
         for rec in self:
-            if not rec.media_url or rec.provider_deleted_at:
+            if not (rec.sid or '').startswith('RE') or rec.provider_deleted_at:
                 continue
             recording = client.recordings(rec.sid).fetch()
             data = self.prepare_data(recording)
@@ -126,5 +126,10 @@ class Recording(models.Model):
             data.update(self.prepare_data(recording))
         except Exception as e:
             logger.exception('Recording fetch error: %s', e)
-        self.create(data)
+        existing = self.search([('sid', '=', data['sid'])], limit=1)
+        if existing:
+            if not existing.media_url and data.get('media_url'):
+                existing.write(data)
+        else:
+            self.create(data)
         return True

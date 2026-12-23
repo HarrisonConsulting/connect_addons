@@ -290,8 +290,8 @@ class Settings(models.Model):
         try:
             if not (number and res_model and res_id) or res_model not in self.env:
                 return
-            record = self.env[res_model].sudo().browse(int(res_id)).exists()
-            if not record or not hasattr(record, 'message_post'):
+            record = self.env[res_model].browse(int(res_id)).exists()
+            if not record or not hasattr(record, 'message_post') or not record.has_access('read'):
                 return
             if isinstance(user, int):
                 user = self.env['res.users'].browse(user)
@@ -582,7 +582,7 @@ class Settings(models.Model):
             res = super(Settings, self).write(vals)
             self._sync_icp(vals)
             return res
-        if not self.openai_api_key and vals.get("display_openai_api_key"):
+        if vals.get("display_openai_api_key") and not self.sudo().openai_api_key:
             vals.update({"transcript_calls": True})
         res = super(Settings, self).write(vals)
         self._sync_icp(vals)

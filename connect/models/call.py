@@ -2,6 +2,7 @@ import logging
 from datetime import timedelta
 from .media_html import audio_player
 from odoo import fields, models, api, SUPERUSER_ID
+from odoo.exceptions import AccessError, ValidationError
 from .settings import debug
 from ..tools.contact_contract import CATEGORIES
 
@@ -17,6 +18,15 @@ class Call(models.Model):
     _order = 'id desc'
 
     name = fields.Char(compute='_get_name', help='Call label built from its parties and time.')
+    routing_company_id = fields.Many2one(
+        'res.company', ondelete='restrict', readonly=True, copy=False,
+        groups='connect.group_admin,connect.group_webhook',
+        help='Company whose number or route received the call. Business records '
+             'the call creates or links belong to this company.')
+    company_id = fields.Many2one(
+        'res.company', compute='_compute_call_company', store=True, index=True, compute_sudo=True,
+        help='Company the call belongs to: its routing company, else the contact\'s, '
+             'else the company of the user who placed or answered it.')
     channels = fields.One2many('connect.channel', 'call', readonly=True,
         help='Legs of the call, one per party the carrier connected.')
     recording = fields.Many2one('connect.recording', compute='_get_recording_data',
@@ -28,6 +38,13 @@ class Call(models.Model):
         compute='_compute_recording_transcription_error', string='Transcript failed',
         help='Why the latest recording could not be transcribed.')
     transcript = fields.Text(default='', help='Text transcript of the call recording.')
+    # Source IDs outlive automatic audio deletion.
+    transcript_recording_id = fields.Integer(
+        copy=False, readonly=True,
+        help='Recording the call transcript was copied from.')
+    summary_recording_id = fields.Integer(
+        copy=False, readonly=True,
+        help='Recording the call summary was copied from.')
     recording_widget = fields.Html(compute='_get_recording_data', sanitize=False,
         help='Player for the latest recording.')
     recording_icon = fields.Html(compute='_get_recording_data', string='R',
@@ -60,6 +77,12 @@ class Call(models.Model):
     ], default='phone', index=True, help='Whether the call ran over the phone network or WhatsApp.')
     status = fields.Char(readonly=True, help='Final status the carrier reported for the call.')
     duration = fields.Integer(string='Seconds', readonly=True, help='Length of the call in seconds.')
+    average_seconds = fields.Float(
+        string='Average seconds', compute='_compute_average_seconds', store=True, aggregator='avg',
+        help='Length of the call in seconds, averaged when calls are grouped.')
+    contact_country = fields.Many2one(
+        related='partner.country_id', string='Contact country', store=True,
+        help='Country of the contact the call is linked to.')
     duration_minutes = fields.Float(string='Minutes', compute='_get_duration_human', store=True,
         help='Length of the call in minutes.')
     duration_human = fields.Char(compute='_get_duration_human', string='Duration', store=True,
@@ -90,10 +113,12 @@ class Call(models.Model):
         help='Contact record the call is linked to.')
     # The record a click-to-call was started from (any mail.thread model).
     # Its chatter, and its contact's, receive the call log and the summary.
-    origin_model = fields.Char(string='Origin Model', readonly=True, index=True,
+    origin_model = fields.Char(
+        string='Origin Model', readonly=True, index=True, groups='connect.group_admin,connect.group_webhook',
         help='Model of the record a click-to-call was started from.')
     origin_res_id = fields.Many2oneReference(
         string='Origin Record ID', model_field='origin_model', readonly=True,
+        groups='connect.group_admin,connect.group_webhook',
         help='Id of the record a click-to-call was started from.')
     origin_ref = fields.Reference(
         string='Called From', selection='_selection_origin_models',
@@ -177,6 +202,7 @@ class Call(models.Model):
         return [(m.model, m.name) for m in self.env['ir.model'].sudo().search([])]
 
     @api.depends('origin_model', 'origin_res_id')
+    @api.depends_context('uid', 'company')
     def _compute_origin_ref(self):
         for rec in self:
             origin = rec._get_origin_record()
@@ -185,14 +211,16 @@ class Call(models.Model):
     def _get_origin_record(self):
         """The click-to-call origin record, or None if unset or deleted."""
         self.ensure_one()
-        if not (self.origin_model and self.origin_res_id) or self.origin_model not in self.env:
+        model, key = self.sudo().origin_model, self.sudo().origin_res_id
+        if not model or not key or model not in self.env:
             return None
-        return self.env[self.origin_model].sudo().browse(self.origin_res_id).exists() or None
+        record = self.env[model].browse(key).exists()
+        return record if record and record.has_access('read') else None
 
     def _assign_originate_origin(self):
         """Claim the pending click-to-call origin of the calling PBX user."""
         for call in self:
-            if call.origin_model or call.direction != 'outgoing':
+            if call.sudo().origin_model or call.direction != 'outgoing':
                 continue
             pbx_user = call.caller_pbx_user or call.caller_user.connect_user[:1]
             if not pbx_user:
@@ -203,6 +231,39 @@ class Call(models.Model):
                     'origin_model': origin['model'],
                     'origin_res_id': origin['res_id'],
                 })
+
+    def _match_call_records(self):
+        """Let bridges link existing records even on a terminal first event."""
+        self.ensure_one()
+
+    def _routed_business_model(self, model):
+        """Scope optional business bridges even when a webhook runs as sudo."""
+        self.ensure_one()
+        self.check_access('read')
+        company = self.sudo().routing_company_id
+        if not company:
+            return self.env[model]
+        if not self.env.su and company.id not in self.env.companies.ids:
+            raise AccessError('Select the company that owns this call.')
+        return self.env[model].with_context(allowed_company_ids=[company.id], connect_scoped_call=True)
+
+    def _routed_assignee(self, user_id):
+        company = self.sudo().routing_company_id
+        if not company or not user_id:
+            return user_id
+        user = self.env['res.users'].sudo().browse(user_id)
+        if user.active and not user.share and company in user.company_ids:
+            return user_id
+        return False
+
+    def _check_routed_document(self, document):
+        company = self.sudo().routing_company_id
+        if not company or not document:
+            return
+        record = document.sudo()
+        if (record.company_id != company or
+                (record.partner_id.company_id and record.partner_id.company_id != company)):
+            raise ValidationError('Select a record in the company that owns this call.')
 
     def _get_registration_targets(self):
         """Records whose chatter receives this call's log and summary.
@@ -248,6 +309,7 @@ class Call(models.Model):
                 records.append(rec)
         return records
 
+    @api.depends('partner')
     def _get_ref(self):
         for rec in self:
             if rec.partner:
@@ -318,6 +380,11 @@ class Call(models.Model):
                 rec.voicemail_icon = ''
 
     @api.depends('duration')
+    def _compute_average_seconds(self):
+        for call in self:
+            call.average_seconds = call.duration or 0
+
+    @api.depends('duration')
     def _get_duration_human(self):
         for record in self:
             if record.duration is not None:
@@ -339,6 +406,11 @@ class Call(models.Model):
             ]
         vals_list = [self._guard_card_text(vals, 'connect.call create') for vals in vals_list]
         return super().create(vals_list)
+    @api.depends('routing_company_id', 'partner.company_id', 'caller_user', 'answered_user')
+    def _compute_call_company(self):
+        for call in self:
+            call.company_id = (call.routing_company_id or call.partner.company_id
+                               or call.caller_user.company_id or call.answered_user.company_id)
 
     def write(self, vals):
         return super().write(self._guard_card_text(vals, 'connect.call write'))
@@ -401,12 +473,27 @@ class Call(models.Model):
             logger.warning('Channel %s has no associated call.', channel.id)
             return False
 
-        # Update call status from the latest channel
-        channel.call.status = channel.call.channels.sorted(
-            key='id', reverse=True)[0].status
-        # Update call duration from the first channel
-        channel.call.duration = channel.call.channels.sorted(
-            key='id', reverse=False)[0].duration
+        # A later canceled sibling must not hide a successful ring-group leg.
+        # The inbound parent can complete even when nobody answered.
+        history = channel.call.channels.sorted(key='id', reverse=True)
+        # A child can arrive before the first parent event. Database order
+        # alone does not identify the channel that measures the conversation.
+        root = history.filtered(lambda leg: not leg.parent_channel)[-1:] or history[-1:]
+        # A late progress event belongs in channel history, but cannot make
+        # an already disconnected bridge live again.
+        legs = history.filtered(lambda leg: not leg.parent_channel
+                                or leg.status in CALL_END_STATUSES
+                                or leg.parent_channel.status not in CALL_END_STATUSES)
+        answered = legs.filtered(
+            lambda leg: leg.status == 'completed' and leg.parent_channel)[:1]
+        # A parallel device can decline or time out during a live conversation.
+        # An active parent alone can mean an IVR has answered the call.
+        connected = legs.filtered(
+            lambda leg: leg.status == 'in-progress' and leg.parent_channel)[:1]
+        ringing = legs.filtered(lambda leg: leg.parent_channel and leg.status in ('initiated', 'ringing'))[:1]
+        outcome = connected or answered or ringing or legs[:1] or root
+        channel.call.status = outcome.status
+        channel.call.duration = root.duration
 
         # Set called from 2nd leg for click2call external calls
         if (channel.parent_channel
@@ -423,7 +510,7 @@ class Call(models.Model):
 
         # Set the answered user on completed calls
         if channel.call.status == 'completed':
-            answered_pbx_user = channel.call.channels[0].called_pbx_user
+            answered_pbx_user = outcome.called_pbx_user
             if answered_pbx_user:
                 channel.call.answered_pbx_user = answered_pbx_user
                 channel.call.answered_user = answered_pbx_user.user
@@ -448,8 +535,12 @@ class Call(models.Model):
         except Exception:
             logger.exception('Cannot assign the click-to-call origin')
 
+        ready = root._ready_for_registration()
+        if ready:
+            channel.call.sudo()._match_call_records()
+
         # Register call when ALL channels have ended
-        if channel.status in CALL_END_STATUSES:
+        if ready and channel.status in CALL_END_STATUSES:
             all_ended = all(
                 ch.status in CALL_END_STATUSES
                 for ch in channel.call.channels
@@ -677,7 +768,9 @@ class Call(models.Model):
         for call in calls:
             call_data = call.read(read_fields)[0]
             if call.called_users:
-                call_data.update({'called_users': list(call.called_users.read(['id', 'name'])[0].values())})
+                # Widgets expect a single [id, name] pair for direction and redial.
+                recipient = self.env.user if self.env.user in call.called_users else call.called_users[:1]
+                call_data['called_users'] = [recipient.id, recipient.name]
             payload.append(call_data)
         return payload
 

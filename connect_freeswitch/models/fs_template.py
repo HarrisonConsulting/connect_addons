@@ -81,13 +81,14 @@ class FreeSwitchTemplate(models.Model):
         return rec.content
 
     @api.model
+    @api.private
     def render(self, key, context):
         """Look up template by key and render with the given context dict."""
         content = self._get_template_content(key)
         if content is None:
             raise ValueError("FreeSWITCH template '{}' not found".format(key))
         env = jinja2.Environment(
-            autoescape=False,
+            autoescape=True,
             undefined=jinja2.StrictUndefined,
         )
         tmpl = env.from_string(content)

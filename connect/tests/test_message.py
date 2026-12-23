@@ -167,6 +167,20 @@ class TestMessage(ConnectTestCase):
         # No connect.number records match from_number, so treated as incoming
         self.assertEqual(msg.direction, 'incoming')
 
+    def test_direction_reads_own_lines_once_and_follows_the_sender_number(self):
+        """Own lines are read once per batch, and a changed sender recomputes."""
+        own, other = '+12025550183', '+12025550184'
+        values = {'from_number': own, 'to_number': other, 'status': 'sent'}
+        with patch.object(type(self.Message), '_own_lines', return_value={own: 'test'}) as lines:
+            rows = self.Message.sudo().create([
+                values, dict(values, from_number=other), dict(values, status='received'),
+                dict(values, from_number=other, sender_user=self.env.user.id),
+            ])
+            self.assertEqual(rows.mapped('direction'), ['outgoing', 'incoming', 'incoming', 'outgoing'])
+            lines.assert_called_once()
+            rows[1].from_number = own
+            self.assertEqual(rows[1].direction, 'outgoing')
+
     # ------------------------------------------------------------------
     # Media widget
     # ------------------------------------------------------------------

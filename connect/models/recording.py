@@ -10,6 +10,8 @@ from datetime import timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from tempfile import NamedTemporaryFile
 
+from psycopg2.errors import SerializationFailure
+
 from odoo import _, fields, models, api, SUPERUSER_ID
 from odoo.exceptions import AccessError, ValidationError
 
@@ -126,6 +128,10 @@ class Recording(models.Model):
     call = fields.Many2one('connect.call', ondelete='set null', help='Call this recording belongs to.')
     channel = fields.Many2one('connect.channel', ondelete='set null',
         help='Call leg this recording belongs to.')
+    company_id = fields.Many2one(
+        'res.company', compute='_compute_recording_company', store=True, index=True, compute_sudo=True,
+        help="Company the recording belongs to: its call's, else its leg's, else the "
+             "contact's, else the called user's.")
     partner = fields.Many2one('res.partner', ondelete='set null',
         help='Contact the recorded call is linked to.')
     sid = fields.Char('SID', readonly=True, help='Identifier the carrier gave the recording.')
@@ -140,8 +146,10 @@ class Recording(models.Model):
     media_url = fields.Char(help='Address the recording is downloaded from.')
     recording_filename = fields.Char(readonly=True, help='File name of the stored recording.')
     recording_attachment = fields.Binary(attachment=True, readonly=True, help='Stored copy of the recording.')
-    price = fields.Char(help='Cost the carrier reported for the recording.')
-    price_unit = fields.Char(help='Currency of the recording cost.')
+    price = fields.Char(groups='connect.group_admin,connect.group_webhook',
+        help='Cost the carrier reported for the recording.')
+    price_unit = fields.Char(groups='connect.group_admin,connect.group_webhook',
+        help='Currency of the recording cost.')
     source = fields.Char(help='What started the recording, as the carrier reports it.')
     duration = fields.Integer(help='Length of the recording in seconds.')
     duration_human = fields.Char(compute='_get_duration_human',
@@ -152,17 +160,17 @@ class Recording(models.Model):
         help='Player for the recording.')
     transcript = fields.Text(help='Text transcript of the recording.')
     transcription_token = fields.Char(
+        groups='connect.group_admin,connect.group_webhook', copy=False,
         help='One-time token that matches the transcription callback to this recording.')
     transcription_error = fields.Char(
         string='Transcript failed',
         help='Why this recording could not be transcribed.',
     )
-    # Work-queue flag for the transcription cron. Set on create() when
-    # transcript_calls is enabled; the cron picks these up out of the
-    # request path (see _cron_transcribe_recordings).
+    # Work-queue flag for automatic transcription or summary-only processing.
     transcription_pending = fields.Boolean(default=False, copy=False,
         help='Set while a transcription has been requested and not yet returned.')
-    transcription_price = fields.Char(help='Cost the provider reported for the transcription.')
+    transcription_price = fields.Char(groups='connect.group_admin,connect.group_webhook',
+        help='Cost the provider reported for the transcription.')
     summary = fields.Html(help='Summary of the recorded conversation.')
     card_scan_state = fields.Selection(
         [
@@ -543,6 +551,12 @@ class Recording(models.Model):
                 )
             rec.users = users
 
+    @api.depends('call.company_id', 'channel.company_id', 'partner.company_id', 'called_user')
+    def _compute_recording_company(self):
+        for rec in self:
+            rec.company_id = (rec.call.company_id or rec.channel.company_id
+                              or rec.partner.company_id or rec.called_user.company_id)
+
     def _fetch_media_to(self, temp_file):
         """Write this recording's audio into an open binary file object.
 
@@ -807,6 +821,7 @@ class Recording(models.Model):
         return True
 
     def transcribe_recording(self, openai_api_key, summary_prompt):
+        self._check_transcription_access()
         result = {}
         rows = []
         guard = self._card_guard_enabled()
@@ -828,13 +843,15 @@ class Recording(models.Model):
                     result.update(self.make_summary(client, summary_prompt, segments))
                 result.setdefault('transcription_error', False)
         except Exception as e:
-            logger.exception(f'Transcribe error: {e}')
-            result['transcription_error'] = redact_urls(str(e))[:200]
+            result['transcription_error'] = self._analysis_error('Transcription', e)
             if (guard and 'card_scan_state' not in result
                     and self.card_scan_state in ('not_scanned', 'error')):
                 result.update(self._check_failed_values(e))
         finally:
             result.setdefault('transcription_pending', False)
+            if 'transcription_price' in result:
+                # Only the server-generated billing field needs elevated rights.
+                self.sudo().transcription_price = result.pop('transcription_price')
             self.write(result)
             if rows:
                 self._mark_redaction_pending()
@@ -922,8 +939,17 @@ class Recording(models.Model):
             summary = response.choices[0].message.content.strip('\n\n')
             return {'summary': mask_html(summary)[0] if guard else summary}
         except Exception as e:
-            logger.exception(f'Summary error: {e}')
-            return {'transcription_error': redact_urls(str(e))[:200]}
+            return {'transcription_error': self._analysis_error('Summary', e)}
+
+    def _analysis_error(self, operation, error):
+        """The stored error is generic; the log keeps the detail with URLs redacted.
+
+        An exception message can carry a signed URL, a prompt or private text,
+        so the record shows only the operation and the exception type.
+        """
+        message = '%s failed (%s)' % (operation, type(error).__name__)
+        logger.warning('%s for recording %s: %s', message, self.id, redact_urls(str(error))[:500])
+        return message
 
     @api.model
     def _is_summarizable(self, transcript):
@@ -931,8 +957,29 @@ class Recording(models.Model):
         words = re.findall(r'\w+', TIMESTAMP_RE.sub(' ', transcript or ''))
         return len(words) >= MIN_SUMMARY_WORDS
 
-    def get_transcript(self, fail_silently=False):
+    def _check_transcription_access(self):
+        """A person may transcribe a recording they can read.
+
+        Their own recordings are readable to them through the record rules; the
+        transcription itself then writes as the system.
+        """
         self.ensure_one()
+        self.check_access('read')
+
+    def _uses_provider_transcript(self):
+        """Whether this recording receives its transcript from the provider."""
+        return False
+
+    def _summary_only(self):
+        """Do not send the recording to speech recognition."""
+        return self._uses_provider_transcript()
+
+    def get_transcript(self, fail_silently=False):
+        self._check_transcription_access()
+        recording = self.sudo()
+        summary_only = recording._summary_only()
+        if summary_only and (recording.summary or not recording._is_summarizable(recording.transcript)):
+            return False
         openai_key = self.env['connect.settings'].sudo().get_param('openai_api_key')
         if not openai_key:
             if fail_silently:
@@ -940,10 +987,24 @@ class Recording(models.Model):
                 return False
             else:
                 raise ValidationError(_('OpenAI key is not set!'))
-        summary_prompt = self.env['connect.settings'].get_param('summary_prompt')
-        if not self.media_url and not self.recording_attachment:
+        pbx_user = recording.call.answered_pbx_user or recording.call.caller_pbx_user
+        summary_prompt = pbx_user.summary_prompt or self.env['connect.settings'].get_param('summary_prompt')
+        if summary_only:
+            try:
+                client = self.env['connect.settings'].get_openai_client()
+                result = recording.make_summary(client, summary_prompt, recording.transcript)
+            except Exception as error:
+                result = {'transcription_error': recording._analysis_error('Summary', error)}
+            if recording.summary:
+                # Keep an insight delivered by the provider during a retry.
+                return False
+            result.setdefault('transcription_error', False)
+            result['transcription_pending'] = False
+            recording.write(result)
+            return
+        if not recording.media_url and not recording.recording_attachment:
             raise ValidationError(_('Recording is not available yet!'))
-        self.transcribe_recording(openai_key, summary_prompt)
+        recording.transcribe_recording(openai_key, summary_prompt)
 
     @api.private
     def update_transcript(self, data):
@@ -986,6 +1047,15 @@ class Recording(models.Model):
         )
         if not delete_recording:
             return False
+        return self._remove_processed_audio()
+
+    def _remove_processed_audio(self):
+        """Remove a recording whose analysis is durable on its call.
+
+        A provider that must keep the record owning the results overrides this.
+        Card data stretches, marks and the archive copy go with the record
+        through their own unlink paths.
+        """
         self.unlink()
         return True
 
@@ -1072,13 +1142,17 @@ class Recording(models.Model):
                 # duplicate processing) and was only survivable via a
                 # mid-create cr.commit() that broke the caller transaction's
                 # atomicity. The flag is the cron's work queue instead.
-                recs.filtered(lambda r: not r.transcript).transcription_pending = True
+                recs.filtered(lambda r: r._auto_transcribe()).transcription_pending = True
         for rec, (_vals, hits) in zip(recs, guarded):
             if hits:
                 rec._record_backstop_hits(hits)
         recs._mark_redaction_pending()
         recs._queue_provider_delete()
         return recs
+
+    def _auto_transcribe(self):
+        """Provider policy can further restrict the global opt-in."""
+        return not self.transcript
 
     @api.model
     def _cron_transcribe_recordings(self, limit=20):
@@ -1100,6 +1174,11 @@ class Recording(models.Model):
         for rec in pending[:limit]:
             try:
                 rec._process_pending_transcription()
+            except SerializationFailure:
+                # A provider webhook can supply a summary while the cron is
+                # generating one. Keep that write and let the queue retry.
+                self.env.cr.rollback()
+                continue
             except Exception as error:
                 logger.exception('Cron transcript error for recording %s', rec.id)
                 if rec.exists() and rec.card_scan_state == 'error':
@@ -1115,7 +1194,7 @@ class Recording(models.Model):
 
     def _process_pending_transcription(self):
         self.ensure_one()
-        if self.transcript and self.card_scan_state != 'error':
+        if self.transcript and self.card_scan_state != 'error' and not self._summary_only():
             return
         if self._card_scan_only():
             self._scan_for_card_data()
@@ -1193,18 +1272,25 @@ class Recording(models.Model):
             else:
                 record.duration_human = "00:00"
 
+    def _shareable_analysis(self):
+        """Only these recordings can publish results on the linked call."""
+        return self
+
     @api.constrains('call', 'transcript', 'summary')
     def _sync_analysis_to_call(self):
-        for rec in self.filtered('call'):
+        for rec in self._shareable_analysis().filtered('call'):
             recordings = self.search(
                 [('call', '=', rec.call.id)], order='id desc'
-            )
+            )._shareable_analysis()
             vals = {}
             latest_transcript = recordings.filtered('transcript')[:1]
             latest_summary = recordings.filtered('summary')[:1]
-            if rec == latest_transcript:
-                vals['transcript'] = rec.transcript
-            if rec == latest_summary:
-                vals['summary'] = rec.summary
+            for field, latest in [('transcript', latest_transcript), ('summary', latest_summary)]:
+                source = field + '_recording_id'
+                if rec == latest and rec.id >= rec.call[source]:
+                    if rec.call[field] != rec[field]:
+                        vals[field] = rec[field]
+                    if rec.call[source] != rec.id:
+                        vals[source] = rec.id
             if vals:
                 rec.call.with_user(SUPERUSER_ID).write(vals)

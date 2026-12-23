@@ -123,6 +123,7 @@ class ConnectController(http.Controller):
             etag=False)
         response = stream.get_response()
         response.headers['Cache-Control'] = 'private, no-store'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
         return response
 
     def _serve_media(self, media_url, name):

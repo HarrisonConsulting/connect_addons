@@ -1,4 +1,5 @@
 from odoo import models, fields
+from odoo.exceptions import UserError
 
 
 class PhoneWizard(models.TransientModel):
@@ -9,4 +10,4 @@ class PhoneWizard(models.TransientModel):
         help='Number or extension the call is transferred to.')
 
     def action_confirm(self):
-        return {'type': 'ir.actions.act_window_close'}
+        raise UserError('Transfer the active call from your provider phone.')

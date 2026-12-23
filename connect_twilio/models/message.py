@@ -64,11 +64,12 @@ class ConnectMessage(models.Model):
 
     @api.model
     def _own_lines(self):
-        """Twilio numbers and WhatsApp senders this database sends from."""
+        """Twilio numbers and WhatsApp senders this database sends from, archived ones included."""
         lines = super()._own_lines()
+        numbers = self.env['connect.twilio.number'].sudo().with_context(active_test=False)
+        senders = self.env['connect.whatsapp_sender'].sudo().with_context(active_test=False)
         numbers = (
-            self.env['connect.twilio.number'].sudo().search([]).mapped('phone_number')
-            + self.env['connect.whatsapp_sender'].sudo().search([]).mapped('number'))
+            numbers.search([]).mapped('phone_number') + senders.search([]).mapped('number'))
         lines.update(dict.fromkeys(filter(None, numbers), 'twilio'))
         return lines
 
@@ -90,6 +91,10 @@ class ConnectMessage(models.Model):
                 from_number = params.get('From')
                 to_number = params.get('To')
                 values = self.get_receive_message_values(params)
+                sid = values.get('message_sid')
+                if sid and self.sudo().search_count([('message_sid', '=', sid)]):
+                    # A retried webhook for a message already recorded.
+                    return str(MessagingResponse())
                 if 'whatsapp:' in from_number:
                     from_number = from_number.replace('whatsapp:', '')
                     to_number = to_number.replace('whatsapp:', '')
@@ -168,7 +173,7 @@ class ConnectMessage(models.Model):
                     self.env['connect.message'].sudo().create(values)
                 )
                 # Message destination handling
-                if not target_msg:
+                if not valid_target:
                     target_msg = message
                     valid_target = True
                     # sudo: this runs as the webhook user, and the routing
@@ -324,8 +329,16 @@ class ConnectMessage(models.Model):
                 recipient, body, res_id=res_id, res_model=res_model,
                 outgoing_callerid=outgoing_callerid, **kwargs)
         sender_user = self.env.user
+        if res_model and res_id:
+            target = self.env[res_model].browse(res_id)
+            if release.version_info[0] >= 18:
+                target.check_access('write')
+            else:
+                target.check_access_rights('write')
+                target.check_access_rule('write')
+        whatsapp = bool(kwargs.get('whatsapp'))
         message_data = {
-            'message_type': 'WhatsApp',
+            'message_type': 'WhatsApp' if whatsapp else 'sms',
             'to_number': recipient,
             'body': body,
             'sender_user': sender_user.id,
@@ -342,12 +355,7 @@ class ConnectMessage(models.Model):
                     _('You dont have an outgoing callerid number!')
                 )
             sender = number.number
-        message = self.client_send(
-            recipient, sender, body, whatsapp=True
-        )
-        if not message:
-            message = self.client_send(recipient, sender, body)
-            message_data.update({'message_type': 'sms'})
+        message = self.client_send(recipient, sender, body, whatsapp=whatsapp)
         if not message:
             raise ValidationError(
                 _('Unexpected error! Contact admin or maintainer!')
@@ -379,7 +387,7 @@ class ConnectMessage(models.Model):
                     '<small><a href="/web#id={}&model=connect.message&view_type=form">'
                     'Message</a></small>'.format(message.id)
                 )
-                chat_body = Markup(str(body) + '<br/>' + str(link))
+                chat_body = Markup('%s<br/>%s') % (body, link)
                 kwargs = {
                     'body': chat_body,
                     'subtype_id': mt_note,
@@ -459,7 +467,16 @@ class ConnectMessage(models.Model):
                 return False
             raise ValidationError(self._provider_refusal(error)) from error
 
+    def _check_retry_provider(self, provider):
+        super()._check_retry_provider(provider)
+        if provider and provider != 'twilio' and any(rec.account_sid or rec.messaging_service_sid for rec in self):
+            raise ValidationError('Select the original messaging provider before retrying.')
+
     def action_retry(self):
+        if (not any(rec.status == 'failed' for rec in self)
+                or self.env['connect.settings']._get_message_provider() != 'twilio'):
+            return super().action_retry()
+        self._check_retry_provider('twilio')
         for rec in self:
             if rec.status != 'failed':
                 continue
@@ -470,6 +487,7 @@ class ConnectMessage(models.Model):
                     res_id=rec.res_id or None,
                     res_model=rec.res_model or None,
                     outgoing_callerid=rec.from_number or None,
+                    whatsapp=rec.message_type == 'WhatsApp',
                 )
             except ContactRefused as refusal:
                 rec._record_retry_refusal(refusal)

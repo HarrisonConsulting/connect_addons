@@ -1,4 +1,3 @@
-import ast
 import logging
 
 import phonenumbers
@@ -139,7 +138,7 @@ class ConnectMessage(models.Model):
             else:
                 rec.ref = False
 
-    @api.depends('status', 'sender_user')
+    @api.depends('status', 'sender_user', 'from_number')
     def _compute_direction(self):
         own_numbers = None
         for rec in self:
@@ -282,6 +281,10 @@ class ConnectMessage(models.Model):
         text = getattr(error, 'msg', None) or str(error)
         text = ' '.join(text.split())
         return (text or 'The provider refused the message.')[:500]
+
+    def _check_retry_provider(self, provider):
+        """A person retries only a message they can read; a provider adds its own check."""
+        self.check_access('read')
 
     def action_retry(self):
         for rec in self:

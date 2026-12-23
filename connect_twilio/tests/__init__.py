@@ -48,3 +48,5 @@ from . import test_message_partner
 from . import test_contact_http_client
 from . import test_twilio_contact_gate
 from . import test_twilio_ai_call
+from . import test_shared_defaults
+from . import test_only_provider

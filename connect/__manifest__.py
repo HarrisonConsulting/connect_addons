@@ -2,7 +2,7 @@
 
 {
     'name': 'Connect',
-    'version': '19.0.4.11.0',
+    'version': '19.0.4.11.1',
     'author': 'Oduist, Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
     'maintainer': 'Oduist',
@@ -50,6 +50,7 @@
             '/connect/static/src/js/restored_view_fields.js',
             '/connect/static/src/services/audio_notification.js',
             '/connect/static/src/services/active_calls/*',
+            '/connect/static/src/components/dashboard/*',
             # Leaf modules before the components that import them, and those
             # before main.js. main.js is the only ConnectPhoneService.
             '/connect/static/src/js/utils.js',

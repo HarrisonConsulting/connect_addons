@@ -15,11 +15,24 @@ function assertOneToggle() {
     }
 }
 
+/** connect_enqueue's activity bar, where it is in the panel, adds its own height. */
+function expectedHeight(panel) {
+    const toggle = panel.querySelector(".o_connect_activity_toggle");
+    if (!toggle) {
+        return 486;
+    }
+    const bar = toggle.classList.contains("is-expanded")
+        ? "--phone-activity-expanded-height"
+        : "--phone-activity-collapsed-height";
+    return 486 + parseFloat(getComputedStyle(panel).getPropertyValue(bar));
+}
+
 function assertPanel() {
     const panel = document.querySelector(".o_root_connect_phone");
     const { height } = panel.getBoundingClientRect();
-    if (height !== 486) {
-        throw new Error(`The panel is ${height}px high, not 486px.`);
+    const expected = expectedHeight(panel);
+    if (height !== expected) {
+        throw new Error(`The panel is ${height}px high, not ${expected}px.`);
     }
     const tabs = panel.querySelector(".o_phone_tabs");
     for (const label of TAB_LABELS) {

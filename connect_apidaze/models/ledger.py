@@ -8,7 +8,9 @@ class Channel(models.Model):
     apidaze_inbound_id = fields.Many2one(
         'connect.apidaze.inbound', readonly=True, index=True,
         help='The incoming call this row records. Written only after the carrier confirmed the call.')
-    apidaze_company_id = fields.Many2one(related='apidaze_intent_id.company_id', store=True)
+    apidaze_company_id = fields.Many2one(
+        related='apidaze_intent_id.company_id', store=True, string='Placing company',
+        help='Company whose APIdaze account placed the call.')
 
 
 class Call(models.Model):
@@ -18,7 +20,9 @@ class Call(models.Model):
     apidaze_inbound_id = fields.Many2one(
         'connect.apidaze.inbound', readonly=True, index=True,
         help='The incoming call this row records. Written only after the carrier confirmed the call.')
-    apidaze_company_id = fields.Many2one(related='apidaze_intent_id.company_id', store=True)
+    apidaze_company_id = fields.Many2one(
+        related='apidaze_intent_id.company_id', store=True, string='Placing company',
+        help='Company whose APIdaze account placed the call.')
     apidaze_res_model = fields.Char(related='apidaze_intent_id.res_model', store=True)
     apidaze_res_id = fields.Integer(related='apidaze_intent_id.res_id', store=True)
     apidaze_clock_started = fields.Datetime(

@@ -399,6 +399,8 @@ class Call(models.Model):
                     if old_call.voicemail_url and not channel.call.voicemail_url:
                         channel.call.write({
                             'voicemail_url': old_call.voicemail_url,
+                            'voicemail_recording_id': old_call.voicemail_recording_id.filtered(
+                                lambda recording: recording.call == channel.call).id,
                             'voicemail_duration': old_call.voicemail_duration,
                         })
                     # Use a fresh DB count instead of `old_call.channels`

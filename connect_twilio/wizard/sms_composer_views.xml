@@ -4,7 +4,7 @@
     <record id="view_sms_composer_form_connect" model="ir.ui.view">
         <field name="name">sms.composer.form.connect</field>
         <field name="model">sms.composer</field>
-        <field name="inherit_id" ref="sms.sms_composer_view_form"/>
+        <field name="inherit_id" ref="connect.view_sms_composer_form_connect"/>
         <field name="arch" type="xml">
             <xpath expr="(//button[@name='action_send_sms'])[1]" position="attributes">
                 <attribute name="invisible" add="twilio_can_send_sms and twilio_sms_region == 'au1'" separator=" or "/>

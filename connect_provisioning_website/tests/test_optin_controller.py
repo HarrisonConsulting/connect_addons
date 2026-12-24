@@ -115,7 +115,7 @@ class TestOptinController(OptinCase):
 
     def record_ip(self, phone, headers):
         self.opt_in(phone=phone, headers=headers)
-        return self.consents().filtered(lambda c: c.phone == phone).evidence_ip
+        return self.consents().filtered(lambda c: c.phone_e164 == phone).evidence_ip
 
     def set_proxy(self, header='CF-Connecting-IP', networks=''):
         params = self.env['ir.config_parameter'].sudo()

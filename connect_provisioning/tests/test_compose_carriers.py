@@ -242,8 +242,6 @@ class TestApidazePlans(CarrierCase):
         fixtures = importlib.import_module('odoo.addons.connect_apidaze.tests.fixtures')
         fake_carrier = importlib.import_module('odoo.addons.connect_apidaze.tests.fake_carrier')
         fixtures.arm(self)
-        if 'oduist.license' in self.env:
-            self.startPatcher(patch.object(type(self.env['oduist.license']), 'check_license', return_value=True))
         self.user.sudo().write({'group_ids': [Command.link(self.env.ref('connect.group_user').id)]})
         self.config, _endpoint = fixtures.build_line(self.env, self.user)
         self.config.write({'own_application': True})

@@ -35,8 +35,7 @@ class _Media(TransactionCase):
         self.client.calls.create.return_value.sid = 'CAagent'
         for active in (
                 patch.object(type(self.Media), '_transaction', lambda model, operation: operation(model.env)),
-                patch.object(type(self.env['connect.settings']), 'get_voicetel_client', return_value=self.client),
-                patch.object(type(self.env['oduist.license']), 'check_license', return_value=True)):
+                patch.object(type(self.env['connect.settings']), 'get_voicetel_client', return_value=self.client)):
             active.start()
             self.addCleanup(active.stop)
 
@@ -142,6 +141,7 @@ class TestInbound(_Media):
 
     def test_a_number_answered_by_voiceml_is_unchanged_while_the_agent_is_installed(self):
         admissions = self.stand_in()
+        self.env['connect.settings'].set_param('api_url', 'https://pbx.example.com')
         app = self.env['connect.voicetel.voiceml'].create({'name': 'Hello'})
         self.number.write({'destination': 'voiceml', 'voiceml': app.id})
         xml = self.number.render(self.request())

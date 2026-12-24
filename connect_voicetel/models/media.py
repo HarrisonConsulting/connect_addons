@@ -243,7 +243,6 @@ class VoiceTelMedia(models.AbstractModel):
         response = self._media_response(media)
         if response is None:
             raise UserError(NO_TARGET)
-        self.env['oduist.license'].check_license('connect', silent=False)
         digest = hashlib.sha256(request_key.encode()).hexdigest()
         company_id = self.env.company.id
         row_id, state, sid = self._transaction(

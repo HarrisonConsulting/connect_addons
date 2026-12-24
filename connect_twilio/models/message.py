@@ -425,6 +425,7 @@ class ConnectMessage(models.Model):
                 self.env['connect.settings'].connect_reload_view(
                     res_model
                 )
+        return message
 
     @api.model
     def _record_contact_intake(self, params, from_number, to_number):

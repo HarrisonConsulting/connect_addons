@@ -174,14 +174,17 @@ class TestPortalVoicemailRoutes(PortalVoicemailCommon, HttpCase):
         self.assertEqual(resp.status_code, 404)
 
     def test_serve_audio_from_the_recording_that_holds_it(self):
-        recording = self.env['connect.recording'].with_context(skip_transcription=True).create({
-            'recording_attachment': base64.b64encode(_RAW_AUDIO), 'recording_filename': 'vm.wav'})
         vm = self.env['connect.call'].create({
-            'voicemail_url': '/connect/recording/%d' % recording.id,
-            'voicemail_recording_id': recording.id,
             'voicemail_box_id': self.env['connect.voicemail_box'].create({
                 'name': 'Recording box', 'member_ids': [Command.link(self.user_a.id)]}).id,
             'caller': '+15550000000',
+        })
+        recording = self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'recording_attachment': base64.b64encode(_RAW_AUDIO), 'recording_filename': 'vm.wav',
+            'call': vm.id})
+        vm.write({
+            'voicemail_url': '/connect/recording/%d' % recording.id,
+            'voicemail_recording_id': recording.id,
         })
         with patch('odoo.addons.connect_portal.controllers.voicemail.requests.get') as get:
             self.authenticate('vma@example.com', 'vma@example.com')

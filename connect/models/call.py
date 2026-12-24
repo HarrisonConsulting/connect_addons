@@ -260,6 +260,13 @@ class Call(models.Model):
             return user_id
         return False
 
+    @api.constrains('voicemail_recording_id')
+    def _check_voicemail_recording(self):
+        """A voicemail plays only a recording of its own call."""
+        for call in self.sudo():
+            if call.voicemail_recording_id and call.voicemail_recording_id.call != call:
+                raise ValidationError('A voicemail plays only a recording of its own call.')
+
     def _check_routed_document(self, document):
         company = self.sudo().routing_company_id
         if not company or not document:

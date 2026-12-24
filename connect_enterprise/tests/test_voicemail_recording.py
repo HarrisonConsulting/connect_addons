@@ -37,11 +37,11 @@ class TestVoicemailFromRecording(TransactionCase):
         self.fetch = self.startPatcher(patch.object(
             Recording, '_fetch_media_to', autospec=True,
             side_effect=lambda record, media: media.write(b'RIFFarchived')))
-        self.recording = self.env['connect.recording'].with_context(
-            skip_transcription=True).create({'status': 'completed'})
         self.call = self.env['connect.call'].create({
             'direction': 'incoming', 'status': 'no-answer',
             'caller': '+15551234567', 'called': '+15559876543'})
+        self.recording = self.env['connect.recording'].with_context(
+            skip_transcription=True).create({'status': 'completed', 'call': self.call.id})
         self.call.write({
             'voicemail_url': '/connect/recording/%d' % self.recording.id,
             'voicemail_recording_id': self.recording.id})
@@ -136,7 +136,7 @@ class TestVoicemailFromRecording(TransactionCase):
         self.assertEqual(self.call.voicemail_transcript, 'call me back')
 
     def test_a_recording_removed_after_transcription_leaves_its_transcript(self):
-        self.recording.write({'call': self.call.id, 'transcript': 'kept on the call'})
+        self.recording.write({'transcript': 'kept on the call'})
         self.recording.unlink()
         self.assertFalse(self.call.voicemail_recording_id)
         self._job()._transcribe_voicemail_job()

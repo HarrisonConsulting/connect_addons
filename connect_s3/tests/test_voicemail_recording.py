@@ -1,5 +1,6 @@
 """A voicemail whose recording is held only in S3 is read and played from S3."""
 import base64
+import os
 from unittest.mock import MagicMock, patch
 
 from odoo import Command
@@ -25,18 +26,19 @@ class TestS3Voicemail(HttpCase):
             'group_ids': [Command.set([
                 self.env.ref('base.group_user').id, self.env.ref('connect.group_user').id])],
         })
+        self.call = self.env['connect.call'].create({
+            'direction': 'incoming', 'status': 'no-answer', 'caller_user': owner.id})
         recording = self.env['connect.recording'].with_context(skip_transcription=True).create(
-            {'status': 'completed', 'recording_filename': 'vm.wav'})
+            {'status': 'completed', 'recording_filename': 'vm.wav', 'call': self.call.id})
         recording.write({'s3_key': 'connect/recordings/test/vm.wav'})
         self.assertFalse(recording.recording_attachment or recording.media_url)
-        self.call = self.env['connect.call'].create({
-            'direction': 'incoming', 'status': 'no-answer', 'caller_user': owner.id,
+        self.call.write({
             'voicemail_url': '/connect/recording/%d' % recording.id,
             'voicemail_recording_id': recording.id})
 
     def test_the_voicemail_audio_is_read_from_the_recording(self):
         path = self.call._download_voicemail_audio()
-        self.addCleanup(__import__('os').unlink, path)
+        self.addCleanup(os.unlink, path)
         with open(path, 'rb') as media:
             self.assertEqual(media.read(), AUDIO)
         self.assertEqual(self.s3.download_fileobj.call_args.args[1], 'connect/recordings/test/vm.wav')

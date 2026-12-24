@@ -74,17 +74,18 @@ class TestCredentialSync(TransactionCase):
             "IAP company should not receive Twilio credentials",
         )
 
-    def test_post_init_hook_sets_provider(self):
-        """post_init_hook sets sms_provider to 'twilio' when credentials exist."""
+    def test_post_init_hook_mirrors_only_twilio_companies(self):
+        """post_init_hook mirrors credentials to a Twilio company and leaves
+        every company's provider as it was."""
         rec = self._get_settings_record()
         rec.write({'account_sid': 'AC' + 'c' * 32})
         rec.with_context(skip_protected_fields=True).write({
             'auth_token': 'y' * 32,
         })
-
-        # Reset company to non-twilio state
+        other = self.env['res.company'].sudo().create({
+            'name': 'Textable-only company', 'sms_provider': 'iap'})
         self.company.sudo().write({
-            'sms_provider': 'iap',
+            'sms_provider': 'twilio',
             'sms_twilio_account_sid': False,
             'sms_twilio_auth_token': False,
         })
@@ -94,3 +95,24 @@ class TestCredentialSync(TransactionCase):
 
         self.assertEqual(self.company.sudo().sms_provider, 'twilio')
         self.assertEqual(self.company.sudo().sms_twilio_account_sid, 'AC' + 'c' * 32)
+        self.assertEqual(other.sudo().sms_provider, 'iap')
+        self.assertFalse(other.sudo().sms_twilio_account_sid)
+
+    def test_post_init_hook_does_not_force_twilio(self):
+        """A company on another provider stays on it after install."""
+        rec = self._get_settings_record()
+        rec.write({'account_sid': 'AC' + 'e' * 32})
+        rec.with_context(skip_protected_fields=True).write({
+            'auth_token': 'w' * 32,
+        })
+        self.company.sudo().write({
+            'sms_provider': 'iap',
+            'sms_twilio_account_sid': False,
+            'sms_twilio_auth_token': False,
+        })
+
+        from odoo.addons.connect_sms.hooks import _post_init_hook
+        _post_init_hook(self.env)
+
+        self.assertEqual(self.company.sudo().sms_provider, 'iap')
+        self.assertFalse(self.company.sudo().sms_twilio_account_sid)

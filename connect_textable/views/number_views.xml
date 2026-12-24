@@ -52,13 +52,18 @@
                         </group>
                         <group string="10DLC Campaign" name="campaign">
                             <field name="textable_policy_editable" invisible="1"/>
+                            <div colspan="2" class="alert alert-info" role="status"
+                                 invisible="not campaign_projected">
+                                Edit on the texting campaign
+                            </div>
                             <field name="campaign_state" widget="radio"
-                                   readonly="not textable_policy_editable"/>
+                                   readonly="not textable_policy_editable or campaign_projected"/>
                             <field name="campaign_use_case"
-                                   readonly="not textable_policy_editable"/>
+                                   readonly="not textable_policy_editable or campaign_projected"/>
                             <field name="campaign_reference"
                                    required="campaign_state == 'approved'"
-                                   readonly="not textable_policy_editable"/>
+                                   readonly="not textable_policy_editable or campaign_projected"/>
+                            <field name="campaign_projected" invisible="1"/>
                         </group>
                         <group string="Caps" name="caps">
                             <field name="hourly_cap" readonly="not textable_policy_editable"/>

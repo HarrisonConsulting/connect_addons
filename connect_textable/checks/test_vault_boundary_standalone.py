@@ -153,7 +153,9 @@ class ConsumerBoundary(unittest.TestCase):
             module = ROOT / ('connect_' + provider)
             self.assertFalse((ROOT / ('connect_' + provider + '_vault')).exists())
             manifest = ast.literal_eval((module / '__manifest__.py').read_text())
-            self.assertEqual(manifest['depends'], ['connect'])
+            self.assertEqual(
+                manifest['depends'],
+                ['connect', 'sms_twilio', 'phone_validation'] if provider == 'textable' else ['connect'])
             for path in (module / 'models').glob('*.py'):
                 source = path.read_text()
                 for forbidden in ('vault.adapter', 'vault.token', '_textable_vault_', 'credential_ref'):

@@ -46,6 +46,9 @@ class TextableOptout(models.Model):
     capped = fields.Boolean(
         readonly=True,
         help='A START past the per-number cap; the blacklist was not changed.')
+    confirmation_claimed = fields.Boolean(
+        readonly=True,
+        help='The one confirmation of this STOP was claimed for sending.')
     message_id = fields.Many2one(
         'connect.message', readonly=True, ondelete='set null',
         help='The inbound message that carried the keyword.')

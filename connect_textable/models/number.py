@@ -17,7 +17,27 @@ TEXTABLE_POLICY_FIELDS = (
     'campaign_state', 'campaign_reference', 'campaign_use_case',
     'hourly_cap', 'daily_cap', 'recipient_daily_cap', 'optout_hourly_cap')
 
+# The campaign fields a registered campaign owns once it is projected onto a
+# number, and the context key of the one writer allowed to change them.
+PROJECTED_CAMPAIGN_FIELDS = (
+    'campaign_state', 'campaign_reference', 'campaign_use_case', 'campaign_projected')
+CAMPAIGN_PROJECTION_CONTEXT_KEY = 'connect_sms_campaign_projection'
+
+
+def projection_allowed(env):
+    """Whether ``env`` is the projection: the context key, set by server code
+    running as the superuser. A client cannot supply it."""
+    return bool(env.su and env.context.get(CAMPAIGN_PROJECTION_CONTEXT_KEY))
+
 _NUMBER_FORMATTING = re.compile(r'[\s().-]')
+
+# The 10DLC use case of a number, as the message categories it covers.
+CAMPAIGN_USE_CASES = [
+    ('unset', 'Not set'),
+    ('transactional', 'Transactional'),
+    ('marketing', 'Marketing'),
+    ('mixed', 'Mixed: transactional and marketing'),
+]
 
 
 def normalize_phone(value):
@@ -73,12 +93,18 @@ class TextableNumber(models.Model):
         string='10DLC Campaign', required=True, default='not_approved',
         help='Nothing is sent from this number until its 10DLC campaign is '
              'approved.')
-    campaign_use_case = fields.Char(
-        string='Campaign Use Case',
-        help='The registered 10DLC use case, for example "Account notifications".')
+    campaign_use_case = fields.Selection(
+        CAMPAIGN_USE_CASES, string='Campaign Use Case', required=True, default='unset',
+        help='The message categories the registered 10DLC campaign covers. A '
+             'send whose category the use case does not cover is refused; '
+             '"Not set" allows transactional sends only.')
     campaign_reference = fields.Char(
         string='Campaign Reference',
         help='The campaign id the registrar issued. Required once approved.')
+    campaign_projected = fields.Boolean(
+        string='Campaign Projected', readonly=True, copy=False,
+        help='Set when a registered texting campaign wrote the campaign fields of '
+             'this number. Edit them on the campaign: a direct change is refused.')
     user_ids = fields.Many2many(
         'connect.user', 'connect_textable_number_user_rel', 'number_id',
         'user_id', string='Assigned Users',
@@ -169,10 +195,22 @@ class TextableNumber(models.Model):
                 raise ValidationError(
                     'An approved campaign needs its campaign reference.')
 
+    def _check_projection_write(self, vals):
+        """Refuse a change to the campaign fields of a projected number
+        that does not come from the projection."""
+        if projection_allowed(self.env):
+            return
+        changed = [name for name in PROJECTED_CAMPAIGN_FIELDS if name in vals]
+        if changed and (self.filtered('campaign_projected') or vals.get('campaign_projected')):
+            raise UserError(
+                'The campaign of a projected number is edited on the texting campaign (%s).'
+                % ', '.join(changed))
+
     @api.model_create_multi
     def create(self, vals_list):
         defaults = self.default_get(list(TEXTABLE_POLICY_FIELDS))
         for vals in vals_list:
+            self._check_projection_write(vals)
             self._textable_check_policy_change(vals, lambda name: [defaults.get(name)])
             if 'phone_number' in vals:
                 vals['phone_number'] = normalize_phone(vals['phone_number'])
@@ -181,6 +219,7 @@ class TextableNumber(models.Model):
         return records
 
     def write(self, vals):
+        self._check_projection_write(vals)
         self._textable_check_policy_change(vals, lambda name: self.mapped(name))
         if 'phone_number' in vals:
             vals['phone_number'] = normalize_phone(vals['phone_number'])

@@ -88,13 +88,12 @@ class TestTextableRelayHttp(TextableFixtureMixin, HttpCase):
         return response, logs
 
     def _relay_messages(self):
-        return self.env['connect.message'].sudo().search(
-            [('textable_number_id', '!=', False)])
+        return self._messages().filtered('textable_number_id')
 
     def _assert_nothing_written(self, before_messages, before_optouts=None):
         self.assertEqual(self._relay_messages(), before_messages)
         if before_optouts is not None:
-            self.assertEqual(self.env['connect.textable.optout'].sudo().search([]), before_optouts)
+            self.assertEqual(self._optouts(), before_optouts)
 
     def _critical(self, logs):
         return logs.module_texts(logging.CRITICAL)
@@ -116,19 +115,15 @@ class TestTextableRelayHttp(TextableFixtureMixin, HttpCase):
             [('number', '=', phone), ('active', '=', active)])
 
     def _send_now(self, recipient, body, answer, **kwargs):
-        """A send from the test thread; the registry is already in test
-        mode for an HttpCase. The fake is removed before any url_open."""
+        """A send from the test thread as the assigned Connect user; the
+        registry is already in test mode for an HttpCase. The fake is
+        removed before any url_open."""
         fake = FakeTextable(answer)
         with fake.installed():
-            message = self.env['connect.message'].with_context(
-                connect_tool_id=self.textable_tool.id).send(recipient, body, **kwargs)
+            message = self.env['connect.message'].with_user(self.sender_user).send(
+                recipient, body, **kwargs)
         self.assertEqual(len(fake.calls), 1)
         return message.sudo()
-
-    @property
-    def textable_tool(self):
-        tool = self.env['connect.tool'].search([('adapter', '=', 'textable')], limit=1)
-        return tool or self.env['connect.tool'].create({'name': 'Textable', 'adapter': 'textable'})
 
     # ------------------------------------------------------------------
     # The path token and transport preconditions
@@ -242,7 +237,7 @@ class TestTextableRelayHttp(TextableFixtureMixin, HttpCase):
         binds a post to a user. User A's URL carrying user B's id and
         number is refused and writes nothing."""
         before = self._relay_messages()
-        before_optouts = self.env['connect.textable.optout'].sudo().search([])
+        before_optouts = self._optouts()
         for payload in (
                 self._payload(TextableUserID=TEXTABLE_USER_B, ToNumber=SENDER_B),
                 self._payload(TextableUserID=TEXTABLE_USER_B, ToNumber=SENDER_B,
@@ -268,7 +263,7 @@ class TestTextableRelayHttp(TextableFixtureMixin, HttpCase):
         """User A's relay carries a message for user B's number: answered
         200 so Textable does not retry, and nothing is written."""
         before = self._relay_messages()
-        before_optouts = self.env['connect.textable.optout'].sudo().search([])
+        before_optouts = self._optouts()
         for payload in (
                 self._payload(ToNumber=SENDER_B),
                 self._payload(ToNumber='+12015550199'),
@@ -394,7 +389,7 @@ class TestTextableRelayHttp(TextableFixtureMixin, HttpCase):
         response, _logs = self._post(self._payload(MessageBody='START'))
         self.assertEqual(response.status_code, 200)
         self.assertFalse(self._blacklisted(CONTACT), 'START did not opt the contact back in')
-        optouts = self.env['connect.textable.optout'].sudo().search([('phone', '=', CONTACT)])
+        optouts = self._optouts(phone=CONTACT)
         self.assertEqual(sorted(optouts.mapped('action')), ['start', 'stop'])
 
     def test_opt_out_wording_is_recognized(self):
@@ -449,8 +444,7 @@ class TestTextableRelayHttp(TextableFixtureMixin, HttpCase):
         response, _logs = self._post(self._payload(MessageBody='START'))
         self.assertEqual(response.status_code, 200)
         self.assertFalse(self._blacklisted(CONTACT))
-        stops = self.env['connect.textable.optout'].sudo().search(
-            [('phone', '=', CONTACT), ('action', '=', 'stop')])
+        stops = self._optouts(phone=CONTACT, action='stop')
         self.assertEqual(stops.mapped('lifted'), [True, True])
         self.assertEqual(sorted(stops.mapped('released')), [False, True])
 
@@ -471,7 +465,7 @@ class TestTextableRelayHttp(TextableFixtureMixin, HttpCase):
         response, _logs = self._post(self._payload(MessageBody='HELP'))
         self.assertEqual(response.status_code, 200)
         self.assertFalse(self._blacklisted(CONTACT))
-        self.assertFalse(self.env['connect.textable.optout'].sudo().search([]))
+        self.assertFalse(self._optouts())
 
     def test_a_start_past_the_hourly_cap_changes_nothing(self):
         self.number_a.optout_hourly_cap = 2

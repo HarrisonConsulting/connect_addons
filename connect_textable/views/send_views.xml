@@ -33,6 +33,7 @@
                             <field name="from_number"/>
                             <field name="to_number"/>
                             <field name="user_id"/>
+                            <field name="requested_by_id"/>
                             <field name="company_id" groups="base.group_multi_company"/>
                             <field name="message_id"/>
                         </group>

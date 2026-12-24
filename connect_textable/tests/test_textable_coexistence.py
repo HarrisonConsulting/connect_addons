@@ -54,13 +54,16 @@ class TestTextableCoexistence(TextableSendCase):
         self.assertEqual(fake.calls, [])
         self.assertFalse(self._intents())
 
-    def test_a_textable_tool_in_context_routes_a_system_send(self):
-        """Crons have no Connect user: they route with connect_tool_id."""
+    def test_a_textable_tool_in_context_routes_a_send(self):
+        """A caller with no provider of its own routes with connect_tool_id,
+        and the send then runs as the assigned line user."""
         tool = self.env['connect.tool'].create({'name': 'Textable tenant', 'adapter': 'textable'})
-        fake = FakeTextable(200)
         Message = self.env['connect.message'].with_context(connect_tool_id=tool.id)
+        self.assertEqual(Message.env['connect.settings']._get_message_provider(), 'textable')
+        fake = FakeTextable(200)
         with self.enter_registry_test_mode(), fake.installed():
-            message = Message.send(CONTACT, 'Cron reminder', outgoing_callerid=SENDER_B)
+            message = Message.with_user(self.sender_user).send(
+                CONTACT, 'Cron reminder', outgoing_callerid=SENDER_B)
         self.assertEqual(len(fake.calls), 1)
         self.assertEqual(message.sudo().textable_state, 'sent_unconfirmed')
         self.assertEqual(message.sudo().from_number, SENDER_B)

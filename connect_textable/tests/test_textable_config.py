@@ -12,7 +12,8 @@ from odoo.modules.neutralize import get_neutralization_queries
 from odoo.tests import new_test_user, tagged
 from odoo.tools import mute_logger
 
-from .common import CONTACT, ORG_ID, FakeTextable, TextableSendCase
+from .common import (
+    CONTACT, ORG_ID, FakeTextable, TextableSendCase, credential_reads, watch_parameter_reads)
 
 RELAY_URL = re.compile(r'(https://odoo\.example\.com/textable/webhook/relay/)([A-Za-z0-9_-]+)')
 
@@ -68,12 +69,26 @@ class TestTextableConfig(TextableSendCase):
         with self.assertRaises(AccessError):
             self.number_a.with_user(self.sender_user).write({'textable_user_id': 'other'})
 
+    def _store_row_as_found(self, key, value):
+        """Leave a row holding a custody reference that resolves to nothing.
+        The Vault refuses such a value through any write, so it goes in by
+        SQL, as a row restored from another database would."""
+        self.env['ir.config_parameter'].sudo().set_param(key, 'placeholder')
+        self.env.flush_all()
+        self.env.cr.execute(
+            'UPDATE ir_config_parameter SET value = %s WHERE key = %s', [value, key])
+        self.env.registry.clear_cache('stable')
+        self.env.invalidate_all()
+
     def test_missing_or_unresolved_parameters_send_nothing(self):
         params = self.env['ir.config_parameter'].sudo()
         key = self.number_a._credential_parameter_key('api_key')
         for value in (False, '', 'vault://unresolved', 'encrypted://unresolved', 'base64://unresolved'):
             with self.subTest(value=value):
-                params.set_param(key, value)
+                if value and '://' in value:
+                    self._store_row_as_found(key, value)
+                else:
+                    params.set_param(key, value)
                 fake = FakeTextable()
                 with self.assertRaises(UserError):
                     self._send(CONTACT, 'Unavailable config', fake)
@@ -101,7 +116,7 @@ class TestTextableConfig(TextableSendCase):
         stranger = new_test_user(self.env, login='textable-stranger-' + self.run_tag,
                                  groups='base.group_user,connect.group_user')
         foreign = self.env['res.company'].create({'name': 'Foreign parameter company'})
-        with patch.object(type(self.env['ir.config_parameter']), 'get_param') as read:
+        with watch_parameter_reads(self.env) as reads:
             with self.assertRaises(AccessError):
                 self.number_a.with_user(stranger).sudo()._textable_client()
             with self.assertRaises(AccessError):
@@ -111,7 +126,7 @@ class TestTextableConfig(TextableSendCase):
                 self.number_a.with_user(self.sender_user).sudo()._textable_client()
             with self.assertRaises(AccessError):
                 self.number_a.with_user(self.admin).sudo().action_textable_test_connection()
-            read.assert_not_called()
+        self.assertEqual(credential_reads(reads), [])
 
     def test_same_account_multiple_companies_and_numbers_use_distinct_credentials(self):
         company = self.env['res.company'].create({'name': 'Second synthetic sender company'})
@@ -145,7 +160,7 @@ class TestTextableConfig(TextableSendCase):
         number = self.number_b.with_user(connect_admin)
         self.assertFalse(number.textable_policy_editable)
         for vals in ({'campaign_state': 'not_approved'}, {'campaign_reference': 'CAMP-FORGED'},
-                     {'campaign_use_case': 'Marketing'}, {'hourly_cap': 2 ** 31 - 1},
+                     {'campaign_use_case': 'marketing'}, {'hourly_cap': 2 ** 31 - 1},
                      {'daily_cap': 100000}, {'recipient_daily_cap': 5000},
                      {'optout_hourly_cap': 9999}):
             with self.subTest(vals=vals), self.assertRaises(AccessError):

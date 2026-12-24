@@ -1,0 +1,322 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Numbers by campaign state and use case -->
+    <record id="view_connect_textable_number_campaign_list" model="ir.ui.view">
+        <field name="name">connect.textable.number.campaign.list</field>
+        <field name="model">connect.textable.number</field>
+        <field name="priority">20</field>
+        <field name="arch" type="xml">
+            <list create="false" decoration-warning="campaign_use_case == 'unset'">
+                <field name="name"/>
+                <field name="phone_number" widget="phone"/>
+                <field name="campaign_state" widget="badge"
+                       decoration-success="campaign_state == 'approved'"
+                       decoration-warning="campaign_state == 'not_approved'"/>
+                <field name="campaign_use_case"/>
+                <field name="campaign_reference"/>
+                <field name="company_id" groups="base.group_multi_company" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_connect_textable_number_search_use_case" model="ir.ui.view">
+        <field name="name">connect.textable.number.search.use.case</field>
+        <field name="model">connect.textable.number</field>
+        <field name="inherit_id" ref="view_connect_textable_number_search"/>
+        <field name="arch" type="xml">
+            <filter name="not_approved" position="after">
+                <filter string="Use case not set" name="use_case_unset"
+                        domain="[('campaign_use_case', '=', 'unset')]"/>
+            </filter>
+            <filter name="group_campaign" position="after">
+                <filter string="Use Case" name="group_use_case"
+                        context="{'group_by': 'campaign_use_case'}"/>
+            </filter>
+        </field>
+    </record>
+
+    <record id="action_connect_textable_number_campaign" model="ir.actions.act_window">
+        <field name="name">Numbers by Campaign</field>
+        <field name="path">connect-textable-campaigns</field>
+        <field name="res_model">connect.textable.number</field>
+        <field name="view_mode">list,form</field>
+        <field name="view_ids" eval="[Command.clear(),
+            Command.create({'view_mode': 'list', 'view_id': ref('view_connect_textable_number_campaign_list')}),
+            Command.create({'view_mode': 'form', 'view_id': ref('view_connect_textable_number_form')})]"/>
+        <field name="context">{'search_default_group_campaign': 1, 'search_default_group_use_case': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No Textable numbers yet</p>
+            <p>A number sends only the message categories its 10DLC use case covers.</p>
+        </field>
+    </record>
+
+    <!-- Text message consent, on the contact consent record -->
+    <record id="view_connect_sms_consent_list" model="ir.ui.view">
+        <field name="name">connect.contact.consent.sms.list</field>
+        <field name="model">connect.contact.consent</field>
+        <field name="priority">20</field>
+        <field name="arch" type="xml">
+            <list decoration-muted="state == 'revoked'">
+                <field name="granted_at"/>
+                <field name="phone_e164" widget="phone"/>
+                <field name="partner_id"/>
+                <field name="textable_number_id"/>
+                <field name="kind" widget="badge"
+                       decoration-info="kind == 'informational'"
+                       decoration-success="kind == 'marketing'"/>
+                <field name="source"/>
+                <field name="revoked_at"/>
+                <field name="company_id" groups="base.group_multi_company" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_connect_sms_consent_form" model="ir.ui.view">
+        <field name="name">connect.contact.consent.sms.form</field>
+        <field name="model">connect.contact.consent</field>
+        <field name="priority">20</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_revoke" type="object" string="Revoke"
+                            invisible="not id or revoked_at"
+                            confirm="Marketing to this phone from this number stops until a new consent is recorded. Revoke?"/>
+                </header>
+                <sheet>
+                    <widget name="web_ribbon" title="Revoked" bg_color="text-bg-danger"
+                            invisible="not revoked_at"/>
+                    <div class="oe_title">
+                        <h1><field name="phone_e164" widget="phone" placeholder="+12025550147"
+                                   readonly="id"/></h1>
+                    </div>
+                    <field name="channel_scope" invisible="1"/>
+                    <group>
+                        <group name="consent">
+                            <field name="partner_id" readonly="id"/>
+                            <field name="textable_number_id" readonly="id" required="1"/>
+                            <field name="kind" widget="radio" readonly="id"/>
+                        </group>
+                        <group name="source">
+                            <field name="source" readonly="id"/>
+                            <field name="granted_at" readonly="id"/>
+                            <field name="regranted_from_id" invisible="not regranted_from_id"/>
+                        </group>
+                    </group>
+                    <group name="evidence" string="Evidence">
+                        <field name="evidence_ref" readonly="id"
+                               placeholder="The form, the page, the recording or the keyword message"/>
+                        <field name="wording" readonly="id"
+                               placeholder="The exact words the person read, heard or sent when they agreed."/>
+                    </group>
+                    <group name="web_evidence" string="Web Form Evidence" invisible="source != 'web_form'">
+                        <group name="web_page">
+                            <field name="evidence_url"/>
+                            <field name="campaign_ref"/>
+                            <field name="evidence_ip"/>
+                            <field name="evidence_user_agent"/>
+                        </group>
+                        <group name="web_disclosure">
+                            <field name="disclosure_ref"/>
+                            <field name="disclosure_version"/>
+                            <field name="disclosure_sha256"/>
+                        </group>
+                    </group>
+                    <group name="revocation" string="Revocation" invisible="not revoked_at">
+                        <field name="revoked_at"/>
+                        <field name="revoke_source"/>
+                        <field name="revoking_message_id" invisible="not revoking_message_id"/>
+                        <field name="optout_id" invisible="not optout_id"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_connect_sms_consent_search" model="ir.ui.view">
+        <field name="name">connect.contact.consent.sms.search</field>
+        <field name="model">connect.contact.consent</field>
+        <field name="priority">20</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="phone_e164"/>
+                <field name="partner_id"/>
+                <field name="textable_number_id"/>
+                <filter string="Standing" name="standing" domain="[('revoked_at', '=', False)]"/>
+                <filter string="Revoked" name="revoked" domain="[('revoked_at', '!=', False)]"/>
+                <separator/>
+                <filter string="Marketing" name="marketing" domain="[('kind', '=', 'marketing')]"/>
+                <filter string="Transactional" name="transactional"
+                        domain="[('kind', '=', 'informational')]"/>
+                <group>
+                    <filter string="Number" name="group_number" context="{'group_by': 'textable_number_id'}"/>
+                    <filter string="Kind" name="group_kind" context="{'group_by': 'kind'}"/>
+                    <filter string="Source" name="group_source" context="{'group_by': 'source'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_connect_sms_consent" model="ir.actions.act_window">
+        <field name="name">SMS Consents</field>
+        <field name="path">connect-sms-consent</field>
+        <field name="res_model">connect.contact.consent</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('channel_scope', '=', 'sms')]</field>
+        <field name="view_ids" eval="[Command.clear(),
+            Command.create({'view_mode': 'list', 'view_id': ref('view_connect_sms_consent_list')}),
+            Command.create({'view_mode': 'form', 'view_id': ref('view_connect_sms_consent_form')})]"/>
+        <field name="search_view_id" ref="view_connect_sms_consent_search"/>
+        <field name="context">{'search_default_standing': 1, 'default_channel_scope': 'sms'}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Record a consent</p>
+            <p>Marketing texts go only to phones with a standing marketing consent on the
+                sending number. A STOP revokes them; a START grants again what it revoked.</p>
+        </field>
+    </record>
+
+    <!-- Refusals -->
+    <record id="view_connect_textable_refusal_list" model="ir.ui.view">
+        <field name="name">connect.textable.send.refusal.list</field>
+        <field name="model">connect.textable.send</field>
+        <field name="priority">20</field>
+        <field name="arch" type="xml">
+            <list create="false" edit="false" delete="false">
+                <field name="claimed_at" string="Refused"/>
+                <field name="number_id"/>
+                <field name="to_number"/>
+                <field name="category"/>
+                <field name="refusal_code"/>
+                <field name="refusal_reason"/>
+                <field name="deferred_until" optional="show"/>
+                <field name="user_id" optional="hide"/>
+                <field name="requested_by_id" optional="hide"/>
+                <field name="company_id" groups="base.group_multi_company" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_connect_textable_refusal_pivot" model="ir.ui.view">
+        <field name="name">connect.textable.send.refusal.pivot</field>
+        <field name="model">connect.textable.send</field>
+        <field name="arch" type="xml">
+            <pivot string="Refusals">
+                <field name="refusal_code" type="row"/>
+                <field name="number_id" type="col"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_connect_textable_send_form_refusal" model="ir.ui.view">
+        <field name="name">connect.textable.send.form.refusal</field>
+        <field name="model">connect.textable.send</field>
+        <field name="inherit_id" ref="view_connect_textable_send_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet/notebook" position="before">
+                <group name="refusal" string="Refusal" invisible="state != 'refused'">
+                    <field name="category"/>
+                    <field name="refusal_code"/>
+                    <field name="refusal_reason"/>
+                    <field name="deferred_until" invisible="not deferred_until"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_connect_textable_send_search_refusal" model="ir.ui.view">
+        <field name="name">connect.textable.send.search.refusal</field>
+        <field name="model">connect.textable.send</field>
+        <field name="inherit_id" ref="view_connect_textable_send_search"/>
+        <field name="arch" type="xml">
+            <filter name="failed" position="after">
+                <filter string="Refused" name="refused" domain="[('state', '=', 'refused')]"/>
+                <filter string="Held by quiet hours" name="deferred"
+                        domain="[('deferred_until', '!=', False)]"/>
+            </filter>
+            <filter name="group_outcome" position="after">
+                <filter string="Refusal" name="group_refusal" context="{'group_by': 'refusal_code'}"/>
+                <filter string="Category" name="group_category" context="{'group_by': 'category'}"/>
+            </filter>
+        </field>
+    </record>
+
+    <record id="action_connect_textable_refusal" model="ir.actions.act_window">
+        <field name="name">Refusals</field>
+        <field name="path">connect-textable-refusals</field>
+        <field name="res_model">connect.textable.send</field>
+        <field name="view_mode">list,pivot,form</field>
+        <field name="domain">[('state', '=', 'refused')]</field>
+        <field name="view_ids" eval="[Command.clear(),
+            Command.create({'view_mode': 'list', 'view_id': ref('view_connect_textable_refusal_list')}),
+            Command.create({'view_mode': 'pivot', 'view_id': ref('view_connect_textable_refusal_pivot')})]"/>
+        <field name="context">{'search_default_group_refusal': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No refused sends</p>
+            <p>Each send the gate stops is listed here with its reason; nothing was posted.</p>
+        </field>
+    </record>
+
+    <!-- Policies -->
+    <record id="view_connect_sms_policy_list" model="ir.ui.view">
+        <field name="name">connect.sms.policy.list</field>
+        <field name="model">connect.sms.policy</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="company_id"/>
+                <field name="number_id"/>
+                <field name="send_from" widget="float_time" invisible="number_id"/>
+                <field name="send_until" widget="float_time" invisible="number_id"/>
+                <field name="keyword_replies" invisible="not number_id"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_connect_sms_policy_form" model="ir.ui.view">
+        <field name="name">connect.sms.policy.form</field>
+        <field name="model">connect.sms.policy</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="name"/></h1>
+                    </div>
+                    <group>
+                        <group name="scope">
+                            <field name="number_id" readonly="id"/>
+                            <field name="company_id" readonly="id or number_id"
+                                   groups="base.group_multi_company"/>
+                        </group>
+                        <group name="quiet_hours" string="Quiet Hours" invisible="number_id">
+                            <field name="send_from" widget="float_time"/>
+                            <field name="send_until" widget="float_time"/>
+                        </group>
+                    </group>
+                    <group name="keyword_replies" string="Keyword Replies" invisible="not number_id">
+                        <div colspan="2" class="alert alert-info" role="status"
+                             invisible="not projected_campaign_reference">
+                            Edit on the texting campaign
+                            (<field name="projected_campaign_reference" class="oe_inline"/>).
+                        </div>
+                        <field name="keyword_replies"/>
+                        <field name="help_reply" readonly="projected_campaign_reference"
+                               placeholder="Acme Dental: appointment texts. Reply STOP to opt out. Call 312-555-0123 for help."/>
+                        <field name="stop_confirmation" readonly="projected_campaign_reference"
+                               placeholder="Acme Dental: you are unsubscribed and will receive no more messages."/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_connect_sms_policy" model="ir.actions.act_window">
+        <field name="name">SMS Policies</field>
+        <field name="path">connect-sms-policy</field>
+        <field name="res_model">connect.sms.policy</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Marketing goes out from 8:00 to 21:00</p>
+            <p>Without a company policy, marketing texts go out from 8:00 to 21:00 in the
+                recipient's time zone. A number's policy holds its HELP reply and STOP
+                confirmation, sent only when its keyword replies are on.</p>
+        </field>
+    </record>
+</odoo>

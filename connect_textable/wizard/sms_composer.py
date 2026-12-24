@@ -1,9 +1,17 @@
-# -*- coding: utf-8 -*-
 from odoo import api, models
+
+from ..models.policy import CATEGORY_CONTEXT_KEY
 
 
 class SendSMS(models.TransientModel):
     _inherit = 'sms.composer'
+
+    def _prepare_mass_sms(self, records, sms_record_values):
+        """Texts written to a list of records are marketing unless the caller
+        declares another category in the context."""
+        if not self.env.context.get(CATEGORY_CONTEXT_KEY):
+            self = self.with_context(**{CATEGORY_CONTEXT_KEY: 'marketing'})
+        return super()._prepare_mass_sms(records, sms_record_values)
 
     @api.model
     def _list_all_numbers(self):

@@ -12,7 +12,7 @@ from odoo.tests import new_test_user, tagged
 from ..models.relay import RELAY_ROUTE_PREFIX, relay_token_hash
 from ..models.settings import public_origin
 from .common import (CONTACT, ORG_ID, SENDER_A, TEXTABLE_USER_A, FakeTextable,
-                     TextableSendCase, capture_logs)
+                     TextableSendCase, capture_logs, credential_reads, watch_parameter_reads)
 
 DB_ORIGIN = 'https://odoo.example.com'
 
@@ -379,12 +379,12 @@ class TestTextableOnboarding(TextableSendCase):
         wizard = self._wizard()
         foreign = self.env['res.company'].create({'name': 'Onboarding foreign'})
         self.number_a.company_id = foreign
-        with patch.object(type(self.env['ir.config_parameter']), 'get_param') as read:
+        with watch_parameter_reads(self.env) as reads:
             with self.assertRaises(AccessError):
                 wizard.action_check_connection()
             with self.assertRaises(AccessError):
                 wizard.with_context(allowed_company_ids=[foreign.id]).action_check_connection()
-            read.assert_not_called()
+        self.assertEqual(credential_reads(reads), [])
 
     def test_selected_company_must_be_enabled_even_if_actor_has_it(self):
         second = self.env['res.company'].create({'name': 'Onboarding second'})

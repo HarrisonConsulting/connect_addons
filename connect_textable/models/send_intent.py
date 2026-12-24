@@ -21,6 +21,10 @@ class TextableSend(models.Model):
     so a retried cron or a second click finds it and does not post again.
     An empty outcome means the POST may be in flight or its result was lost:
     that send is never repeated.
+
+    A send the gate refuses is recorded too, as a refused intent under a key
+    of its own that no later send claims: it holds the reason, posts
+    nothing, and counts against no cap.
     """
     _name = 'connect.textable.send'
     _description = 'Textable Send Intent'
@@ -33,10 +37,11 @@ class TextableSend(models.Model):
              'recipient, body, target record, user and a five-minute window. '
              'A key is bound to its sender, recipient and body.')
     state = fields.Selection(
-        [('queued', 'In flight'), ('done', 'Outcome recorded')],
-        required=True, default='queued', readonly=True,
+        [('queued', 'In flight'), ('done', 'Outcome recorded'), ('refused', 'Refused')],
+        required=True, default='queued', readonly=True, index=True,
         help='In flight until the outcome of the POST is recorded. An intent '
-             'left in flight is never sent again.')
+             'left in flight is never sent again. Refused: the gate stopped '
+             'the send and nothing was posted.')
     number_id = fields.Many2one(
         'connect.textable.number', required=True, readonly=True,
         ondelete='restrict', index=True,
@@ -56,6 +61,11 @@ class TextableSend(models.Model):
     user_id = fields.Many2one(
         'res.users', readonly=True, ondelete='set null',
         help='The user the send was made as.')
+    requested_by_id = fields.Many2one(
+        'res.users', string='Requested By', readonly=True, ondelete='set null',
+        help='The user who asked for the send. It differs from the user the '
+             'send was made as when Odoo sends a text on behalf of a requester '
+             'through the number\'s own user.')
     claimed_at = fields.Datetime(
         required=True, readonly=True, index=True, default=fields.Datetime.now,
         help='When the last POST under this key was claimed. The send caps '
@@ -84,6 +94,22 @@ class TextableSend(models.Model):
     echo_received_at = fields.Datetime(
         readonly=True,
         help='When the relay echo for this intent arrived.')
+    category = fields.Selection(
+        [('transactional', 'Transactional'), ('marketing', 'Marketing')],
+        readonly=True, index=True,
+        help='The message category the gate applied: marketing needs consent '
+             'and waits out quiet hours, transactional does not.')
+    refusal_code = fields.Char(
+        readonly=True, index=True,
+        help='Why the gate refused the send, as a short code such as '
+             'marketing_without_consent or quiet_hours.')
+    refusal_reason = fields.Char(
+        readonly=True,
+        help='Why the gate refused the send, in words.')
+    deferred_until = fields.Datetime(
+        readonly=True,
+        help='For a send held back by quiet hours: the earliest time it may '
+             'be sent again.')
     message_id = fields.Many2one(
         'connect.message', compute='_compute_message_id',
         help='The Connect message recorded for this intent, if its '

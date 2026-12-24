@@ -27,12 +27,46 @@
               groups="connect.group_admin"
               sequence="30"/>
 
+    <menuitem id="menu_connect_textable_compliance"
+              name="Compliance"
+              parent="menu_connect_textable"
+              groups="connect.group_admin,base.group_system"
+              sequence="40"/>
+
+    <menuitem id="menu_connect_textable_campaigns"
+              name="Numbers by Campaign"
+              parent="menu_connect_textable_compliance"
+              action="action_connect_textable_number_campaign"
+              groups="connect.group_admin"
+              sequence="10"/>
+
+    <menuitem id="menu_connect_sms_consent"
+              name="Consents"
+              parent="menu_connect_textable_compliance"
+              action="action_connect_sms_consent"
+              groups="connect.group_admin"
+              sequence="20"/>
+
     <menuitem id="menu_connect_textable_optout"
               name="Opt-outs"
-              parent="menu_connect_textable"
+              parent="menu_connect_textable_compliance"
               action="action_connect_textable_optout"
               groups="connect.group_admin"
+              sequence="30"/>
+
+    <menuitem id="menu_connect_textable_refusal"
+              name="Refusals"
+              parent="menu_connect_textable_compliance"
+              action="action_connect_textable_refusal"
+              groups="connect.group_admin"
               sequence="40"/>
+
+    <menuitem id="menu_connect_sms_policy"
+              name="Policies"
+              parent="menu_connect_textable_compliance"
+              action="action_connect_sms_policy"
+              groups="connect.group_admin,base.group_system"
+              sequence="50"/>
 
     <!-- Keep existing identities archived for upgrades and external references.
          Settings owns setup and explicit diagnostic actions. -->

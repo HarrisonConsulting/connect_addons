@@ -32,6 +32,7 @@
                 <group string="Textable" name="textable" invisible="not textable_number_id">
                     <field name="textable_state"/>
                     <field name="textable_number_id"/>
+                    <field name="textable_requested_by_id" invisible="not textable_requested_by_id"/>
                     <field name="textable_keyword" invisible="not textable_keyword"/>
                     <div colspan="2" class="text-muted" invisible="textable_state != 'unknown'">
                         Textable may have taken this message. It is not sent again; the relay

@@ -8,3 +8,5 @@ access_textable_send_admin,connect.textable.send admin,model_connect_textable_se
 access_textable_optout_admin,connect.textable.optout admin,model_connect_textable_optout,connect.group_admin,1,0,0,0
 access_textable_test_message_system,connect.textable.test.message system,model_connect_textable_test_message,base.group_system,1,1,1,1
 access_textable_onboarding_system,connect.textable.onboarding system,model_connect_textable_onboarding,base.group_system,1,1,1,1
+access_sms_policy_admin,connect.sms.policy admin,model_connect_sms_policy,connect.group_admin,1,0,0,0
+access_sms_policy_system,connect.sms.policy system,model_connect_sms_policy,base.group_system,1,1,1,1

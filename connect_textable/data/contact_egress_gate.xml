@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="contact_egress_gate_textable_send" model="connect.contact.egress_gate">
+        <field name="egress_id" ref="connect.contact_egress_textable_send"/>
+        <field name="module">connect_textable</field>
+        <field name="kind">wrapper</field>
+        <field name="test_ref">connect_textable.tests.test_gate_policy:TestGatePolicy.test_the_contact_gate_kill_switch_stops_a_textable_send</field>
+    </record>
+</odoo>

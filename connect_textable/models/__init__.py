@@ -6,3 +6,10 @@ from . import relay
 from . import send_intent
 from . import optout
 from . import message
+from . import res_company
+from . import sms_sms
+from . import mail_notification
+from . import consent
+from . import contact_gate
+from . import policy
+from . import provisioning

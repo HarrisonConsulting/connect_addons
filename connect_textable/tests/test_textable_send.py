@@ -282,9 +282,15 @@ class TestTextableSend(TextableSendCase):
         body = 'Rolled back after the POST'
         fake = FakeTextable(200)
         Partner = type(self.env['res.partner'])
+        # Not assertRaises: it rolls back to a savepoint taken before the
+        # send, which would take the committed intent away with it.
         with patch.object(Partner, 'message_post', side_effect=RuntimeError('crash after the POST')):
-            with self.assertRaises(RuntimeError):
+            try:
                 self._send(CONTACT, body, fake, res_model='res.partner', res_id=self.partner.id)
+            except RuntimeError as exc:
+                self.assertEqual(str(exc), 'crash after the POST')
+            else:
+                self.fail('The crash after the POST did not reach the caller')
         self.assertEqual(len(fake.calls), 1)
         # What the caller's rollback takes away: the message it created.
         self._messages(to_number=CONTACT).unlink()
@@ -321,6 +327,9 @@ class TestTextableSend(TextableSendCase):
         def deliver(request):
             self.env['connect.message'].sudo()._textable_reconcile_echo(
                 self.number_a, uid, SENDER_A, CONTACT, body)
+            # The relay post commits its own transaction; the send's outcome
+            # cursor reads the intent with raw SQL and must see the stamp.
+            self.env.flush_all()
         return deliver
 
     def test_an_echo_before_the_message_exists_settles_it(self):

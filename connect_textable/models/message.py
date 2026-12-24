@@ -34,6 +34,8 @@ RELAY_LOCK_CLASS = 0x54584252
 INTENT_LOCK_CLASS = 0x54584249
 # postcommit.data key of the send keys whose echo is settled after commit.
 SETTLE_ECHO_DATA_KEY = 'connect_textable.settle_echo'
+# Context key carrying the user a send is made on behalf of.
+REQUESTED_BY_CONTEXT_KEY = 'connect_textable_requested_by'
 
 # Opt-out keywords: Textable's own, the CTIA set and REVOKE (FCC 2025 TCPA
 # revocation rule), compared with separators removed, so "STOP ALL",
@@ -172,6 +174,10 @@ class ConnectMessage(models.Model):
     textable_conversation_id = fields.Char(
         string='Textable Conversation', readonly=True,
         help='Textable ConversationID (its contact id) from the relay.')
+    textable_requested_by_id = fields.Many2one(
+        'res.users', string='Requested By', readonly=True, ondelete='set null',
+        help='The user who asked for this message when it was sent on their '
+             'behalf as the sender number\'s own user.')
     textable_keyword = fields.Char(
         readonly=True,
         help='STOP, START or HELP keyword recognized in an inbound message.')
@@ -201,7 +207,7 @@ class ConnectMessage(models.Model):
             return super().send(
                 recipient, body, res_id=res_id, res_model=res_model,
                 outgoing_callerid=outgoing_callerid, **kwargs)
-        return self._textable_send(
+        return self._textable_without_keyword_reply()._textable_send(
             recipient, body, res_id=res_id, res_model=res_model,
             sender=outgoing_callerid, idempotency_key=kwargs.get('idempotency_key'))
 
@@ -217,15 +223,25 @@ class ConnectMessage(models.Model):
             if not (rec.textable_number_id and rec.status == 'failed'
                     and rec.textable_state == 'failed'):
                 continue
-            self._textable_send(
-                rec.to_number, rec.body or '', res_id=rec.res_id or None,
-                res_model=rec.res_model or None, sender_number=rec.textable_number_id)
+            with self.env['connect.contact.gate']._wrapper_admission(
+                    'textable', 'sms', rec.to_number, rec.res_model or None, rec.res_id or None,
+                    sender=rec.textable_number_id.phone_number):
+                self._textable_without_keyword_reply()._textable_send(
+                    rec.to_number, rec.body or '', res_id=rec.res_id or None,
+                    res_model=rec.res_model or None, sender_number=rec.textable_number_id)
         return True
+
+    def _textable_without_keyword_reply(self):
+        """This recordset with the keyword-reply context dropped. A send that
+        enters through a public method is never a keyword reply: only
+        _send_keyword_reply, server-side, sets that context."""
+        from .policy import KEYWORD_REPLY_CONTEXT_KEY  # policy imports this module
+        return self.with_context(**{KEYWORD_REPLY_CONTEXT_KEY: False})
 
     @api.model
     def _textable_send(self, recipient, body, res_id=None, res_model=None,
                        sender=None, idempotency_key=None, allow_unassigned=False,
-                       sender_number=None):
+                       sender_number=None, requested_by=None):
         """Send one SMS through the sender number's own Textable user.
 
         Transport failures are recorded and returned, not raised, so the
@@ -234,8 +250,12 @@ class ConnectMessage(models.Model):
         connect.textable.number) wins over the ``sender`` phone.
         ``allow_unassigned`` is for server-side callers that already checked
         the user (the test-message wizard); RPC cannot reach this method.
+        ``requested_by`` (a res.users id) is who asked for a send made on
+        their behalf; it is recorded on the intent and the message and is
+        not part of any idempotency key. It defaults to the acting user.
         """
         user = self.env.user
+        self = self.with_context(**{REQUESTED_BY_CONTEXT_KEY: requested_by or user.id})
         privileged = bool(self.env.su or user._is_superuser() or allow_unassigned)
         recipient = normalize_phone(recipient or '')
         body = body or ''
@@ -247,12 +267,19 @@ class ConnectMessage(models.Model):
                 self.env[res_model].browse(res_id).check_access('read')
         number = self._textable_resolve_sender(sender, user, privileged, sender_number)
         # Real actor authorization precedes credential reads even with sudo.
+        refusal = None
         try:
             number.with_user(user)._authorize_credentials()
         except AccessError:
-            raise TextableGateError('sender_not_assigned', 'Textable sender is not authorized.') from None
-        if not number.active:
-            raise TextableGateError('sender_inactive', 'The Textable sender is archived.')
+            refusal = TextableGateError(
+                'sender_not_assigned', 'Textable sender is not authorized.')
+        else:
+            if not number.active:
+                refusal = TextableGateError('sender_inactive', 'The Textable sender is archived.')
+        if refusal:
+            self.env['connect.sms.policy']._record_refusal(
+                number, recipient, body, user, False, refusal)
+            raise refusal
         # Built before the claim: a configuration error leaves no intent.
         client = number.with_user(user)._textable_client()
         body_hash = _sha256(body)
@@ -355,9 +382,13 @@ class ConnectMessage(models.Model):
                                  or existing.body_hash != body_hash):
                     # A key is bound to its payload: reusing it for another
                     # message would bypass the caps and mislabel the send.
-                    raise TextableGateError(
+                    conflict = TextableGateError(
                         'idempotency_conflict',
                         'this idempotency key was already used for a different message.')
+                    claim_env['connect.sms.policy']._record_refusal(
+                        claim_env['connect.textable.number'].browse(number.id),
+                        recipient, body, user, False, conflict)
+                    raise conflict
                 if existing and (existing.state == 'queued'
                                  or existing.outcome in MAYBE_SENT_OUTCOMES):
                     _logger.info(
@@ -366,7 +397,7 @@ class ConnectMessage(models.Model):
                     return existing.id, existing.send_key, False, existing.outcome or False
                 self.with_env(claim_env)._textable_check_send_allowed(
                     claim_env['connect.textable.number'].browse(number.id),
-                    recipient, body, user, privileged)
+                    recipient, body, user, privileged, keys[0])
                 if existing:
                     # A definite failure under the same key: post again, as
                     # a new claim the caps count from now.
@@ -376,6 +407,7 @@ class ConnectMessage(models.Model):
                         'claimed_at': fields.Datetime.now(),
                         'from_number': number.phone_number,
                         'attempts': existing.attempts + 1, 'user_id': user.id,
+                        'requested_by_id': self.env.context.get(REQUESTED_BY_CONTEXT_KEY) or user.id,
                     })
                     claim = (existing.id, existing.send_key, True, False)
                     _lock_caller_intent(self.env.cr, existing.id)
@@ -389,6 +421,7 @@ class ConnectMessage(models.Model):
                     'to_number': recipient,
                     'body_hash': body_hash,
                     'user_id': user.id,
+                    'requested_by_id': self.env.context.get(REQUESTED_BY_CONTEXT_KEY) or user.id,
                 })
                 claim = (intent.id, intent.send_key, True, False)
                 # Lock in the caller BEFORE publishing from the owned cursor.
@@ -401,68 +434,90 @@ class ConnectMessage(models.Model):
                 'The Textable number %s is busy; nothing was sent. Try again.'
                 % number.name) from exc
 
-    def _textable_check_send_allowed(self, number, recipient, body, user, privileged):
+    def _textable_check_send_allowed(
+            self, number, recipient, body, user, privileged, claim_key):
         """The local Textable send gate, in one place.
 
         These checks move to Connect core (the two-tier gate);
         until then they live here and nowhere else. Runs in the claim
         cursor under the per-number lock, so the caps count every intent
-        committed before it. Raises TextableGateError.
+        committed before it. The SMS policy (connect.sms.policy) adds the
+        message category: it must lie within the number's 10DLC use case,
+        and marketing needs a standing consent and waits out quiet hours.
+        The one confirmation of a STOP, verified by the policy, is the only
+        send that reaches an opted-out phone. Raises TextableGateError, and records each
+        refusal as a refused send intent.
         """
-        # Assigned sender, unless the caller is the system.
-        if not privileged:
-            connect_user = self.env['connect.user'].sudo().search(
-                [('user', '=', user.id)], limit=1)
-            if (number.company_id not in user.company_ids
-                    or not connect_user or connect_user not in number.user_ids):
+        Policy = self.env['connect.sms.policy']
+        category = False
+        try:
+            reply_to = Policy._keyword_reply_to(number, recipient, body, user, claim_key)
+            category = 'transactional' if reply_to else Policy._send_category()
+            # Assigned sender, unless the caller is the system.
+            if not privileged:
+                connect_user = self.env['connect.user'].sudo().search(
+                    [('user', '=', user.id)], limit=1)
+                if (number.company_id not in user.company_ids
+                        or not connect_user or connect_user not in number.user_ids):
+                    raise TextableGateError(
+                        'sender_not_assigned',
+                        'you are not assigned to the Textable number %s.' % number.name)
+            if not number.active:
                 raise TextableGateError(
-                    'sender_not_assigned',
-                    'you are not assigned to the Textable number %s.' % number.name)
-        if not number.active:
-            raise TextableGateError(
-                'sender_inactive', 'the Textable number %s is archived.' % number.name)
-        if number.campaign_state != 'approved':
-            raise TextableGateError(
-                'campaign_not_approved',
-                'the 10DLC campaign of %s is not approved.' % number.name)
-        if not is_nanp_e164(recipient):
-            raise TextableGateError(
-                'destination_not_nanp',
-                'the recipient %s is not a NANP number in E.164 form.' % last4(recipient))
-        if not body.strip() or len(body) > MAX_MESSAGE_LENGTH:
-            raise TextableGateError(
-                'invalid_body',
-                'the message must have 1 to %d characters.' % MAX_MESSAGE_LENGTH)
-        if self.env['phone.blacklist'].sudo().search_count(
-                [('number', '=', recipient)], limit=1):
-            raise TextableGateError(
-                'recipient_opted_out',
-                'the recipient %s has opted out.' % last4(recipient))
-        Intent = self.env['connect.textable.send'].sudo()
-        now = fields.Datetime.now()
-        maybe_sent = ['|', ('outcome', '=', False), ('outcome', 'in', sorted(MAYBE_SENT_OUTCOMES))]
-        sender_domain = [('number_id', '=', number.id)] + maybe_sent
-        # Caps count claims, not rows: a key posted again after a definite
-        # failure is claimed anew.
-        if Intent.search_count(sender_domain + [
-                ('claimed_at', '>=', now - timedelta(hours=1))]) >= number.hourly_cap:
-            raise TextableGateError(
-                'sender_hourly_cap',
-                '%s reached its hourly cap of %d.' % (number.name, number.hourly_cap))
-        if Intent.search_count(sender_domain + [
-                ('claimed_at', '>=', now - timedelta(days=1))]) >= number.daily_cap:
-            raise TextableGateError(
-                'sender_daily_cap',
-                '%s reached its daily cap of %d.' % (number.name, number.daily_cap))
-        if Intent.search_count([
-                ('company_id', '=', number.company_id.id),
-                ('to_number', '=', recipient),
-                ('claimed_at', '>=', now - timedelta(days=1))] + maybe_sent
-                ) >= number.recipient_daily_cap:
-            raise TextableGateError(
-                'recipient_daily_cap',
-                'the recipient %s reached the daily cap of %d.'
-                % (last4(recipient), number.recipient_daily_cap))
+                    'sender_inactive', 'the Textable number %s is archived.' % number.name)
+            if number.campaign_state != 'approved':
+                raise TextableGateError(
+                    'campaign_not_approved',
+                    'the 10DLC campaign of %s is not approved.' % number.name)
+            if not reply_to:
+                Policy._check_use_case(number, category)
+            if not is_nanp_e164(recipient):
+                raise TextableGateError(
+                    'destination_not_nanp',
+                    'the recipient %s is not a NANP number in E.164 form.' % last4(recipient))
+            if not body.strip() or len(body) > MAX_MESSAGE_LENGTH:
+                raise TextableGateError(
+                    'invalid_body',
+                    'the message must have 1 to %d characters.' % MAX_MESSAGE_LENGTH)
+            confirmed_stop = Policy._stop_confirmation_optout(number, recipient, reply_to)
+            if self.env['phone.blacklist'].sudo().search_count(
+                    [('number', '=', recipient)], limit=1) and not confirmed_stop:
+                raise TextableGateError(
+                    'recipient_opted_out',
+                    'the recipient %s has opted out.' % last4(recipient))
+            Policy._check_consent_and_quiet_hours(number, recipient, category)
+            Intent = self.env['connect.textable.send'].sudo()
+            now = fields.Datetime.now()
+            # Refused intents posted nothing and count against no cap.
+            maybe_sent = [('state', '!=', 'refused'), '|', ('outcome', '=', False),
+                          ('outcome', 'in', sorted(MAYBE_SENT_OUTCOMES))]
+            sender_domain = [('number_id', '=', number.id)] + maybe_sent
+            # Caps count claims, not rows: a key posted again after a definite
+            # failure is claimed anew.
+            if Intent.search_count(sender_domain + [
+                    ('claimed_at', '>=', now - timedelta(hours=1))]) >= number.hourly_cap:
+                raise TextableGateError(
+                    'sender_hourly_cap',
+                    '%s reached its hourly cap of %d.' % (number.name, number.hourly_cap))
+            if Intent.search_count(sender_domain + [
+                    ('claimed_at', '>=', now - timedelta(days=1))]) >= number.daily_cap:
+                raise TextableGateError(
+                    'sender_daily_cap',
+                    '%s reached its daily cap of %d.' % (number.name, number.daily_cap))
+            if Intent.search_count([
+                    ('company_id', '=', number.company_id.id),
+                    ('to_number', '=', recipient),
+                    ('claimed_at', '>=', now - timedelta(days=1))] + maybe_sent
+                    ) >= number.recipient_daily_cap:
+                raise TextableGateError(
+                    'recipient_daily_cap',
+                    'the recipient %s reached the daily cap of %d.'
+                    % (last4(recipient), number.recipient_daily_cap))
+            # Claimed with the intent, in this transaction: once per STOP.
+            confirmed_stop.confirmation_claimed = True
+        except TextableGateError as error:
+            Policy._record_refusal(number, recipient, body, user, category, error)
+            raise
 
     @api.model
     def _textable_record_outcome(self, intent_id, result):
@@ -548,6 +603,7 @@ class ConnectMessage(models.Model):
             'message_sid': echo_uid or False,
             'textable_state': state,
             'textable_number_id': number.id,
+            'textable_requested_by_id': self.env.context.get(REQUESTED_BY_CONTEXT_KEY) or user.id,
             'textable_send_key': send_key,
             'textable_body_hash': body_hash,
             'has_error': not sent,
@@ -897,6 +953,10 @@ class ConnectMessage(models.Model):
         message = self._textable_create_relay_message(vals)
         if not message:
             return message
+        # The contact gate reads revocations from its own record.
+        self.env['connect.contact.revocation']._record_intake(
+            number.company_id, 'textable', message_uid, from_number, number.phone_number,
+            'sms', body)
         _logger.info(
             'Textable message %s received on number %s from %s',
             message.id, number.id, last4(from_number))
@@ -921,11 +981,21 @@ class ConnectMessage(models.Model):
         """STOP and START change phone.blacklist, only for an owned number.
         Every STOP is honoured: past the hourly cap it is logged as a burst
         for an operator and still blacklists the phone, because a revocation
-        is never capped. The cap holds back START only. START lifts only the opt-outs sent to the
-        same number, and removes the entry only when a STOP through this
-        module made it and no opt-out through another number still stands.
-        HELP changes nothing: Textable answers it."""
+        is never capped. The cap holds back START only. START lifts only the
+        opt-outs sent to the same number, and removes the entry only when a
+        STOP through this module made it and no opt-out through another
+        number still stands.
+
+        A STOP revokes every standing consent of the phone on that number,
+        even past the cap; a START within the cap grants again only the
+        categories a STOP revoked there. HELP changes nothing. When the
+        number's keyword replies are on, HELP gets the HELP reply and an
+        applied STOP the STOP confirmation, after this transaction commits.
+        """
+        Policy = self.env['connect.sms.policy']
+        Consent = self.env['connect.contact.consent']
         if keyword in HELP_KEYWORDS:
+            Policy._queue_keyword_reply(number, phone, message, 'help')
             return
         action = 'stop' if keyword in STOP_KEYWORDS else 'start'
         Optout = self.env['connect.textable.optout'].sudo()
@@ -962,16 +1032,22 @@ class ConnectMessage(models.Model):
                     already = Blacklist.search([('number', '=', phone)], limit=1)
                     if not already:
                         Blacklist._add([phone], message=note)
-                    Optout.create(dict(vals, created_entry=not already))
+                    optout = Optout.create(dict(vals, created_entry=not already))
+                    Consent._revoke_by_keyword(number, phone, message, optout)
                 else:
                     self._textable_release_optout(number, phone, note)
                     Optout.create(vals)
+                    Consent._regrant_by_keyword(number, phone, message)
         except UserError:
             # phone.blacklist could not format the number.
             _logger.warning(
                 'Textable %s from %s not applied: the number cannot be formatted.',
                 keyword, last4(phone))
+            if action == 'stop':
+                Consent._revoke_by_keyword(number, phone, message)
             return
+        if action == 'stop':
+            Policy._queue_keyword_reply(number, phone, message, 'stop')
         _logger.info(
             'Textable %s from %s applied for number %s', keyword, last4(phone), number.id)
 

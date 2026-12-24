@@ -193,6 +193,32 @@ class MemoryVaultAdapter:
         return True
 
 
+CREDENTIAL_PARAMETER_SUFFIXES = ('.account_uid', '.api_key')
+
+
+@contextmanager
+def watch_parameter_reads(env):
+    """Let ``ir.config_parameter.get_param`` run and record every key read.
+
+    Yields the list of keys; ``credential_reads`` picks the credential
+    ones out, since other modules read their own parameters meanwhile.
+    """
+    cls = type(env['ir.config_parameter'])
+    original = cls.get_param
+    keys = []
+
+    def get_param(self, key, *args, **kwargs):
+        keys.append(key)
+        return original(self, key, *args, **kwargs)
+
+    with patch.object(cls, 'get_param', get_param):
+        yield keys
+
+
+def credential_reads(keys):
+    return [key for key in keys if key.endswith(CREDENTIAL_PARAMETER_SUFFIXES)]
+
+
 class TextableFixtureMixin:
     """Tenant settings, two approved numbers with their own Textable users
     and tokens, and a Connect user assigned to both. The fixture
@@ -243,7 +269,7 @@ class TextableFixtureMixin:
             'textable_user_id': textable_user,
             'campaign_state': 'approved' if approved else 'not_approved',
             'campaign_reference': 'CAMP-%s' % name.split()[0].upper() if approved else False,
-            'campaign_use_case': 'Account notifications',
+            'campaign_use_case': 'transactional',
         }
         if assigned:
             vals['user_ids'] = [(4, cls.connect_user.id)]
@@ -256,13 +282,33 @@ class TextableFixtureMixin:
             params.set_param(number._credential_parameter_key('api_key'), key)
         return number
 
+    def setUp(self):
+        super().setUp()
+        # The database already holds intents, messages and opt-outs, and
+        # intents written through a cursor of their own when a test's
+        # transaction ends outlive it; each test reads only what it wrote.
+        self._intent_floor = self._last_id('connect.textable.send')
+        self._message_floor = self._last_id('connect.message')
+        self._optout_floor = self._last_id('connect.textable.optout')
+
+    def _last_id(self, model):
+        return self.env[model].sudo().with_context(active_test=False).search(
+            [], order='id desc', limit=1).id or 0
+
     def _intents(self, **filters):
-        domain = [(name, '=', value) for name, value in filters.items()]
+        domain = [('id', '>', self._intent_floor)]
+        domain += [(name, '=', value) for name, value in filters.items()]
         return self.env['connect.textable.send'].sudo().search(domain)
 
     def _messages(self, **filters):
-        domain = [(name, '=', value) for name, value in filters.items()]
+        domain = [('id', '>', self._message_floor)]
+        domain += [(name, '=', value) for name, value in filters.items()]
         return self.env['connect.message'].sudo().search(domain)
+
+    def _optouts(self, **filters):
+        domain = [('id', '>', self._optout_floor)]
+        domain += [(name, '=', value) for name, value in filters.items()]
+        return self.env['connect.textable.optout'].sudo().search(domain)
 
 
 class TextableSendCase(TextableFixtureMixin, TransactionCase):

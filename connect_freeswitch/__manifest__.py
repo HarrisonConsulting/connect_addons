@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect FreeSWITCH',
-    'version': '19.0.2.2.3',
+    'version': '19.0.2.2.4',
     'author': 'Oduist',
     'website': 'https://www.harrison.consulting',
     'category': 'Phone',

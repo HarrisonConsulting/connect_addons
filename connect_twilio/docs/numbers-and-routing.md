@@ -2,6 +2,11 @@
 
 ## Phone numbers
 
+Use [Number orders](admin/number-orders.md) to search, buy, link or release
+an individual number. Check registration requirements and the selected
+address before purchase. For a US port wait for completion and confirmed
+ownership before linking. Review incoming handlers separately after linking.
+
 Manage inbound DIDs under **Connect ▸ Twilio ▸ Numbers**
 (`connect.twilio.number`).
 
@@ -10,23 +15,22 @@ Manage inbound DIDs under **Connect ▸ Twilio ▸ Numbers**
 | **Phone Number** | The DID in E.164. |
 | **Friendly Name** | Label from Twilio. |
 | **SID** | Twilio Phone Number SID (populated by sync). |
-| **Destination** | Where inbound calls to this number go: **User**, **Call Flow**, or **TwiML**. |
-| **User / Call Flow / TwiML** | The target record for the chosen destination. |
+| **Destination** | Where inbound calls to this number go: **User**, **Call Flow**, **Queue** or **TwiML**. |
+| **User / Call Flow / Queue / TwiML** | The target record for the chosen destination. |
 | **Ignore** | Skip this number during sync. |
-| **Voice / Message URLs** | Computed webhook URLs pushed to Twilio. |
+| **Voice / Message URLs** | Proposed webhook URLs. |
 
 ![New Twilio number form](images/number-form.png)
 
-*A Twilio number — set **Destination** to User, Call Flow or TwiML to route
+*A Twilio number — set **Destination** to User, Call Flow, Queue or TwiML to route
 inbound calls.*
 
-When you set (or change) the destination and save, Connect pushes the matching
-voice and messaging webhook URLs to Twilio automatically, so the number starts
-routing through Odoo. An inbound call hits
-`/twilio/webhook/number`, which calls `route_call()` and returns the TwiML for
-the configured destination.
-
-Use **Sync** on the number list to import numbers from the Twilio account.
+Use **Twilio → Settings → Import** to preview numbers and DID caller IDs,
+then apply the local changes. Saving a destination updates the Odoo dial
+plan. If the number already points to `/twilio/webhook/number`, the next
+inbound call uses the new destination. Otherwise [compare and publish the
+route](configuration.md#publish-a-route). Publish SMS and region changes
+individually.
 
 ## Extensions
 
@@ -38,7 +42,7 @@ Manage internal extension routing under **Connect ▸ Twilio ▸ Extensions**
   anything longer as an external number, and the caller-ID mapping heuristics
   only recognize extensions up to 4 digits.
 - **Destination** — a polymorphic reference to a **User**, a **Call Flow**
-  (`connect.twilio.callflow`), or a **TwiML app** (`connect.twilio.twiml`).
+  (`connect.twilio.callflow`), a **Queue** or a **TwiML app** (`connect.twilio.twiml`).
 - A **TwiML preview** shows what the extension renders.
 
 Extension uniqueness is **per provider** — a Twilio extension `100` is
@@ -70,7 +74,7 @@ Manage the numbers your users present on outbound external calls under
 | **Friendly Name** | Label. |
 | **Number** | E.164, unique, **must start with `+`**. |
 | **Type** (`callerid_type`) | **CallerID** — an external number verified through Twilio validation; **DID Number** — a Twilio-owned incoming number mirrored here by sync (no validation needed). |
-| **Default** | Exactly one caller ID may be the default; used for users without a personal caller ID. A CallerID-type record must be **validated** first. |
+| **Default** | One caller ID may be the default. It must belong to the active account and is used for users without a personal caller ID. A CallerID-type record must be **validated** first. |
 | **SID** | Twilio OutgoingCallerID SID. |
 | **Users** | Users assigned this caller ID. |
 
@@ -89,9 +93,12 @@ raises an error in other regions:
 3. Twilio posts the result to `/twilio/webhook/outgoing_callerid`, which updates
    the record status.
 
-Deleting a CallerID-type record removes it from Twilio; renaming updates its
-friendly name on Twilio. DID Number records cannot be deleted here — remove the
-number in the Twilio Console and press **Sync**.
+Removing a local row leaves Twilio unchanged. **Remove in Twilio** works
+only for an unused external caller ID with routing changes enabled. The
+number will need verification before reuse. Managed name changes check the
+remote account, number and SID first. To import a number that is already
+verified, select **Verified caller IDs** on **Import**. This workflow never
+releases a purchased phone number.
 
 ## Outbound call routing (summary)
 

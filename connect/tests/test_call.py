@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
 """Tests for connect.call model."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from odoo import fields
+from odoo.exceptions import AccessError
 from odoo.tests import tagged
-from .common import ConnectTestCase
+from .common import ConnectTestCase, ConnectTestCommon
 
 
 @tagged('post_install', '-at_install')
@@ -826,3 +827,37 @@ class TestCallAnalyticsFields(ConnectTestCase):
         self.env['connect.call']._cron_reconcile_stale_calls()
         call.invalidate_recordset()
         self.assertEqual(call.status, 'in-progress')
+
+
+@tagged('post_install', '-at_install')
+class TestCallStartTime(ConnectTestCommon):
+    """A call keeps the time its first leg started, apart from when Odoo logged it."""
+
+    def test_new_call_starts_when_logged(self):
+        call = self._create_call()
+        self.assertEqual(call.started_at, call.create_date)
+
+    def test_event_time_is_first_leg_only(self):
+        first = datetime(2025, 1, 25, 23, 59, 57)
+        later = datetime(2025, 1, 26, 0, 0, 1)
+        channel = self._create_channel('delayed-first')
+        child = self._create_channel('delayed-second', parent_channel=channel.id)
+        calls = self.env['connect.call']
+        calls.process_call_event(channel, started_at=first)
+        calls.process_call_event(child, started_at=later)
+        calls.process_call_event(channel, started_at=later)
+        self.assertEqual(channel.call, child.call)
+        self.assertEqual(channel.call.started_at, first)
+        self.assertNotEqual(channel.call.create_date, first)
+        self.assertIn('2025-01-26 00:59:57', channel.call.with_context(tz='Europe/Warsaw').name)
+        with self.assertRaises(AccessError):
+            channel.call.with_user(self.basic_user).write({'started_at': later})
+
+    def test_delayed_call_order_preserves_audit_time(self):
+        recent = self._create_call(started_at='2025-01-26 00:00:01')
+        late = self._create_call(started_at='2025-01-25 23:59:57')
+        result = recent.get_widget_calls([('id', 'in', (recent | late).ids)])
+        self.assertEqual([r['id'] for r in result], [recent.id, late.id])
+        self.assertIn('create_date', result[0])
+        self.assertIn('started_at', result[0])
+        self.assertNotEqual(result[0]['create_date'], result[0]['started_at'])

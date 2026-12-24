@@ -71,8 +71,11 @@ patch(PhoneField.prototype, {
     async _onClickWhatsappCallButton(e) {
         e.preventDefault()
         if (!(await this._canUseWhatsApp("call"))) return
-        // Pass whatsapp_call flag via kwargs to avoid breaking positional args
-        return this._originateCall({whatsapp_call: true})
+        const record = this.props.record
+        const args = [record.data[this.props.name], record.resModel, record.resId]
+        // The server checks the calling permission again before it dials.
+        const result = await this.env.model.orm.call("connect.settings", "originate_twilio_whatsapp", args)
+        if (result?.type) return this.action.doAction(result)
     },
 
     async _canUseWhatsApp(operation) {

@@ -4,7 +4,7 @@
 from unittest.mock import patch
 
 from odoo.tests import tagged
-from .common import ConnectTestCase
+from .common import ConnectTestCase, ConnectTestCommon
 
 
 @tagged('post_install', '-at_install')
@@ -357,3 +357,20 @@ class TestChannelWebhook(ConnectTestCase):
             result2 = self.Channel.on_call_status(params2)
         self.assertTrue(result2.id)
         self.assertEqual(result2.sid, 'CAreturn_test_000000000000000000000')
+
+
+@tagged('post_install', '-at_install')
+class TestChannelParentLink(ConnectTestCommon):
+
+    def test_duplicate_parent_sids_link_to_the_original_leg(self):
+        channel = self.env['connect.channel']
+        data = dict(sid='duplicate-parent', caller='101', called='102',
+                    technical_direction='inbound', status='ringing')
+        first = channel.process_channel_event(data)
+        channel.sudo().create(dict(data))
+        for late in (False, True):
+            child = dict(data, sid='dial-%s' % late, technical_direction='outbound-dial')
+            if late:
+                channel.process_channel_event(child)
+            leg = channel.process_channel_event(dict(child, parent_sid=data['sid']))
+            self.assertEqual(leg.parent_channel, first)

@@ -282,6 +282,13 @@ class ConnectMessage(models.Model):
         text = ' '.join(text.split())
         return (text or 'The provider refused the message.')[:500]
 
+    @api.model
+    def _check_composer_provider(self, wizard, provider):
+        """A composer sends only from a sender its provider offers; a provider adds its own check."""
+        wizard.ensure_one()
+        if wizard.outgoing_callerid and wizard.outgoing_callerid not in dict(wizard._list_all_numbers()):
+            raise ValidationError('Select a sender available from your current messaging provider.')
+
     def _check_retry_provider(self, provider):
         """A person retries only a message they can read; a provider adds its own check."""
         self.check_access('read')

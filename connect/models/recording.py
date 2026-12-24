@@ -20,6 +20,7 @@ from psycopg2.errors import SerializationFailure
 from odoo import _, fields, models, api, SUPERUSER_ID
 from odoo.exceptions import AccessError, ValidationError
 
+from ..compat import binary_content
 from .card_guard import (DATA_REMOVED, PAD_AFTER_MS, PAD_BEFORE_MS, WITHHELD, Token,
                          mask_chunks, mask_html, mask_text, merge_intervals, merge_spans, place, scan)
 from .carrier_copy import PROVIDER_DELETE_BATCH, redact_urls
@@ -608,7 +609,7 @@ class Recording(models.Model):
             # store the audio bytes on the record instead of
             # exposing a public media_url (e.g. connect_infobip,
             # Asterisk or LiveKit sidecars).
-            temp_file.write(base64.b64decode(self.recording_attachment))
+            temp_file.write(binary_content(self.recording_attachment))
             return
         # Bounded download: media_url points at the provider's
         # recording store; without a timeout a hung endpoint

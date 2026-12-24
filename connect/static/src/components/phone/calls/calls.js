@@ -1,6 +1,7 @@
 /** @odoo-module **/
 
 import {useBus, useService} from "@web/core/utils/hooks"
+import {deserializeDateTime, formatDateTime} from "@web/core/l10n/dates"
 import {Component, useState, onWillStart} from "@odoo/owl"
 import {user} from "@web/core/user"
 
@@ -40,7 +41,7 @@ class CallDetail extends Component {
             "called_users",
             "partner",
             "direction",
-            "create_date"
+            "started_at"
         ]
         const [call] = await this.orm.searchRead("connect.call", [["id", "=", id]], fields)
         this.state.call = call
@@ -128,8 +129,7 @@ export class Calls extends Component {
         for (const item of records) {
             const call_number = item.called_users[0] === this.user ? item.caller : item.called
             item.favorite = this.favorites.includes(call_number)
-            const local_time = new Date(`${item.create_date}Z`).toLocaleTimeString("en-GB")
-            item.create_date = `${item.create_date.split(' ')[0]} ${local_time}`
+            item.started_at = formatDateTime(deserializeDateTime(item.started_at), {showSeconds: true})
         }
         this.state.hasMore = records.length === this.state.callsLimit
         this.state.calls = records

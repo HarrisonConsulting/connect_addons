@@ -18,7 +18,7 @@
         <record id="module_connect_portal_privilege" model="res.groups.privilege">
             <field name="name">Connect Portal</field>
             <field name="sequence">11</field>
-            <field name="category_id" ref="connect.module_connect_category"/>
+            <field name="category_id" ref="connect.module_category_connect"/>
         </record>
 
         <record id="group_connect_portal_agent" model="res.groups">

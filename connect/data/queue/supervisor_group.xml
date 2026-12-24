@@ -14,7 +14,7 @@
             <field name="name">Connect Supervisor</field>
             <field name="sequence">10</field>
             <field name="category_id"
-                   ref="connect.module_connect_category"/>
+                   ref="connect.module_category_connect"/>
         </record>
 
         <!--

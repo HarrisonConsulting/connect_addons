@@ -74,11 +74,6 @@ class TestCustomerCallPortal(HttpCase):
             'status': 'completed',
         })
 
-        cls.voicemail_attachment = cls.env['ir.attachment'].sudo().create({
-            'name': 'customer_voicemail.wav',
-            'datas': base64.b64encode(_VOICEMAIL_AUDIO),
-            'mimetype': 'audio/wav',
-        })
         cls.customer_voicemail = cls.env['connect.call'].create({
             'partner': cls.customer.id,
             'direction': 'incoming',
@@ -86,10 +81,17 @@ class TestCustomerCallPortal(HttpCase):
             'caller': '+15550000002',
             'called': '+15559999999',
             'voicemail_url': 'https://api.twilio.com/Recordings/REvm.mp3',
-            'voicemail_attachment_id': cls.voicemail_attachment.id,
             'voicemail_duration': 18,
             'voicemail_transcript': 'Customer voicemail transcript sentinel.',
         })
+        cls.voicemail_attachment = cls.env['ir.attachment'].sudo().create({
+            'name': 'customer_voicemail.wav',
+            'datas': base64.b64encode(_VOICEMAIL_AUDIO),
+            'mimetype': 'audio/wav',
+            'res_model': 'connect.call',
+            'res_id': cls.customer_voicemail.id,
+        })
+        cls.customer_voicemail.voicemail_attachment_id = cls.voicemail_attachment
         cls.sibling_call = cls.env['connect.call'].create({
             'partner': cls.sibling_customer.id,
             'direction': 'incoming',

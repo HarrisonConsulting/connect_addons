@@ -54,22 +54,24 @@ class PortalVoicemailCommon:
 
     @classmethod
     def _make_voicemail(cls, box, transcript):
-        att = cls.env['ir.attachment'].create({
-            'name': f'{box.name}_vm.wav',
-            'datas': base64.b64encode(_RAW_AUDIO).decode(),
-            'mimetype': 'audio/wav',
-        })
         # call_result is computed: voicemail_url drives it to 'voicemail'
         # (call.py _compute_analytics_fields). The serve route still prefers
         # the local attachment, so no network fetch happens in tests.
-        return cls.env['connect.call'].create({
+        call = cls.env['connect.call'].create({
             'voicemail_url': 'https://example.invalid/rec.wav',
             'voicemail_box_id': box.id,
-            'voicemail_attachment_id': att.id,
             'voicemail_duration': 12,
             'caller': '+15551234567',
             'voicemail_transcript': transcript,
         })
+        call.voicemail_attachment_id = cls.env['ir.attachment'].create({
+            'name': f'{box.name}_vm.wav',
+            'datas': base64.b64encode(_RAW_AUDIO).decode(),
+            'mimetype': 'audio/wav',
+            'res_model': 'connect.call',
+            'res_id': call.id,
+        })
+        return call
 
 
 @tagged('post_install', '-at_install')

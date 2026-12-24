@@ -200,6 +200,14 @@ class Call(models.Model):
             self.env['bus.bus']._sendone(
                 'connect_actions_{}'.format(user.id), 'voicemail_new', payload)
 
+    @api.constrains('voicemail_attachment_id')
+    def _check_voicemail_attachment(self):
+        """A voicemail plays only a file attached to its own call."""
+        for call in self.sudo():
+            attachment = call.voicemail_attachment_id
+            if attachment and (attachment.res_model != call._name or attachment.res_id != call.id):
+                raise ValidationError('A voicemail plays only a file attached to its own call.')
+
     def _store_voicemail_as_attachment(self):
         """Download the voicemail from the provider and keep it as an attachment."""
         self.ensure_one()

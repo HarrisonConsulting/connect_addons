@@ -124,7 +124,7 @@
             <field name="status" position="after">
                 <field name="twilio_text_source" invisible="not twilio_text_source"/>
             </field>
-            <group name="summary" position="before">
+            <field name="summary" position="before">
                 <group name="twilio_capture" string="Twilio recording" invisible="not twilio_audio_state">
                     <group>
                         <field name="twilio_audio_state"/>
@@ -145,7 +145,7 @@
                                 confirm="Have you verified the actual recording, AI terms, PCI mode and Debugger in Twilio? This enables playback and processing for users allowed to access the recording."/>
                     </group>
                 </group>
-            </group>
+            </field>
         </field>
     </record>
 </odoo>

@@ -209,6 +209,13 @@
                             </button>
                         </div>
                     </t>
+                    <t t-set="sidePanelEntries" t-value="sidePanels"/>
+                    <t t-set="sidePanelCall" t-value="sidePanelEntries.length ? panelCall : null"/>
+                    <div t-if="sidePanelCall" class="o_phone_side_panels">
+                        <t t-foreach="sidePanelEntries" t-as="panel" t-key="sidePanelCall.lineId + ':' + sidePanelCall.sid + ':' + panel_index">
+                            <t t-component="panel.Component" call="sidePanelCall"/>
+                        </t>
+                    </div>
                     <!--Call Quality Indicator - show during active call-->
                     <div t-if="state.inCall and state.callQuality !== 'unknown'" class="connect-quality-indicator"
                          t-att-title="'Call Quality: ' + (state.callQuality === 'excellent' ? 'Excellent (4.0+)' : state.callQuality === 'good' ? 'Good (3.5-4.0)' : state.callQuality === 'fair' ? 'Fair (3.0-3.5)' : 'Poor (below 3.0)') + ' | MOS: ' + state.callQualityMos + ' | Jitter: ' + state.callQualityJitter + 'ms | RTT: ' + state.callQualityRtt + 'ms | Loss: ' + state.callQualityPacketLoss + '%'"

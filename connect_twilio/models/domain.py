@@ -607,6 +607,11 @@ class Domain(models.Model):
             statusCallbackEvent="initiated answered completed",
         )
 
+    @api.model
+    def _is_dialer_browser_leg(self, request):
+        """True when the leg is the Connect dialer's browser client, not a SIP phone."""
+        return (request.get('Caller') or '').startswith('client:')
+
     def originate_external_call(self, number, request, params={}):
         user = self.env["connect.user"].get_user_by_uri(request.get("Caller"))
         try:
@@ -652,6 +657,9 @@ class Domain(models.Model):
             dial = Dial(timeout=60, callerId=callerId, timeLimit=call_duration_limit,
                         action=action_url)
         self._external_call_number(dial, number, status_url, route)
+        if self._is_dialer_browser_leg(request):
+            self.env['connect.channel']._twilio_live_media(
+                response, request, 'outbound')
         response.append(dial)
         debug(self, "Originate external: %s" % pretty_xml(str(response)))
         return response
@@ -702,6 +710,9 @@ class Domain(models.Model):
             statusCallback=status_url,
             statusCallbackEvent="initiated answered completed",
         )
+        if self._is_dialer_browser_leg(request):
+            self.env['connect.channel']._twilio_live_media(
+                response, request, 'outbound')
         response.append(dial)
         debug(self, "Originate WhatsApp: %s" % pretty_xml(str(response)))
         return response

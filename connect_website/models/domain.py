@@ -75,8 +75,11 @@ class Domain(models.Model):
 
             dial_client.append(client)
             response = VoiceResponse()
-            response.append(dial_client)
             self.env['connect.call'].on_call_status(request)
+            if self._is_dialer_browser_leg(request):
+                self.env['connect.channel']._twilio_live_media(
+                    response, request, 'outbound')
+            response.append(dial_client)
             return response
         else:
             return super().route_call(request, params)

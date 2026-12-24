@@ -544,6 +544,9 @@ class User(models.Model):
             partner_id = False
         client.parameter(name='Partner', value=partner_id)
         dial_client.append(client)
+        if dial_client_kwargs.get('record') and (request.get('Caller') or '').startswith('+'):
+            self.env['connect.channel']._twilio_live_media(
+                response, request, 'inbound')
         response.append(dial_client)
 
     def render_sip(self, response, request, params):

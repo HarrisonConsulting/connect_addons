@@ -168,6 +168,7 @@ export class Phone extends Component {
             isDialingPanel: false,
             inCall: false,
             inIncoming: false,
+            callDirection: '',  // 'inbound' | 'outbound' while a call is up
             isContactList: false,
             isWhatsapp: false,
             phoneNumber: '',
@@ -1476,6 +1477,7 @@ export class Phone extends Component {
         if (line !== self.activeLine) {
             self.state.foregroundLineKey = line.key
         }
+        self.state.callDirection = 'outbound'
         self.startCall()
 
         const syncParams = self.getJsonCallData()
@@ -1640,6 +1642,39 @@ export class Phone extends Component {
         return this.state.phone_status === this.status.accepted && !this.can('mute')
     }
 
+    /** What the registered side panels get for the answered call in progress, or null. */
+    get panelCall() {
+        const call = this.session
+        const direction = this.state.callDirection
+        if (!this.state.inCall || this.state.phone_status !== this.status.accepted || !call || !direction) {
+            return null
+        }
+        const sid = call.params?.CallSid || null
+        const partnerId = this.state.callerId.partnerId ? parseInt(this.state.callerId.partnerId) : null
+        const partnerName = this.state.callerId.partnerName || ''
+        const lineId = (this.lines.find((candidate) => candidate.owns(call)) || this.activeLine).key
+        const cached = this._panelCall
+        if (cached && cached.call === call && cached.sid === sid && cached.direction === direction
+            && cached.partnerId === partnerId && cached.partnerName === partnerName && cached.lineId === lineId) {
+            return cached.value
+        }
+        const value = {
+            sid,
+            direction,
+            partnerId,
+            partnerName,
+            lineId,
+            getMediaStreams: () => call.getMediaStreams?.() ?? {local: null, remote: null},
+        }
+        this._panelCall = {call, sid, direction, partnerId, partnerName, lineId, value}
+        return value
+    }
+
+    /** The components registered to sit beside the call details. */
+    get sidePanels() {
+        return registry.category("connect.phone_side_panels").getAll()
+    }
+
     startCall() {
         this._clearDialSuggestions()
         this.state.inCall = true
@@ -1698,6 +1733,7 @@ export class Phone extends Component {
 
     _attachIncomingCall(call, phoneNumber) {
         const self = this
+        this.state.callDirection = 'inbound'
         call.on("accept", async function () {
             if (self.session !== call) return
             self._stopIncomingRing()
@@ -1830,6 +1866,7 @@ export class Phone extends Component {
         this.state.isContactList = false
         this.state.isDialingPanel = false
         this.state.inIncoming = false
+        this.state.callDirection = ''
         this.state.isKeypad = this.lastActiveTab === this.tabs.phone
         this.state.isContacts = this.lastActiveTab === this.tabs.contacts
         this.state.isFavorites = this.lastActiveTab === this.tabs.favorites

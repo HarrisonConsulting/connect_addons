@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <record id="sms_template_calendar_change" model="sms.template">
+            <field name="name">Calendar Event: Change Notice</field>
+            <field name="model_id" ref="calendar.model_calendar_event"/>
+            <field name="body">Event updated: {{ object.name }}, {{ object.get_display_time_tz(object.partner_id.tz) }}{{ (' at ' + object.location) if object.location else '' }}.</field>
+        </record>
+        <record id="sms_template_calendar_cancel" model="sms.template">
+            <field name="name">Calendar Event: Cancellation Notice</field>
+            <field name="model_id" ref="calendar.model_calendar_event"/>
+            <field name="body">Event cancelled: {{ object.name }}, {{ object.get_display_time_tz(object.partner_id.tz) }}.</field>
+        </record>
+    </data>
+</odoo>

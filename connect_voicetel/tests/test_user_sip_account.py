@@ -142,7 +142,7 @@ class TestUserSipAccount(VoiceTelTestCommon):
         client = MagicMock()
         creds = client.sip.credential_lists.credentials.return_value
         creds.create.side_effect = ApiError('taken', status_code=409, code=21632)
-        creds.iter.return_value = iter([SimpleNamespace(username='vtsip10', sid='CRtaken')])
+        creds.list.return_value = SimpleNamespace(credentials=[SimpleNamespace(username='vtsip10', sid='CRtaken')])
         sid = pbx_user._voicetel_create_sip_account('vtsip10', 'Newpass123', client=client)
         self.assertEqual(sid, 'CRtaken')
         creds.update.assert_called_once_with('CRtaken', password='Newpass123')

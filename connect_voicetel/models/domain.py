@@ -15,6 +15,7 @@ from .settings import (
     format_connect_response, DEFAULT_VOICETEL_SIP_SUFFIX, RE_DIAL_NUMBER,
     VOICETEL_WSS_PORT)
 from ..hooks import LEGACY_BROWSER_CREDENTIAL
+from .sdk_lists import sdk_list
 from .voiceml import REJECT
 from .voiceml import pretty_xml
 
@@ -29,22 +30,10 @@ def _domain_taken(error):
         error.code == 21631 or error.status_code == 409)
 
 
-def _mapped_list_sids(listing):
-    """SIDs of the credential lists a mappings answer names, in order.
-
-    The carrier answers with a ``contents`` key, which the SDK's own
-    ``credential_list_mappings`` attribute does not read, so that attribute is
-    empty for every real account. Both are read, and a mapping's SID is the
-    credential list's SID.
-    """
-    items = list(getattr(listing, 'credential_list_mappings', None) or [])
-    items += (getattr(listing, 'model_extra', None) or {}).get('contents') or []
-    sids = []
-    for item in items:
-        sid = item.get('sid') if isinstance(item, dict) else getattr(item, 'sid', None)
-        if sid and sid not in sids:
-            sids.append(sid)
-    return sids
+def _mapped_list_sids(mappings):
+    """SIDs of the credential lists a domain's mappings resource names, every
+    page read. A mapping's SID is the credential list's SID."""
+    return [row.sid for row in sdk_list(mappings, 'credential_list_mappings')]
 
 
 class Domain(models.Model):
@@ -252,26 +241,31 @@ class Domain(models.Model):
                     "account. Please choose a different label.".format(
                         self.domain_name)
                 )
-            register_mappings = _mapped_list_sids(
+            register_sids = set(_mapped_list_sids(
                 client.sip.domains.auth.registrations
-                .credential_list_mappings(matching_domain.sid).list())
-            calls_mappings = _mapped_list_sids(
+                .credential_list_mappings(matching_domain.sid)))
+            call_sids = set(_mapped_list_sids(
                 client.sip.domains.auth.calls
-                .credential_list_mappings(matching_domain.sid).list())
-            cred_list_sid = None
-            if register_mappings:
-                cred_list_sid = register_mappings[0]
-            elif calls_mappings:
-                cred_list_sid = calls_mappings[0]
+                .credential_list_mappings(matching_domain.sid)))
+            choices = register_sids & call_sids if register_sids and call_sids \
+                else register_sids | call_sids
+            if (register_sids or call_sids) and len(choices) != 1:
+                raise ValidationError(
+                    'SIP registration and call authentication mappings need '
+                    'explicit reconciliation.')
+            cred_list_sid = next(iter(choices), None)
             if not cred_list_sid:
                 credential_list = self._voicetel_credential_list(
                     client, matching_domain.sid)
                 cred_list_sid = credential_list.sid
-            if not register_mappings:
+            # Read the inventory before any mapping or credential is written.
+            credentials = sdk_list(
+                client.sip.credential_lists.credentials(cred_list_sid), 'credentials')
+            if not register_sids:
                 client.sip.domains.auth.registrations \
                     .credential_list_mappings(matching_domain.sid).create(
                         credential_list_sid=cred_list_sid)
-            if not calls_mappings:
+            if not call_sids:
                 client.sip.domains.auth.calls \
                     .credential_list_mappings(matching_domain.sid).create(
                         credential_list_sid=cred_list_sid)
@@ -280,7 +274,8 @@ class Domain(models.Model):
                 'cred_list_sid': cred_list_sid,
             })
             self.update_voicetel_domain(client)
-            self._import_sip_credentials_from_voicetel(client, cred_list_sid)
+            self._import_sip_credentials_from_voicetel(
+                client, cred_list_sid, credentials)
         except ValidationError:
             raise
         except Exception as e:
@@ -291,7 +286,7 @@ class Domain(models.Model):
                 )
             )
 
-    def _import_sip_credentials_from_voicetel(self, client, cred_list_sid):
+    def _import_sip_credentials_from_voicetel(self, client, cred_list_sid, credentials):
         """Reconcile an adopted domain's credential list with its Odoo users.
 
         A credential whose username matches a user of this domain is
@@ -302,9 +297,6 @@ class Domain(models.Model):
         """
         self.ensure_one()
         try:
-            # Materialise: iter() is a generator and is read twice below.
-            credentials = list(client.sip.credential_lists.credentials(
-                cred_list_sid).iter())
             domain_users = self.env['connect.user'].sudo().search(
                 [('voicetel_domain', '=', self.id)])
             sip_enabled_users = domain_users.filtered(lambda u: u.voicetel_sip_enabled)
@@ -341,9 +333,11 @@ class Domain(models.Model):
                     logger.warning(
                         'Could not create the VoiceTel credential for %s: %s',
                         odoo_user.voicetel_username, e)
+                    raise ValidationError('VoiceTel SIP credential creation needs reconciliation.') from e
         except Exception as e:
             logger.warning("Failed to import SIP credentials for domain %s: %s",
                            self.friendly_name, e)
+            raise ValidationError('VoiceTel SIP credentials could not be reconciled; verify the existing list before retrying.') from e
 
     @api.private
     def create_domain(self, client):
@@ -408,7 +402,7 @@ class Domain(models.Model):
                 for scope in (client.sip.domains.auth.registrations,
                               client.sip.domains.auth.calls):
                     if list_sid in _mapped_list_sids(
-                            scope.credential_list_mappings(domain.sid).list()):
+                            scope.credential_list_mappings(domain.sid)):
                         return True
         except Exception:
             logger.warning('VoiceTel credential list %s kept: mappings unreadable', list_sid)
@@ -741,7 +735,7 @@ class Domain(models.Model):
                 if u.active and u.voicetel_sip_enabled and u.voicetel_username}
             handle = client.sip.credential_lists.credentials(domain.cred_list_sid)
             try:
-                remote = list(handle.iter())
+                remote = sdk_list(handle, 'credentials')
             except Exception as e:
                 ledger.append({'kind': 'credential', 'domain': domain.domain_name,
                                'username': '', 'sid': '', 'action': 'list_failed',

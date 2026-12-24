@@ -36,7 +36,7 @@ class TestRevokeOrphanCredentials(TransactionCase):
         creds = [SimpleNamespace(sid='CR_' + n, username=n) for n in usernames]
         client = MagicMock()
         handle = client.sip.credential_lists.credentials.return_value
-        handle.iter.side_effect = lambda *a, **kw: iter(creds)
+        handle.list.return_value = SimpleNamespace(credentials=creds)
         if delete_side_effect:
             handle.delete.side_effect = delete_side_effect
         return client, handle

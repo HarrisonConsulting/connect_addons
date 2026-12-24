@@ -148,10 +148,13 @@ class TestOutgoingDialAndCredentialList(VoiceTelTestCommon):
 
     def test_a_contents_answer_is_read_as_mapped_lists(self):
         from odoo.addons.connect_voicetel.models.domain import _mapped_list_sids
-        self.assertEqual(_mapped_list_sids(self._contents_answer('CLa', 'CLb', 'CLa')), ['CLa', 'CLb'])
-        self.assertEqual(_mapped_list_sids(SimpleNamespace(
-            credential_list_mappings=[SimpleNamespace(sid='CLc')])), ['CLc'])
-        self.assertEqual(_mapped_list_sids(SimpleNamespace(credential_list_mappings=[])), [])
+        for listing, sids in (
+                (self._contents_answer('CLa', 'CLb'), ['CLa', 'CLb']),
+                (SimpleNamespace(credential_list_mappings=[SimpleNamespace(sid='CLc')]), ['CLc']),
+                (SimpleNamespace(credential_list_mappings=[]), [])):
+            resource = MagicMock()
+            resource.list.return_value = listing
+            self.assertEqual(_mapped_list_sids(resource), sids)
 
     def test_unlink_keeps_a_list_a_remote_domain_maps_when_the_carrier_answers_contents(self):
         client = self._unlink_client(remote_domain_sids=['SD' + '8' * 32])
@@ -169,7 +172,7 @@ class TestOutgoingDialAndCredentialList(VoiceTelTestCommon):
         for kind in (client.sip.domains.auth.registrations, client.sip.domains.auth.calls):
             kind.credential_list_mappings.return_value.list.return_value = \
                 self._contents_answer('CL' + '6' * 32)
-        client.sip.credential_lists.credentials.return_value.iter.return_value = []
+        client.sip.credential_lists.credentials.return_value.list.return_value = {'credentials': []}
         with patch.object(type(self.Domain), 'update_voicetel_domain'):
             self.domain._import_existing_domain_by_name(client)
         self.assertEqual(self.domain.cred_list_sid, 'CL' + '6' * 32)

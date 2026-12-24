@@ -33,3 +33,5 @@ from . import test_sms_composer
 from . import test_dial_and_credential_list
 from . import test_carrier_contract_voicetel
 from . import test_queue_voiceml
+from . import test_sdk_lists
+from . import test_domain_adoption

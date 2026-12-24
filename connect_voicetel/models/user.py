@@ -15,6 +15,7 @@ from .voiceml_response import Dial, VoiceResponse
 
 from odoo.addons.connect.models.settings import debug
 from .settings import VOICETEL_WSS_PORT, format_connect_response
+from .sdk_lists import sdk_list
 from .voiceml import pretty_xml, render_template
 
 logger = logging.getLogger(__name__)
@@ -234,8 +235,8 @@ class User(models.Model):
         """SID of the credential named ``username`` in the domain's list."""
         self.ensure_one()
         client = client or self.env['connect.settings'].get_voicetel_client()
-        for credential in client.sip.credential_lists.credentials(
-                self.voicetel_domain.cred_list_sid).iter():
+        for credential in sdk_list(client.sip.credential_lists.credentials(
+                self.voicetel_domain.cred_list_sid), 'credentials'):
             if credential.username == username:
                 return credential.sid
         raise ValidationError(

@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 from voiceml.models.sip import SipCredentialListMappingList
 from odoo.exceptions import ValidationError
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import TransactionCase, new_test_user, tagged
 
 
 @tagged('post_install', '-at_install')
@@ -48,3 +48,59 @@ class TestDomainAdoption(TransactionCase):
             self.domain._import_existing_domain_by_name(self.client)
         self.client.sip.credential_lists.create.assert_not_called()
         self.client.sip.credential_lists.credentials.return_value.create.assert_not_called()
+
+    def test_failed_user_does_not_undo_passwords_already_sent(self):
+        User = type(self.env['connect.user'])
+        users = []
+        for login in ('adoptone', 'adopttwo'):
+            with patch.object(User, '_voicetel_create_sip_account', return_value='CR' + login):
+                users.append(self.env['connect.user'].with_context(no_clear_cache=True).create({
+                    'user': new_test_user(self.env, login=login, groups='base.group_user,connect.group_user').id,
+                    'voicetel_sip_enabled': True,
+                    'voicetel_username': login,
+                    'voicetel_domain': self.domain.id,
+                }))
+                users[-1].with_context(skip_voicetel_sync=True).voicetel_password = 'old-' + login
+        self.client.sip.credential_lists.credentials.return_value.list.return_value = {
+            'credentials': [{'sid': 'CRone', 'username': 'adoptone'},
+                            {'sid': 'CRtwo', 'username': 'adopttwo'}]}
+        resource = self.client.sip.credential_lists.credentials.return_value
+        sent = {}
+
+        def update(sid, password):
+            if sid == 'CRone':
+                raise RuntimeError('carrier refused')
+            sent[sid] = password
+
+        resource.update.side_effect = update
+        Settings = type(self.env['connect.settings'])
+        with patch.object(type(self.domain), 'update_voicetel_domain'), \
+                patch.object(Settings, 'connect_notify') as notify:
+            self.domain._import_existing_domain_by_name(self.client)
+        self.assertEqual(sent, {'CRtwo': users[1].voicetel_password})
+        self.assertEqual(users[1].voicetel_sid, 'CRtwo')
+        self.assertEqual(users[0].voicetel_password, 'old-adoptone')
+        notify.assert_called_once()
+        self.assertIn('adoptone', notify.call_args.kwargs['message'])
+        self.assertNotIn('adopttwo', notify.call_args.kwargs['message'])
+
+    def test_generated_password_survives_a_failed_remote_create(self):
+        User = type(self.env['connect.user'])
+        with patch.object(User, '_voicetel_create_sip_account', return_value='CRnew'):
+            user = self.env['connect.user'].with_context(no_clear_cache=True).create({
+                'user': new_test_user(self.env, login='adoptnew', groups='base.group_user,connect.group_user').id,
+                'voicetel_sip_enabled': True,
+                'voicetel_username': 'adoptnew',
+                'voicetel_domain': self.domain.id,
+            })
+        user.with_context(skip_voicetel_sync=True).voicetel_password = False
+        resource = self.client.sip.credential_lists.credentials.return_value
+        resource.create.side_effect = RuntimeError('carrier timed out')
+        Settings = type(self.env['connect.settings'])
+        with patch.object(type(self.domain), 'update_voicetel_domain'), \
+                patch.object(Settings, 'connect_notify') as notify:
+            self.domain._import_existing_domain_by_name(self.client)
+        sent = resource.create.call_args.kwargs['password']
+        self.assertTrue(sent)
+        self.assertEqual(user.voicetel_password, sent)
+        self.assertIn('adoptnew', notify.call_args.kwargs['message'])

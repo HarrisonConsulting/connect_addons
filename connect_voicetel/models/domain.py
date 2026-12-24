@@ -156,18 +156,17 @@ class Domain(models.Model):
             len(domain_users), self.friendly_name))
         for user in domain_users:
             try:
-                password = user.voicetel_password or self.env[
-                    'connect.user'].generate_voicetel_password()
-                credential = client.sip.credential_lists.credentials(
-                    self.cred_list_sid
-                ).create(
-                    username=user.voicetel_username,
-                    password=password
-                )
-                user.with_context(skip_voicetel_sync=True).write({
-                    'voicetel_sid': credential.sid,
-                    'voicetel_password': password,
-                })
+                password = self._stored_voicetel_password(user)
+                with self.env.cr.savepoint():
+                    credential = client.sip.credential_lists.credentials(
+                        self.cred_list_sid
+                    ).create(
+                        username=user.voicetel_username,
+                        password=password
+                    )
+                    user.with_context(skip_voicetel_sync=True).write({
+                        'voicetel_sid': credential.sid,
+                    })
                 debug(self, "Created SIP credential for user {}".format(
                     user.voicetel_username))
             except Exception as e:
@@ -274,8 +273,15 @@ class Domain(models.Model):
                 'cred_list_sid': cred_list_sid,
             })
             self.update_voicetel_domain(client)
-            self._import_sip_credentials_from_voicetel(
+            failed = self._import_sip_credentials_from_voicetel(
                 client, cred_list_sid, credentials)
+            if failed:
+                self.env["connect.settings"].connect_notify(
+                    title='VoiceTel domain adopted', warning=True, sticky=True,
+                    message="Domain '{}' was adopted, but these users cannot "
+                            "register their phones until their credentials "
+                            "are retried: {}".format(
+                                self.domain_name, ', '.join(failed)))
         except ValidationError:
             raise
         except Exception as e:
@@ -289,55 +295,77 @@ class Domain(models.Model):
     def _import_sip_credentials_from_voicetel(self, client, cred_list_sid, credentials):
         """Reconcile an adopted domain's credential list with its Odoo users.
 
+        ``credentials`` is the inventory read before any remote mutation.
         A credential whose username matches a user of this domain is
         adopted, and its remote password is reset to the one Odoo holds
         (the remote one cannot be read). SIP-enabled users missing from
         the list get a credential. Credentials that exist only on VoiceTel
         are left alone: they never create connect.user rows.
+
+        Each user runs in its own savepoint. A generated password is stored
+        before VoiceTel is called, so a retry sends the same password and
+        both sides converge; a failure for one user never rolls back the
+        others. Returns the usernames that could not be reconciled.
         """
         self.ensure_one()
-        try:
-            domain_users = self.env['connect.user'].sudo().search(
-                [('voicetel_domain', '=', self.id)])
-            sip_enabled_users = domain_users.filtered(lambda u: u.voicetel_sip_enabled)
-            voicetel_usernames = {cred.username for cred in credentials}
-            for credential in credentials:
-                matching_user = domain_users.filtered(
-                    lambda u: u.voicetel_username == credential.username)[:1]
-                if not matching_user:
-                    logger.info(
-                        'VoiceTel credential %s on domain %s has no Odoo user; left alone',
-                        credential.username, self.domain_name)
-                    continue
-                password = matching_user.voicetel_password or self.env[
-                    'connect.user'].generate_voicetel_password()
-                client.sip.credential_lists.credentials(cred_list_sid).update(
-                    credential.sid, password=password)
-                matching_user.with_context(skip_voicetel_sync=True).write({
-                    'voicetel_sid': credential.sid,
-                    'voicetel_password': password,
-                })
-            for odoo_user in sip_enabled_users.filtered(
-                    lambda u: u.voicetel_username not in voicetel_usernames):
-                try:
-                    password = odoo_user.voicetel_password or self.env[
-                        'connect.user'].generate_voicetel_password()
-                    credential = client.sip.credential_lists.credentials(
-                        cred_list_sid).create(
-                            username=odoo_user.voicetel_username, password=password)
+        failed = []
+        resource = client.sip.credential_lists.credentials(cred_list_sid)
+        domain_users = self.env['connect.user'].sudo().search(
+            [('voicetel_domain', '=', self.id)])
+        sip_enabled_users = domain_users.filtered(lambda u: u.voicetel_sip_enabled)
+        voicetel_usernames = {cred.username for cred in credentials}
+        for credential in credentials:
+            matching_user = domain_users.filtered(
+                lambda u: u.voicetel_username == credential.username)[:1]
+            if not matching_user:
+                logger.info(
+                    'VoiceTel credential %s on domain %s has no Odoo user; left alone',
+                    credential.username, self.domain_name)
+                continue
+            try:
+                password = self._stored_voicetel_password(matching_user)
+                with self.env.cr.savepoint():
+                    resource.update(credential.sid, password=password)
+                    matching_user.with_context(skip_voicetel_sync=True).write({
+                        'voicetel_sid': credential.sid,
+                    })
+            except Exception as e:
+                logger.warning(
+                    'Could not reset the VoiceTel credential for %s: %s',
+                    credential.username, format_connect_response(e))
+                failed.append(credential.username)
+        for odoo_user in sip_enabled_users.filtered(
+                lambda u: u.voicetel_username not in voicetel_usernames):
+            try:
+                password = self._stored_voicetel_password(odoo_user)
+                with self.env.cr.savepoint():
+                    credential = resource.create(
+                        username=odoo_user.voicetel_username, password=password)
                     odoo_user.with_context(skip_voicetel_sync=True).write({
                         'voicetel_sid': credential.sid,
-                        'voicetel_password': password,
                     })
-                except Exception as e:
-                    logger.warning(
-                        'Could not create the VoiceTel credential for %s: %s',
-                        odoo_user.voicetel_username, e)
-                    raise ValidationError('VoiceTel SIP credential creation needs reconciliation.') from e
-        except Exception as e:
-            logger.warning("Failed to import SIP credentials for domain %s: %s",
-                           self.friendly_name, e)
-            raise ValidationError('VoiceTel SIP credentials could not be reconciled; verify the existing list before retrying.') from e
+            except Exception as e:
+                logger.warning(
+                    'Could not create the VoiceTel credential for %s: %s',
+                    odoo_user.voicetel_username, format_connect_response(e))
+                failed.append(odoo_user.voicetel_username)
+        if failed:
+            logger.warning(
+                'VoiceTel domain %s: credentials not reconciled for %s',
+                self.domain_name, ', '.join(failed))
+        return failed
+
+    def _stored_voicetel_password(self, user):
+        """The user's VoiceTel password; a missing one is generated and
+        stored in its own savepoint before any remote call uses it."""
+        if user.voicetel_password:
+            return user.voicetel_password
+        password = self.env['connect.user'].generate_voicetel_password()
+        with self.env.cr.savepoint():
+            user.with_context(skip_voicetel_sync=True).write({
+                'voicetel_password': password,
+            })
+        return password
 
     @api.private
     def create_domain(self, client):

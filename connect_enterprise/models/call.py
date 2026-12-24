@@ -4,6 +4,8 @@ import re
 
 from odoo import api, fields, models
 
+from ..tools import speech_presence
+
 from odoo.addons.connect.models.media_fetch import TransientMediaError
 from odoo.addons.connect.models.recording import MAX_TRANSCRIPTION_ATTEMPTS
 from odoo.addons.queue_job.exception import RetryableJobError
@@ -14,24 +16,71 @@ logger = logging.getLogger(__name__)
 # The address get_attachment_media_url gives a voicemail one of our recordings holds.
 OWN_RECORDING_URL = re.compile(r'^/connect/recording/([0-9]+)$')
 
+DEFAULT_TRANSCRIPTION_MODEL = 'whisper-1'
+
+TRANSCRIPTION_STATES = [
+    ('pending', 'Waiting for transcription'),
+    ('transcribed', 'Transcribed'),
+    ('no_speech', 'No speech'),
+    ('could_not_ascertain', 'Needs listening'),
+    ('failed', 'Transcription failed'),
+]
+SPEECH_PRESENCE = [
+    ('speech', 'Speech'),
+    ('no_speech', 'No speech'),
+    ('could_not_ascertain', 'Could not ascertain'),
+]
+# What one transcription of one voicemail leaves on the call.
+VOICEMAIL_OUTCOME_FIELDS = (
+    'voicemail_transcript', 'voicemail_transcription_error', 'voicemail_transcription_state',
+    'voicemail_speech_presence', 'voicemail_speech_confidence', 'voicemail_speech_reason',
+    'voicemail_speech_evidence', 'voicemail_transcription_date', 'voicemail_transcription_route',
+)
+
 
 class Call(models.Model):
     _inherit = 'connect.call'
 
     voicemail_transcript = fields.Text(help='Text transcript of the voicemail.')
     voicemail_transcription_error = fields.Char(help='Why the voicemail could not be transcribed.')
+    voicemail_transcription_state = fields.Selection(
+        TRANSCRIPTION_STATES, string='Transcription', readonly=True, copy=False,
+        help='Where the voicemail stands. Empty means no transcription was ever attempted. '
+             '"No speech" is only ever set from the speech check of the transcription route, '
+             'never from the text.')
+    voicemail_speech_presence = fields.Selection(
+        SPEECH_PRESENCE, string='Speech check', readonly=True, copy=False,
+        help='Whether the audio holds speech, as determined by the transcription route.')
+    voicemail_speech_confidence = fields.Float(
+        string='Speech check score', readonly=True, copy=False, digits=(3, 3),
+        help='A score from 0 to 1 for the determination. It is not a calibrated probability.')
+    voicemail_speech_reason = fields.Char(
+        string='Speech check reason', readonly=True, copy=False,
+        help='Why the route decided as it did, or why Connect could not read a decision: '
+             'route_gave_no_determination, determination_conflict or determination_unreadable.')
+    voicemail_speech_evidence = fields.Json(
+        string='Speech check evidence', readonly=True, copy=False,
+        help='The compact evidence the route returned, where it was read from, and the text '
+             'Connect set aside when the voicemail has no speech.')
+    voicemail_transcription_date = fields.Datetime(
+        string='Last transcription', readonly=True, copy=False,
+        help='When the voicemail was last transcribed or failed to be.')
+    voicemail_transcription_route = fields.Char(
+        string='Transcription route', readonly=True, copy=False,
+        help='The transcription model name the audio was sent to. Empty when the '
+             'transcript came from the recording behind the voicemail.')
 
     def write(self, vals):
-        """A call given a different voicemail drops the transcript of the one before."""
+        """A call given a different voicemail drops the outcome of the one before."""
         replaced = self.browse()
         if 'voicemail_url' in vals:
             replaced = self.filtered(lambda call: call.voicemail_url != vals['voicemail_url'])
-        result = super().write(vals)
-        stale = {name: False for name in ('voicemail_transcript', 'voicemail_transcription_error')
-                 if name not in vals}
-        if replaced and stale:
-            super(Call, replaced).write(stale)
-        return result
+        if not replaced:
+            return super().write(vals)
+        # In one write with the new URL, so the queued transcription sees an empty state.
+        dropped = {name: False for name in VOICEMAIL_OUTCOME_FIELDS}
+        result = super(Call, replaced).write({**dropped, **vals})
+        return super(Call, self - replaced).write(vals) and result
 
     @api.constrains('voicemail_url')
     def _auto_transcribe_voicemail(self):
@@ -42,6 +91,10 @@ class Call(models.Model):
         if not self.env['connect.settings'].sudo().get_param('openai_api_key'):
             logger.warning('OpenAI key is not set! Voicemail transcription will not be available.')
             return
+        calls.filtered(
+            lambda call: not (call.voicemail_transcription_state or call.voicemail_transcript
+                              or call.voicemail_transcription_error)
+        ).sudo().write({'voicemail_transcription_state': 'pending'})
         for call in calls:
             call.sudo().with_delay(
                 max_retries=MAX_TRANSCRIPTION_ATTEMPTS, identity_key=identity_exact,
@@ -55,7 +108,8 @@ class Call(models.Model):
         the call.
         """
         call = self.sudo().exists()
-        if not call.voicemail_url or (call.voicemail_transcript and not call.voicemail_transcription_error):
+        if not call.voicemail_url or call.voicemail_transcription_state == 'no_speech' \
+                or (call.voicemail_transcript and not call.voicemail_transcription_error):
             return
         job = self.env['queue.job'].sudo().search(
             [('uuid', '=', self.env.context.get('job_uuid'))], limit=1)
@@ -76,14 +130,25 @@ class Call(models.Model):
         self.ensure_one()
         if self.voicemail_url and (not self.recording or self.voicemail_recording_id
                                    or self.voicemail_transcription_error):
-            self.transcribe_voicemail()
-            if self.voicemail_transcript:
+            self._transcribe_voicemail()
+            if self.voicemail_transcription_state == 'transcribed':
                 self._summarize_voicemail()
             return
         return super().action_transcribe()
 
+    def _transcribe_voicemail(self):
+        """The seam connect_pbx calls: one path for the transcript, the speech check and the state."""
+        self.transcribe_voicemail()
+
     def _summarize_voicemail(self):
-        """Generate summary for voicemail transcript using the recording summary pipeline."""
+        """Generate summary for voicemail transcript using the recording summary pipeline.
+
+        Only a transcribed voicemail has a transcript worth summarising. One with no
+        speech, or that needs listening, or that failed, does not.
+        """
+        self.ensure_one()
+        if self.voicemail_transcription_state != 'transcribed' or not self.voicemail_transcript:
+            return
         client = self.env['connect.settings'].get_openai_client()
         if not client:
             return
@@ -118,58 +183,94 @@ class Call(models.Model):
         return ''
 
     def transcribe_voicemail(self, openai_api_key=None, retry_transient=False):
-        """Transcribe voicemail using centralized OpenAI client and configurable model.
+        """Transcribe the voicemail and record the transcript, the speech check and the state.
 
-        A voicemail whose recording has its transcript takes that transcript.
-        With retry_transient, a transient service failure is raised and nothing
-        is stored, and a recording still queued for its own transcription is
-        waited for.
+        A voicemail whose recording has its transcript takes that transcript,
+        with no speech check because no audio is sent. With retry_transient, a
+        transient service failure is raised and nothing is stored, and a
+        recording still queued for its own transcription is waited for.
         """
-        result = {}
-        temp_file_path = None
+        self.ensure_one()
+        kept = self._recording_transcript()
+        if kept:
+            self.write({
+                **{name: False for name in VOICEMAIL_OUTCOME_FIELDS},
+                'voicemail_transcript': kept,
+                'voicemail_transcription_state': 'transcribed',
+                'voicemail_transcription_date': fields.Datetime.now(),
+            })
+            return
+        if retry_transient and self.sudo().voicemail_recording_id.transcription_pending:
+            raise TransientMediaError('The recording behind the voicemail is queued for transcription')
+        client = self.env['connect.settings'].get_openai_client()
+        if not client:
+            self._write_voicemail_outcome(None, None, 'OpenAI client not configured')
+            return
+        model = DEFAULT_TRANSCRIPTION_MODEL
+        text = presence = error = path = None
         try:
-            kept = self._recording_transcript()
-            if kept:
-                result.update(voicemail_transcript=kept, voicemail_transcription_error=False)
-                return
-            if retry_transient and self.sudo().voicemail_recording_id.transcription_pending:
-                raise TransientMediaError('The recording behind the voicemail is queued for transcription')
-            client = self.env['connect.settings'].get_openai_client()
-            if not client:
-                result['voicemail_transcription_error'] = 'OpenAI client not configured'
-                return
-
-            # Use configurable model if openai_connect is installed, else default
-            settings = self.env['connect.settings'].sudo().search([], limit=1)
-            transcription_model = 'whisper-1'
-            if hasattr(settings, 'get_transcription_model'):
-                transcription_model = settings.get_transcription_model()
-
+            model = self._voicemail_transcription_model()
             # Storage-backend-aware download (core seam, overridden by e.g.
             # connect_s3): serves the stored copy even when the provider
             # original was already deleted.
-            temp_file_path = self._download_voicemail_audio()
-            if not temp_file_path:
-                result['voicemail_transcription_error'] = 'Voicemail audio not available'
-                return
-            with open(temp_file_path, 'rb') as audio_file:
-                transcript = client.audio.transcriptions.create(
-                    model=transcription_model,
-                    file=audio_file,
-                    response_format='verbose_json',
-                    timestamp_granularities=["segment"],
-                )
-            segments = ''
-            for s in transcript.segments:
-                segments += '{}\n'.format(s.text)
-            result['voicemail_transcript'] = segments.strip()
-            result['voicemail_transcription_error'] = False
-        except Exception as e:
-            if retry_transient and self.env['connect.recording']._is_transient_error(e):
+            path = self._download_voicemail_audio()
+            if not path:
+                error = 'Voicemail audio not available'
+            else:
+                # Nothing is added to the request: no language, no extra fields.
+                # The route decides how to listen; this side only reads the result.
+                with open(path, 'rb') as audio_file:
+                    response = client.audio.transcriptions.with_raw_response.create(
+                        model=model,
+                        file=audio_file,
+                        response_format='verbose_json',
+                        timestamp_granularities=['segment'],
+                    )
+                text = self._voicemail_text(response.parse())
+                presence = speech_presence.parse(response)
+        except Exception as exc:
+            if retry_transient and self.env['connect.recording']._is_transient_error(exc):
                 raise
-            result['voicemail_transcription_error'] = self.voicemail_recording_id._analysis_error(
-                'Voicemail transcription', e)
+            error = self.voicemail_recording_id._analysis_error('Voicemail transcription', exc)
         finally:
-            if temp_file_path and os.path.exists(temp_file_path):
-                os.remove(temp_file_path)
-            self.write(result)
+            if path and os.path.exists(path):
+                os.remove(path)
+        self._write_voicemail_outcome(text, presence, error, route=model)
+
+    def _voicemail_transcription_model(self):
+        """Use the configurable model when a module offers one, else the default."""
+        settings = self.env['connect.settings'].sudo().search([], limit=1)
+        if hasattr(settings, 'get_transcription_model'):
+            return settings.get_transcription_model() or DEFAULT_TRANSCRIPTION_MODEL
+        return DEFAULT_TRANSCRIPTION_MODEL
+
+    @staticmethod
+    def _voicemail_text(parsed):
+        """The segment texts joined by line, else the plain text of the response."""
+        if isinstance(parsed, str):
+            return parsed.strip()
+        segments = parsed.get('segments') if isinstance(parsed, dict) else getattr(parsed, 'segments', None)
+        lines = []
+        for segment in segments or []:
+            piece = segment.get('text') if isinstance(segment, dict) else getattr(segment, 'text', '')
+            piece = (piece or '').strip()
+            if piece:
+                lines.append(piece)
+        if lines:
+            return '\n'.join(lines)
+        text = parsed.get('text') if isinstance(parsed, dict) else getattr(parsed, 'text', '')
+        return (text or '').strip()
+
+    def _write_voicemail_outcome(self, text, presence, error, route=False):
+        """Write one outcome through the state rules."""
+        self.ensure_one()
+        values = speech_presence.derive(text, presence, error)
+        evidence = values.get('voicemail_speech_evidence')
+        if evidence and evidence.get('connect_suppressed_text'):
+            # The text set aside is kept under the same card guard as a transcript.
+            masked, _hits = self.env['connect.recording']._mask_card_fields(
+                {'transcript': evidence['connect_suppressed_text']}, 'connect.call speech evidence')
+            evidence['connect_suppressed_text'] = masked['transcript']
+        values['voicemail_transcription_date'] = fields.Datetime.now()
+        values['voicemail_transcription_route'] = route
+        self.write(values)

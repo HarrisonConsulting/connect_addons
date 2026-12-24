@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- The voicemail queue is where a person acts on the state: one badge on the card, the
+         form and the list, and the same filters as on the call list. -->
+
+    <record id="voicemail_form_transcription" model="ir.ui.view">
+        <field name="name">connect.call.voicemail.form.transcription</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect_pbx.voicemail_form"/>
+        <field name="arch" type="xml">
+            <field name="voicemail_widget" position="after">
+                <field name="voicemail_transcription_state" string="Transcription" widget="badge"
+                       invisible="voicemail_transcription_state in (False, 'transcribed')"
+                       decoration-info="voicemail_transcription_state == 'pending'"
+                       decoration-warning="voicemail_transcription_state == 'could_not_ascertain'"
+                       decoration-danger="voicemail_transcription_state == 'failed'"
+                       decoration-muted="voicemail_transcription_state == 'no_speech'"/>
+            </field>
+            <xpath expr="//page[@name='details']" position="inside">
+                <group name="voicemail_speech_check" string="Voicemail transcription"
+                       groups="base.group_no_one" invisible="not voicemail_transcription_state">
+                    <group>
+                        <field name="voicemail_speech_presence"/>
+                        <field name="voicemail_speech_confidence"/>
+                        <field name="voicemail_speech_reason"/>
+                        <field name="voicemail_transcription_route"/>
+                        <field name="voicemail_transcription_date"/>
+                    </group>
+                    <group>
+                        <field name="voicemail_speech_evidence" widget="json" nolabel="1" colspan="2"/>
+                    </group>
+                </group>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="voicemail_kanban_transcription" model="ir.ui.view">
+        <field name="name">connect.call.voicemail.kanban.transcription</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect_pbx.voicemail_kanban"/>
+        <field name="arch" type="xml">
+            <field name="voicemail_stage_id" position="after">
+                <field name="voicemail_transcription_state"/>
+            </field>
+            <xpath expr="//div[hasclass('o_kanban_record_body')]" position="inside">
+                <t t-set="transcription" t-value="record.voicemail_transcription_state.raw_value"/>
+                <span t-if="transcription and transcription != 'transcribed'"
+                      t-attf-class="badge ms-1 #{transcription == 'failed' ? 'text-bg-danger' : transcription == 'could_not_ascertain' ? 'text-bg-warning' : transcription == 'pending' ? 'text-bg-info' : 'text-bg-secondary'}">
+                    <t t-esc="record.voicemail_transcription_state.value"/>
+                </span>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="voicemail_list_transcription" model="ir.ui.view">
+        <field name="name">connect.call.voicemail.list.transcription</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect_pbx.voicemail_list"/>
+        <field name="arch" type="xml">
+            <field name="voicemail_stage_id" position="after">
+                <field name="voicemail_transcription_state" string="Transcription" widget="badge" optional="show"
+                       decoration-info="voicemail_transcription_state == 'pending'"
+                       decoration-warning="voicemail_transcription_state == 'could_not_ascertain'"
+                       decoration-danger="voicemail_transcription_state == 'failed'"
+                       decoration-muted="voicemail_transcription_state == 'no_speech'"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="voicemail_search_transcription" model="ir.ui.view">
+        <field name="name">connect.call.voicemail.search.transcription</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect_pbx.voicemail_search"/>
+        <field name="arch" type="xml">
+            <filter name="unassigned" position="after">
+                <separator/>
+                <filter name="no_speech" string="No speech"
+                        domain="[('voicemail_transcription_state', '=', 'no_speech')]"/>
+                <filter name="needs_listening" string="Needs listening"
+                        domain="[('voicemail_transcription_state', 'in', ['could_not_ascertain', 'failed'])]"/>
+                <filter name="waiting_transcription" string="Waiting"
+                        domain="[('voicemail_transcription_state', '=', 'pending')]"/>
+                <filter name="transcription_failed" string="Transcription failed"
+                        domain="[('voicemail_transcription_state', '=', 'failed')]"/>
+            </filter>
+            <filter name="by_created" position="after">
+                <filter name="by_transcription_state" string="Transcription"
+                        context="{'group_by': 'voicemail_transcription_state'}"/>
+            </filter>
+        </field>
+    </record>
+
+</odoo>

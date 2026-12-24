@@ -16,8 +16,9 @@ class TestCardGuardVoicemail(TransactionCase):
         super().setUp()
         self.env['connect.settings'].sudo().set_param('card_guard', True)
         client = MagicMock()
-        client.audio.transcriptions.create.return_value = SimpleNamespace(
-            segments=[SimpleNamespace(text='my card is 4111 1111 1111 1111')])
+        client.audio.transcriptions.with_raw_response.create.return_value = SimpleNamespace(
+            headers={}, parse=lambda: SimpleNamespace(
+                segments=[SimpleNamespace(text='my card is 4111 1111 1111 1111')]))
         client.chat.completions.create.return_value = SimpleNamespace(
             choices=[SimpleNamespace(message=SimpleNamespace(
                 content='Card 4111 1111 1111 1111.'))],

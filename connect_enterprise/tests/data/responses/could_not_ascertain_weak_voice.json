@@ -1,0 +1,99 @@
+{
+  "description": "Rule D3: quiet voice activity below the presence minimum, no kept text.",
+  "headers": {
+    "llm_provider-x-gdo-speech-presence": "v=1;d=could_not_ascertain;c=0.40;r=weak_voice_activity;s=0;sm=120;vp=0.44;pk=-40.0;ns=0.55"
+  },
+  "body": {
+    "text": " Thank you.",
+    "language": "en",
+    "duration": 12.4,
+    "segments": [
+      {
+        "id": 0,
+        "seek": 0,
+        "start": 0.0,
+        "end": 2.0,
+        "text": " Thank you.",
+        "tokens": [
+          50364
+        ],
+        "temperature": 0.0,
+        "avg_logprob": -0.9,
+        "compression_ratio": 1.1,
+        "no_speech_prob": 0.55
+      }
+    ],
+    "speech_presence": {
+      "schema": "gdo.speech_presence/1",
+      "determination": "could_not_ascertain",
+      "confidence": 0.4,
+      "reason": "weak_voice_activity",
+      "rule": "D3",
+      "decoded": true,
+      "text_suppressed": false,
+      "evidence": {
+        "audio": {
+          "duration_s": 12.4,
+          "sample_rate": 16000,
+          "rms_dbfs": -31.0,
+          "peak_dbfs": -40.0,
+          "noise_floor_dbfs": -62.0,
+          "clipping_ratio": 0.0,
+          "digital_silence": false,
+          "voiced_ms": 3200
+        },
+        "vad": {
+          "model_id": "vad_v5",
+          "threshold": 0.5,
+          "probe_threshold": 0.35,
+          "ceiling": 0.15,
+          "min_speech_ms": 250,
+          "speech_ms": 120,
+          "speech_ratio": 0.01,
+          "max_prob": 0.44,
+          "mean_speech_prob": 0.91,
+          "segments": 2,
+          "longest_segment_ms": 2300,
+          "probe_speech_ms": 120,
+          "probe_windows": 74
+        },
+        "transient": null,
+        "decode": {
+          "segments": 1,
+          "kept_segments": 0,
+          "suppressed_segments": 1,
+          "max_no_speech_prob": 0.04,
+          "weighted_no_speech_prob": 0.03,
+          "mean_avg_logprob": -0.21,
+          "max_compression_ratio": 1.2,
+          "language": "en",
+          "language_probability": 0.99,
+          "suppressed_text": "",
+          "phrase_matches": [
+            "thank you"
+          ],
+          "cross_check": false,
+          "veto": false
+        },
+        "params": {
+          "presence_threshold": 0.5,
+          "presence_min_speech_ms": 250,
+          "presence_min_silence_ms": 100,
+          "presence_pad_ms": 30,
+          "probe_threshold": 0.35,
+          "ceiling": 0.15,
+          "p5_no_speech_prob": 0.6,
+          "p5_avg_logprob": -1.0,
+          "p5_compression_ratio": 2.4,
+          "voicing_min_corr": 0.5,
+          "voicing_margin_db": 6,
+          "transient_max_span_ms": 96
+        },
+        "service": {
+          "version": "contract-sample",
+          "elapsed_ms": 842
+        }
+      }
+    }
+  }
+}

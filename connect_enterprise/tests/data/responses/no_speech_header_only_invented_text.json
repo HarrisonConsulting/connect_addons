@@ -1,0 +1,27 @@
+{
+  "description": "The route kept the header and dropped the body field. The decoder invented text on a blank clip.",
+  "headers": {
+    "llm_provider-x-gdo-speech-presence": "v=1;d=no_speech;c=0.93;r=vad_no_speech;s=0;sm=0;vp=0.07;pk=-52.1;ns=0.97"
+  },
+  "body": {
+    "text": " Teksting av Nicolai Winther.",
+    "language": "en",
+    "duration": 12.4,
+    "segments": [
+      {
+        "id": 0,
+        "seek": 0,
+        "start": 0.0,
+        "end": 9.0,
+        "text": " Teksting av Nicolai Winther.",
+        "tokens": [
+          50364
+        ],
+        "temperature": 0.0,
+        "avg_logprob": -0.2,
+        "compression_ratio": 1.1,
+        "no_speech_prob": 0.91
+      }
+    ]
+  }
+}

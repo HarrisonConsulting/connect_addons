@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:gdo:speech_presence:1",
+  "title": "gdo.speech_presence/1",
+  "description": "The determination a sensor emits about whether a recording contains speech. It is an ascertainment record: a three-valued determination, a monotone score, the reason and the evidence. It is never a lossy symbol. 'No transcript' and 'no speech' are different facts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "determination", "confidence", "reason", "rule", "decoded", "text_suppressed", "evidence"],
+  "properties": {
+    "schema": {"const": "gdo.speech_presence/1"},
+    "determination": {"enum": ["speech", "no_speech", "could_not_ascertain"]},
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "A monotone score, three decimal places. It is not a calibrated probability and is not a triage input."
+    },
+    "reason": {
+      "enum": [
+        "digital_silence",
+        "vad_no_speech",
+        "transient_only",
+        "speech",
+        "quiet_speech",
+        "speech_without_transcript",
+        "decode_rejected_all",
+        "weak_voice_activity",
+        "unbounded_transient",
+        "decoder_disagrees",
+        "too_short_to_measure",
+        "presence_disabled"
+      ]
+    },
+    "rule": {"enum": ["D0", "D1", "D2", "D3", "D4", "D5"]},
+    "decoded": {"type": "boolean", "description": "True when evidence.decode is present, that is when a decoder ran."},
+    "text_suppressed": {
+      "type": "boolean",
+      "description": "True when decoder output the server produced was left out of the response body. That text is in evidence.decode.suppressed_text, truncated."
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["audio", "vad", "transient", "decode", "params", "service"],
+      "properties": {
+        "audio": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "duration_s",
+            "sample_rate",
+            "rms_dbfs",
+            "peak_dbfs",
+            "noise_floor_dbfs",
+            "clipping_ratio",
+            "digital_silence",
+            "voiced_ms"
+          ],
+          "properties": {
+            "duration_s": {"type": "number", "minimum": 0},
+            "sample_rate": {"type": "integer", "minimum": 1, "description": "The processing rate after the service's own decode."},
+            "rms_dbfs": {"type": "number", "minimum": -120, "description": "Floored at -120."},
+            "peak_dbfs": {"type": "number", "minimum": -120, "description": "Floored at -120."},
+            "noise_floor_dbfs": {"type": "number", "minimum": -120, "description": "10th percentile of the 32 ms frame RMS."},
+            "clipping_ratio": {"type": "number", "minimum": 0, "maximum": 1, "description": "Share of samples at or above 0.999 full scale."},
+            "digital_silence": {"type": "boolean", "description": "Peak at or below one 16-bit least significant bit."},
+            "voiced_ms": {"type": "integer", "minimum": 0}
+          }
+        },
+        "vad": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "model_id",
+            "threshold",
+            "probe_threshold",
+            "ceiling",
+            "min_speech_ms",
+            "speech_ms",
+            "speech_ratio",
+            "max_prob",
+            "mean_speech_prob",
+            "segments",
+            "longest_segment_ms",
+            "probe_speech_ms",
+            "probe_windows"
+          ],
+          "properties": {
+            "model_id": {"type": "string"},
+            "threshold": {"type": "number"},
+            "probe_threshold": {"type": "number"},
+            "ceiling": {"type": "number"},
+            "min_speech_ms": {"type": "integer"},
+            "speech_ms": {"type": "integer", "minimum": 0, "description": "Total length of the presence-pass segments, padded."},
+            "speech_ratio": {"type": "number", "minimum": 0},
+            "max_prob": {"type": "number", "minimum": 0, "maximum": 1},
+            "mean_speech_prob": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Mean window probability over the presence segments, else the probe segments, else the windows at or above the threshold."
+            },
+            "segments": {"type": "integer", "minimum": 0},
+            "longest_segment_ms": {"type": "integer", "minimum": 0},
+            "probe_speech_ms": {"type": "integer", "minimum": 0},
+            "probe_windows": {"type": "integer", "minimum": 0, "description": "Count of 32 ms windows at or above probe_threshold."}
+          }
+        },
+        "transient": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["span_ms", "voiced_ms", "spectral_flatness", "flatness_min", "gate_enabled"],
+              "properties": {
+                "span_ms": {"type": "integer", "minimum": 0},
+                "voiced_ms": {"type": "integer", "minimum": 0},
+                "spectral_flatness": {"type": "number", "minimum": 0, "maximum": 1},
+                "flatness_min": {"type": ["number", "null"]},
+                "gate_enabled": {"type": "boolean"}
+              }
+            }
+          ]
+        },
+        "decode": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "segments",
+                "kept_segments",
+                "suppressed_segments",
+                "max_no_speech_prob",
+                "weighted_no_speech_prob",
+                "mean_avg_logprob",
+                "max_compression_ratio",
+                "language",
+                "language_probability",
+                "suppressed_text",
+                "phrase_matches",
+                "cross_check",
+                "veto"
+              ],
+              "properties": {
+                "segments": {"type": "integer", "minimum": 0},
+                "kept_segments": {"type": "integer", "minimum": 0},
+                "suppressed_segments": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Segments the decoder's own rejection rule would drop. They are removed from the body only when text suppression is on."
+                },
+                "max_no_speech_prob": {"type": ["number", "null"]},
+                "weighted_no_speech_prob": {"type": ["number", "null"]},
+                "mean_avg_logprob": {"type": ["number", "null"]},
+                "max_compression_ratio": {"type": ["number", "null"]},
+                "language": {"type": ["string", "null"]},
+                "language_probability": {"type": ["number", "null"]},
+                "suppressed_text": {"type": "string", "maxLength": 500},
+                "phrase_matches": {"type": "array", "items": {"type": "string"}},
+                "cross_check": {"type": "boolean"},
+                "veto": {"type": "boolean"}
+              }
+            }
+          ]
+        },
+        "params": {"type": "object", "description": "Every threshold used for this determination."},
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["version", "elapsed_ms"],
+          "properties": {
+            "version": {"type": "string"},
+            "elapsed_ms": {"type": "integer", "minimum": 0}
+          }
+        }
+      }
+    }
+  }
+}

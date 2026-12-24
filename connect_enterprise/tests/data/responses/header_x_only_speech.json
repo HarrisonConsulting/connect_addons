@@ -1,0 +1,27 @@
+{
+  "description": "A relay that forwards the header under its own name, not the provider-prefixed one.",
+  "headers": {
+    "X-Gdo-Speech-Presence": "v=1;d=speech;c=0.77;r=quiet_speech;s=0;sm=180;vp=0.62;pk=-38.2;ns=0.21"
+  },
+  "body": {
+    "text": " Call me back.",
+    "language": "en",
+    "duration": 12.4,
+    "segments": [
+      {
+        "id": 0,
+        "seek": 0,
+        "start": 0.0,
+        "end": 1.0,
+        "text": " Call me back.",
+        "tokens": [
+          50364
+        ],
+        "temperature": 0.0,
+        "avg_logprob": -0.2,
+        "compression_ratio": 1.1,
+        "no_speech_prob": 0.02
+      }
+    ]
+  }
+}

@@ -6,3 +6,4 @@ from . import test_settings_checkbox
 from . import test_voice_message_transcription
 from . import test_voicemail_retry_view
 from . import test_voicemail_recording
+from . import test_voicemail_speech_presence

@@ -1,0 +1,82 @@
+{
+  "description": "The route says speech but returned empty text.",
+  "headers": {
+    "llm_provider-x-gdo-speech-presence": "v=1;d=speech;c=0.88;r=speech;s=0;sm=3000;vp=0.95;pk=-12.0;ns=-"
+  },
+  "body": {
+    "text": "",
+    "language": "en",
+    "duration": 12.4,
+    "segments": [],
+    "speech_presence": {
+      "schema": "gdo.speech_presence/1",
+      "determination": "speech",
+      "confidence": 0.88,
+      "reason": "speech",
+      "rule": "D2",
+      "decoded": true,
+      "text_suppressed": false,
+      "evidence": {
+        "audio": {
+          "duration_s": 12.4,
+          "sample_rate": 16000,
+          "rms_dbfs": -31.0,
+          "peak_dbfs": -12.0,
+          "noise_floor_dbfs": -62.0,
+          "clipping_ratio": 0.0,
+          "digital_silence": false,
+          "voiced_ms": 3200
+        },
+        "vad": {
+          "model_id": "vad_v5",
+          "threshold": 0.5,
+          "probe_threshold": 0.35,
+          "ceiling": 0.15,
+          "min_speech_ms": 250,
+          "speech_ms": 3000,
+          "speech_ratio": 0.242,
+          "max_prob": 0.95,
+          "mean_speech_prob": 0.91,
+          "segments": 2,
+          "longest_segment_ms": 2300,
+          "probe_speech_ms": 3000,
+          "probe_windows": 74
+        },
+        "transient": null,
+        "decode": {
+          "segments": 0,
+          "kept_segments": 0,
+          "suppressed_segments": 0,
+          "max_no_speech_prob": null,
+          "weighted_no_speech_prob": null,
+          "mean_avg_logprob": null,
+          "max_compression_ratio": null,
+          "language": null,
+          "language_probability": null,
+          "suppressed_text": "",
+          "phrase_matches": [],
+          "cross_check": false,
+          "veto": false
+        },
+        "params": {
+          "presence_threshold": 0.5,
+          "presence_min_speech_ms": 250,
+          "presence_min_silence_ms": 100,
+          "presence_pad_ms": 30,
+          "probe_threshold": 0.35,
+          "ceiling": 0.15,
+          "p5_no_speech_prob": 0.6,
+          "p5_avg_logprob": -1.0,
+          "p5_compression_ratio": 2.4,
+          "voicing_min_corr": 0.5,
+          "voicing_margin_db": 6,
+          "transient_max_span_ms": 96
+        },
+        "service": {
+          "version": "contract-sample",
+          "elapsed_ms": 842
+        }
+      }
+    }
+  }
+}

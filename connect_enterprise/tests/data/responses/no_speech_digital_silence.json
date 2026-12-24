@@ -1,0 +1,68 @@
+{
+  "description": "Rule D1: digital silence. The server suppressed text, so the body is empty.",
+  "headers": {
+    "llm_provider-x-gdo-speech-presence": "v=1;d=no_speech;c=0.99;r=digital_silence;s=1;sm=0;vp=0.00;pk=-120.0;ns=-"
+  },
+  "body": {
+    "text": "",
+    "language": "en",
+    "duration": 10.0,
+    "segments": [],
+    "speech_presence": {
+      "schema": "gdo.speech_presence/1",
+      "determination": "no_speech",
+      "confidence": 0.99,
+      "reason": "digital_silence",
+      "rule": "D1",
+      "decoded": false,
+      "text_suppressed": true,
+      "evidence": {
+        "audio": {
+          "duration_s": 12.4,
+          "sample_rate": 16000,
+          "rms_dbfs": -120.0,
+          "peak_dbfs": -120.0,
+          "noise_floor_dbfs": -120.0,
+          "clipping_ratio": 0.0,
+          "digital_silence": true,
+          "voiced_ms": 0
+        },
+        "vad": {
+          "model_id": "vad_v5",
+          "threshold": 0.5,
+          "probe_threshold": 0.35,
+          "ceiling": 0.15,
+          "min_speech_ms": 250,
+          "speech_ms": 0,
+          "speech_ratio": 0.0,
+          "max_prob": 0.0,
+          "mean_speech_prob": 0.0,
+          "segments": 0,
+          "longest_segment_ms": 0,
+          "probe_speech_ms": 0,
+          "probe_windows": 0
+        },
+        "transient": null,
+        "decode": null,
+        "params": {
+          "presence_threshold": 0.5,
+          "presence_min_speech_ms": 250,
+          "presence_min_silence_ms": 100,
+          "presence_pad_ms": 30,
+          "probe_threshold": 0.35,
+          "ceiling": 0.15,
+          "p5_no_speech_prob": 0.6,
+          "p5_avg_logprob": -1.0,
+          "p5_compression_ratio": 2.4,
+          "voicing_min_corr": 0.5,
+          "voicing_margin_db": 6,
+          "transient_max_span_ms": 96
+        },
+        "service": {
+          "version": "contract-sample",
+          "elapsed_ms": 842
+        }
+      }
+    }
+  }
+}

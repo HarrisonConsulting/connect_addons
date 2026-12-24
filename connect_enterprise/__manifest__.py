@@ -1,7 +1,7 @@
 # -*- encoding: utf-8 -*-
 {
     'name': 'Connect Enterprise',
-    'version': '19.0.1.3.1',
+    'version': '19.0.1.4.0',
     'author': 'Oduist, Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
     'license': 'Other proprietary',
@@ -19,6 +19,7 @@
         'views/res_config_settings_views.xml',
         'views/user.xml',
         'views/call.xml',
+        'views/voicemail.xml',
         'views/callflow.xml',
     ],
     'demo': [],

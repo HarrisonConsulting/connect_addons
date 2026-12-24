@@ -17,6 +17,12 @@ def _status_error(status):
         'gateway answered %s' % status, response=httpx.Response(status, request=request), body=None)
 
 
+def _raw(text):
+    """What with_raw_response.create returns: headers and parse()."""
+    return SimpleNamespace(headers={}, parse=lambda: SimpleNamespace(
+        segments=[SimpleNamespace(text=text)], duration=2.0))
+
+
 @tagged('post_install', '-at_install')
 class TestVoicemailFromRecording(TransactionCase):
 
@@ -26,8 +32,7 @@ class TestVoicemailFromRecording(TransactionCase):
         settings.set_param('openai_api_key', 'test-key')
         settings.set_param('card_guard', True)
         self.client = MagicMock()
-        self.client.audio.transcriptions.create.return_value = SimpleNamespace(
-            segments=[SimpleNamespace(text='call me back')], duration=2.0)
+        self.client.audio.transcriptions.with_raw_response.create.return_value = _raw('call me back')
         self.startPatcher(patch.object(
             type(settings), 'get_openai_client', autospec=True, return_value=self.client))
         Recording = type(self.env['connect.recording'])
@@ -57,7 +62,7 @@ class TestVoicemailFromRecording(TransactionCase):
         jobs = self.env['queue.job'].sudo().search(
             [('method_name', '=', '_transcribe_voicemail_job')])
         self.assertIn(self.call, jobs.mapped('records'))
-        self.client.audio.transcriptions.create.assert_not_called()
+        self.client.audio.transcriptions.with_raw_response.create.assert_not_called()
 
     def test_the_job_transcribes_from_the_recording(self):
         self._job()._transcribe_voicemail_job()
@@ -66,8 +71,8 @@ class TestVoicemailFromRecording(TransactionCase):
         self.assertEqual(self.fetch.call_args.args[0], self.recording)
 
     def test_a_502_is_retried_and_then_succeeds(self):
-        answer = self.client.audio.transcriptions.create.return_value
-        self.client.audio.transcriptions.create.side_effect = [_status_error(502), answer]
+        answer = self.client.audio.transcriptions.with_raw_response.create.return_value
+        self.client.audio.transcriptions.with_raw_response.create.side_effect = [_status_error(502), answer]
         with self.assertRaises(RetryableJobError):
             self._job()._transcribe_voicemail_job()
         self.assertFalse(self.call.voicemail_transcription_error)
@@ -75,28 +80,28 @@ class TestVoicemailFromRecording(TransactionCase):
         self.assertEqual(self.call.voicemail_transcript, 'call me back')
 
     def test_the_last_attempt_records_the_error(self):
-        self.client.audio.transcriptions.create.side_effect = _status_error(502)
+        self.client.audio.transcriptions.with_raw_response.create.side_effect = _status_error(502)
         with self.assertLogs('odoo.addons.connect.models.recording', 'WARNING'):
             self._job(retry=7)._transcribe_voicemail_job()
         self.assertIn('502', self.call.voicemail_transcription_error)
 
     def test_a_permanent_error_is_recorded_at_once(self):
-        self.client.audio.transcriptions.create.side_effect = _status_error(400)
+        self.client.audio.transcriptions.with_raw_response.create.side_effect = _status_error(400)
         with self.assertLogs('odoo.addons.connect.models.recording', 'WARNING'):
             self._job()._transcribe_voicemail_job()
         self.assertIn('400', self.call.voicemail_transcription_error)
 
     def test_the_transcript_of_a_job_is_masked(self):
-        self.client.audio.transcriptions.create.return_value = SimpleNamespace(
-            segments=[SimpleNamespace(text='my card is 4111 1111 1111 1111')])
+        self.client.audio.transcriptions.with_raw_response.create.return_value = _raw(
+            'my card is 4111 1111 1111 1111')
         with self.assertLogs('odoo.addons.connect.models.recording', 'WARNING'):
             self._job()._transcribe_voicemail_job()
         self.assertEqual(self.call.voicemail_transcript, 'my card is [card ending 1111]')
 
     def test_the_recording_waits_out_a_502(self):
         self.recording.write({'transcription_pending': True})
-        answer = self.client.audio.transcriptions.create.return_value
-        self.client.audio.transcriptions.create.side_effect = [_status_error(502), answer]
+        answer = self.client.audio.transcriptions.with_raw_response.create.return_value
+        self.client.audio.transcriptions.with_raw_response.create.side_effect = [_status_error(502), answer]
         self.env['connect.recording'].search(
             [('id', '!=', self.recording.id)]).write({'transcription_pending': False})
         with patch.object(self.env.cr, 'commit'), \
@@ -114,7 +119,7 @@ class TestVoicemailFromRecording(TransactionCase):
 
     def test_the_recording_records_the_error_on_the_last_attempt(self):
         self.recording.write({'transcription_attempts': 7})
-        self.client.audio.transcriptions.create.side_effect = _status_error(502)
+        self.client.audio.transcriptions.with_raw_response.create.side_effect = _status_error(502)
         with self.assertLogs('odoo.addons.connect.models.recording', 'WARNING'):
             self.recording.transcribe_recording('test-key', 'Summarize')
         self.assertIn('502', self.recording.transcription_error)
@@ -125,13 +130,13 @@ class TestVoicemailFromRecording(TransactionCase):
         self.recording.write({'transcript': 'call me back after lunch'})
         self._job()._transcribe_voicemail_job()
         self.assertEqual(self.call.voicemail_transcript, 'call me back after lunch')
-        self.client.audio.transcriptions.create.assert_not_called()
+        self.client.audio.transcriptions.with_raw_response.create.assert_not_called()
 
     def test_the_job_waits_while_the_recording_is_queued(self):
         self.recording.write({'transcription_pending': True})
         with self.assertRaises(RetryableJobError):
             self._job()._transcribe_voicemail_job()
-        self.client.audio.transcriptions.create.assert_not_called()
+        self.client.audio.transcriptions.with_raw_response.create.assert_not_called()
         self._job(retry=7)._transcribe_voicemail_job()
         self.assertEqual(self.call.voicemail_transcript, 'call me back')
 
@@ -141,13 +146,13 @@ class TestVoicemailFromRecording(TransactionCase):
         self.assertFalse(self.call.voicemail_recording_id)
         self._job()._transcribe_voicemail_job()
         self.assertEqual(self.call.voicemail_transcript, 'kept on the call')
-        self.client.audio.transcriptions.create.assert_not_called()
+        self.client.audio.transcriptions.with_raw_response.create.assert_not_called()
 
     def test_a_transcribed_voicemail_is_not_transcribed_again(self):
         self._job()._transcribe_voicemail_job()
         self.call.write({'voicemail_url': self.call.voicemail_url})
         self._job()._transcribe_voicemail_job()
-        self.client.audio.transcriptions.create.assert_called_once()
+        self.client.audio.transcriptions.with_raw_response.create.assert_called_once()
 
     def test_a_new_voicemail_on_the_call_is_transcribed_afresh(self):
         self._job()._transcribe_voicemail_job()

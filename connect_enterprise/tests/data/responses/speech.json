@@ -1,0 +1,111 @@
+{
+  "description": "Rule D2: speech with kept text, determination in the body.",
+  "headers": {
+    "llm_provider-x-gdo-speech-presence": "v=1;d=speech;c=0.91;r=speech;s=0;sm=4310;vp=0.97;pk=-8.4;ns=0.04"
+  },
+  "body": {
+    "text": " Hi, this is Dana calling about the invoice. Please call me back.",
+    "language": "en",
+    "duration": 12.4,
+    "segments": [
+      {
+        "id": 0,
+        "seek": 0,
+        "start": 0.0,
+        "end": 3.2,
+        "text": " Hi, this is Dana calling about the invoice.",
+        "tokens": [
+          50364
+        ],
+        "temperature": 0.0,
+        "avg_logprob": -0.2,
+        "compression_ratio": 1.1,
+        "no_speech_prob": 0.02
+      },
+      {
+        "id": 1,
+        "seek": 0,
+        "start": 3.2,
+        "end": 6.1,
+        "text": " Please call me back.",
+        "tokens": [
+          50365
+        ],
+        "temperature": 0.0,
+        "avg_logprob": -0.2,
+        "compression_ratio": 1.1,
+        "no_speech_prob": 0.02
+      }
+    ],
+    "speech_presence": {
+      "schema": "gdo.speech_presence/1",
+      "determination": "speech",
+      "confidence": 0.91,
+      "reason": "speech",
+      "rule": "D2",
+      "decoded": true,
+      "text_suppressed": false,
+      "evidence": {
+        "audio": {
+          "duration_s": 12.4,
+          "sample_rate": 16000,
+          "rms_dbfs": -31.0,
+          "peak_dbfs": -8.4,
+          "noise_floor_dbfs": -62.0,
+          "clipping_ratio": 0.0,
+          "digital_silence": false,
+          "voiced_ms": 3200
+        },
+        "vad": {
+          "model_id": "vad_v5",
+          "threshold": 0.5,
+          "probe_threshold": 0.35,
+          "ceiling": 0.15,
+          "min_speech_ms": 250,
+          "speech_ms": 4310,
+          "speech_ratio": 0.348,
+          "max_prob": 0.97,
+          "mean_speech_prob": 0.91,
+          "segments": 2,
+          "longest_segment_ms": 2300,
+          "probe_speech_ms": 4310,
+          "probe_windows": 74
+        },
+        "transient": null,
+        "decode": {
+          "segments": 2,
+          "kept_segments": 2,
+          "suppressed_segments": 0,
+          "max_no_speech_prob": 0.04,
+          "weighted_no_speech_prob": 0.03,
+          "mean_avg_logprob": -0.21,
+          "max_compression_ratio": 1.2,
+          "language": "en",
+          "language_probability": 0.99,
+          "suppressed_text": "",
+          "phrase_matches": [],
+          "cross_check": false,
+          "veto": false
+        },
+        "params": {
+          "presence_threshold": 0.5,
+          "presence_min_speech_ms": 250,
+          "presence_min_silence_ms": 100,
+          "presence_pad_ms": 30,
+          "probe_threshold": 0.35,
+          "ceiling": 0.15,
+          "p5_no_speech_prob": 0.6,
+          "p5_avg_logprob": -1.0,
+          "p5_compression_ratio": 2.4,
+          "voicing_min_corr": 0.5,
+          "voicing_margin_db": 6,
+          "transient_max_span_ms": 96
+        },
+        "service": {
+          "version": "contract-sample",
+          "elapsed_ms": 842
+        }
+      }
+    }
+  }
+}

@@ -27,10 +27,12 @@ class TestOutgoingDialAndCredentialList(VoiceTelTestCommon):
             {'is_default': False})
         cls.env['connect.voicetel.outgoing_callerid'].create({
             'friendly_name': 'Main', 'number': '+14845550178',
+            'callerid_type': 'number', 'sid': 'PN14845550178',
             'is_default': True})
         cls.domain = cls.Domain.with_context(no_voicetel_create=True).create({
             'friendly_name': 'cl-test', 'subdomain': 'cltest',
-            'sid': 'SD' + '1' * 32, 'cred_list_sid': 'CL' + '1' * 32})
+            'sid': 'SD' + '1' * 32, 'cred_list_sid': 'CL' + '1' * 32,
+            'delete_protection': False})
 
     def test_external_route_dial_answers_on_bridge(self):
         xml = self.Settings.voicetel_external_call_route(
@@ -93,6 +95,14 @@ class TestOutgoingDialAndCredentialList(VoiceTelTestCommon):
                 credential_list_mappings=[mapped])
         return client
 
+    def _contents_answer(self, *sids):
+        """The answer as the carrier gives it: a ``contents`` key the SDK does not map,
+        passed through the SDK's own parsing."""
+        from voiceml.models.sip import SipCredentialListMappingList
+        return SipCredentialListMappingList.model_validate({'contents': [
+            {'sid': sid, 'friendly_name': 'x', 'account_sid': 'AC1',
+             'date_created': None, 'date_updated': None} for sid in sids]})
+
     def _unlink(self, client, domain=None):
         domain = domain or self.domain
         with patch.object(type(self.Settings), 'get_voicetel_client', return_value=client), \
@@ -109,6 +119,8 @@ class TestOutgoingDialAndCredentialList(VoiceTelTestCommon):
         other = self.Domain.with_context(no_voicetel_create=True).create({
             'friendly_name': 'cl-other', 'subdomain': 'clother',
             'sid': 'SD' + '2' * 32, 'cred_list_sid': 'CL' + '1' * 32})
+        # Compute its stored name now, before the unlink patches every setting to True.
+        self.env.flush_all()
         client = self._unlink_client()
         self._unlink(client)
         client.sip.domains.delete.assert_called_once()
@@ -133,3 +145,34 @@ class TestOutgoingDialAndCredentialList(VoiceTelTestCommon):
         with self.assertRaises(ValidationError):
             self._unlink(client)
         client.sip.domains.delete.assert_not_called()
+
+    def test_a_contents_answer_is_read_as_mapped_lists(self):
+        from odoo.addons.connect_voicetel.models.domain import _mapped_list_sids
+        self.assertEqual(_mapped_list_sids(self._contents_answer('CLa', 'CLb', 'CLa')), ['CLa', 'CLb'])
+        self.assertEqual(_mapped_list_sids(SimpleNamespace(
+            credential_list_mappings=[SimpleNamespace(sid='CLc')])), ['CLc'])
+        self.assertEqual(_mapped_list_sids(SimpleNamespace(credential_list_mappings=[])), [])
+
+    def test_unlink_keeps_a_list_a_remote_domain_maps_when_the_carrier_answers_contents(self):
+        client = self._unlink_client(remote_domain_sids=['SD' + '8' * 32])
+        for kind in (client.sip.domains.auth.registrations, client.sip.domains.auth.calls):
+            kind.credential_list_mappings.return_value.list.return_value = \
+                self._contents_answer(self.domain.cred_list_sid)
+        self._unlink(client)
+        client.sip.domains.delete.assert_called_once()
+        client.sip.credential_lists.delete.assert_not_called()
+
+    def test_adopting_a_domain_keeps_the_list_the_carrier_already_maps(self):
+        client = MagicMock()
+        client.sip.domains.iter.return_value = [SimpleNamespace(
+            sid='SD' + '7' * 32, domain_name=self.domain.domain_name)]
+        for kind in (client.sip.domains.auth.registrations, client.sip.domains.auth.calls):
+            kind.credential_list_mappings.return_value.list.return_value = \
+                self._contents_answer('CL' + '6' * 32)
+        client.sip.credential_lists.credentials.return_value.iter.return_value = []
+        with patch.object(type(self.Domain), 'update_voicetel_domain'):
+            self.domain._import_existing_domain_by_name(client)
+        self.assertEqual(self.domain.cred_list_sid, 'CL' + '6' * 32)
+        client.sip.credential_lists.create.assert_not_called()
+        for kind in (client.sip.domains.auth.registrations, client.sip.domains.auth.calls):
+            kind.credential_list_mappings.return_value.create.assert_not_called()

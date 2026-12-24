@@ -29,6 +29,24 @@ def _domain_taken(error):
         error.code == 21631 or error.status_code == 409)
 
 
+def _mapped_list_sids(listing):
+    """SIDs of the credential lists a mappings answer names, in order.
+
+    The carrier answers with a ``contents`` key, which the SDK's own
+    ``credential_list_mappings`` attribute does not read, so that attribute is
+    empty for every real account. Both are read, and a mapping's SID is the
+    credential list's SID.
+    """
+    items = list(getattr(listing, 'credential_list_mappings', None) or [])
+    items += (getattr(listing, 'model_extra', None) or {}).get('contents') or []
+    sids = []
+    for item in items:
+        sid = item.get('sid') if isinstance(item, dict) else getattr(item, 'sid', None)
+        if sid and sid not in sids:
+            sids.append(sid)
+    return sids
+
+
 class Domain(models.Model):
     _name = "connect.voicetel.domain"
     _rec_name = "friendly_name"
@@ -234,16 +252,17 @@ class Domain(models.Model):
                     "account. Please choose a different label.".format(
                         self.domain_name)
                 )
-            register_mappings = client.sip.domains.auth.registrations \
-                .credential_list_mappings(matching_domain.sid).list().credential_list_mappings
-            calls_mappings = client.sip.domains.auth.calls \
-                .credential_list_mappings(matching_domain.sid).list().credential_list_mappings
+            register_mappings = _mapped_list_sids(
+                client.sip.domains.auth.registrations
+                .credential_list_mappings(matching_domain.sid).list())
+            calls_mappings = _mapped_list_sids(
+                client.sip.domains.auth.calls
+                .credential_list_mappings(matching_domain.sid).list())
             cred_list_sid = None
             if register_mappings:
-                # The mapping SID is the credential list SID.
-                cred_list_sid = register_mappings[0].sid
+                cred_list_sid = register_mappings[0]
             elif calls_mappings:
-                cred_list_sid = calls_mappings[0].sid
+                cred_list_sid = calls_mappings[0]
             if not cred_list_sid:
                 credential_list = self._voicetel_credential_list(
                     client, matching_domain.sid)
@@ -388,9 +407,8 @@ class Domain(models.Model):
             for domain in client.sip.domains.iter():
                 for scope in (client.sip.domains.auth.registrations,
                               client.sip.domains.auth.calls):
-                    mappings = scope.credential_list_mappings(
-                        domain.sid).list().credential_list_mappings
-                    if any(mapping.sid == list_sid for mapping in mappings):
+                    if list_sid in _mapped_list_sids(
+                            scope.credential_list_mappings(domain.sid).list()):
                         return True
         except Exception:
             logger.warning('VoiceTel credential list %s kept: mappings unreadable', list_sid)

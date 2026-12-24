@@ -7,6 +7,7 @@ from xml.etree import ElementTree
 
 from werkzeug.exceptions import NotFound
 
+from odoo.exceptions import AccessError
 from odoo.tests import TransactionCase, tagged
 
 from odoo.addons.connect_grandstream.controllers import screensaver
@@ -62,6 +63,25 @@ class TestGrandstreamScreensaver(TransactionCase):
         with self.assertRaises(NotFound) as caught:
             self._dispatch(method_name, record_id, remote_addr, host)
         return caught.exception
+
+    def test_slide_needs_a_file_the_user_can_read(self):
+        _endpoint, slide = self._playlist()
+        user = self.env['res.users'].create({
+            'name': 'Slide Editor',
+            'login': 'grandstream_slide_editor',
+            'group_ids': [(6, 0, [
+                self.env.ref('base.group_user').id,
+                self.env.ref('connect.group_user').id,
+            ])],
+        })
+        hidden = self.env['ir.attachment'].create({
+            'name': 'private.jpg',
+            'datas': base64.b64encode(TINY_JPEG),
+            'mimetype': 'image/jpeg',
+            'type': 'binary',
+        })
+        with self.assertRaises(AccessError):
+            slide.with_user(user).write({'attachment_id': hidden.id})
 
     def test_empty_allowlist_does_not_serve(self):
         endpoint, slide = self._playlist()

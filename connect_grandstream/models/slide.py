@@ -74,6 +74,9 @@ class GrandstreamSlide(models.Model):
     def _check_attachment_image(self):
         for slide in self:
             attachment = slide.attachment_id
+            # The playlist route reads the file with elevated rights, so the
+            # person choosing it must be allowed to read it.
+            attachment.sudo(False).check_access('read')
             if attachment.mimetype not in IMAGE_MIMETYPES:
                 raise ValidationError("Screensaver images must be JPEG or PNG.")
             if (attachment.file_size or 0) > MAX_IMAGE_BYTES:

@@ -21,6 +21,18 @@ class Call(models.Model):
     voicemail_transcript = fields.Text(help='Text transcript of the voicemail.')
     voicemail_transcription_error = fields.Char(help='Why the voicemail could not be transcribed.')
 
+    def write(self, vals):
+        """A call given a different voicemail drops the transcript of the one before."""
+        replaced = self.browse()
+        if 'voicemail_url' in vals:
+            replaced = self.filtered(lambda call: call.voicemail_url != vals['voicemail_url'])
+        result = super().write(vals)
+        stale = {name: False for name in ('voicemail_transcript', 'voicemail_transcription_error')
+                 if name not in vals}
+        if replaced and stale:
+            super(Call, replaced).write(stale)
+        return result
+
     @api.constrains('voicemail_url')
     def _auto_transcribe_voicemail(self):
         """Queue the transcription of each new voicemail."""
@@ -62,7 +74,8 @@ class Call(models.Model):
     def action_transcribe(self):
         """Extend to handle voicemail transcription and summary."""
         self.ensure_one()
-        if self.voicemail_url and (not self.recording or self.voicemail_transcription_error):
+        if self.voicemail_url and (not self.recording or self.voicemail_recording_id
+                                   or self.voicemail_transcription_error):
             self.transcribe_voicemail()
             if self.voicemail_transcript:
                 self._summarize_voicemail()

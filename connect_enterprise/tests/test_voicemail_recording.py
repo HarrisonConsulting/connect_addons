@@ -148,3 +148,22 @@ class TestVoicemailFromRecording(TransactionCase):
         self.call.write({'voicemail_url': self.call.voicemail_url})
         self._job()._transcribe_voicemail_job()
         self.client.audio.transcriptions.create.assert_called_once()
+
+    def test_a_new_voicemail_on_the_call_is_transcribed_afresh(self):
+        self._job()._transcribe_voicemail_job()
+        self.assertEqual(self.call.voicemail_transcript, 'call me back')
+        recording = self.env['connect.recording'].with_context(skip_transcription=True).create(
+            {'status': 'completed', 'call': self.call.id, 'transcript': 'a second message'})
+        self.call.write({'voicemail_url': '/connect/recording/%d' % recording.id,
+                         'voicemail_recording_id': recording.id})
+        self.assertFalse(self.call.voicemail_transcript)
+        self._job()._transcribe_voicemail_job()
+        self.assertEqual(self.call.voicemail_transcript, 'a second message')
+
+    def test_the_transcribe_button_fills_the_voicemail_of_a_recording(self):
+        self.recording.write({'transcript': 'from the button'})
+        self.client.chat.completions.create.return_value = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content='Asks for a call back.'))],
+            usage=None)
+        self.call.action_transcribe()
+        self.assertEqual(self.call.voicemail_transcript, 'from the button')

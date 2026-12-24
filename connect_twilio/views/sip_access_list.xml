@@ -96,6 +96,7 @@
         </field>
     </record>
     <record id="sip_access_list_action" model="ir.actions.act_window">
+        <field name="path">sip-access-list-action</field>
         <field name="name">SIP IP access lists</field>
         <field name="res_model">connect.twilio.sip.access.list</field>
         <field name="view_mode">list,form</field>

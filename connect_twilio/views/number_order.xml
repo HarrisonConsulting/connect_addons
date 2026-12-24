@@ -219,6 +219,7 @@
         </field>
     </record>
     <record id="number_order_action" model="ir.actions.act_window">
+        <field name="path">number-order-action</field>
         <field name="name">Number orders</field>
         <field name="res_model">connect.twilio.number.order</field>
         <field name="view_mode">list,form</field>

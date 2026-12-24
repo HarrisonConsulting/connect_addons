@@ -180,6 +180,7 @@
         </field>
     </record>
     <record id="action_twilio_insights_reports" model="ir.actions.act_window">
+        <field name="path">twilio-insights-reports</field>
         <field name="name">Voice reports</field>
         <field name="res_model">connect.twilio.insights.report</field>
         <field name="view_mode">list,form</field>

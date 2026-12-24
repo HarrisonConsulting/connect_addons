@@ -141,6 +141,7 @@
     </record>
 
     <record id="byoc_route_action" model="ir.actions.act_window">
+        <field name="path">byoc-route-action</field>
         <field name="name">BYOC carrier routes</field>
         <field name="res_model">connect.twilio.byoc.route</field>
         <field name="view_mode">list,form</field>

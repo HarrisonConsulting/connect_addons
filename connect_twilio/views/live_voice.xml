@@ -126,11 +126,13 @@
         </field>
     </record>
     <record id="live_profiles_action" model="ir.actions.act_window">
+        <field name="path">live-profiles-action</field>
         <field name="name">Live voice profiles</field>
         <field name="res_model">connect.twilio.voice.profile</field>
         <field name="view_mode">list,form</field>
     </record>
     <record id="live_sessions_action" model="ir.actions.act_window">
+        <field name="path">live-sessions-action</field>
         <field name="name">Live voice sessions</field>
         <field name="res_model">connect.twilio.voice.session</field>
         <field name="view_mode">list,form</field>

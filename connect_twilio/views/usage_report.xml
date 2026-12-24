@@ -113,6 +113,7 @@
         </field>
     </record>
     <record id="usage_report_action" model="ir.actions.act_window">
+        <field name="path">usage-report-action</field>
         <field name="name">Usage reports</field>
         <field name="res_model">connect.twilio.usage.report</field>
         <field name="view_mode">list,form</field>

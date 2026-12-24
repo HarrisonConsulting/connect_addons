@@ -151,11 +151,13 @@
         </field>
     </record>
     <record id="event_stream_action" model="ir.actions.act_window">
+        <field name="path">event-stream-action</field>
         <field name="name">Event Streams</field>
         <field name="res_model">connect.twilio.event.stream</field>
         <field name="view_mode">list,form</field>
     </record>
     <record id="stream_event_action" model="ir.actions.act_window">
+        <field name="path">stream-event-action</field>
         <field name="name">Stream events</field>
         <field name="res_model">connect.twilio.stream.event</field>
         <field name="view_mode">list,form</field>

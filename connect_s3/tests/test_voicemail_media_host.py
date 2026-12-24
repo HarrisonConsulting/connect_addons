@@ -18,7 +18,7 @@ class TestVoicemailMediaHost(TransactionCase):
         with patch.object(type(settings), 'get_s3_client', return_value=s3), \
                 patch.object(type(settings), '_s3_object_verified', return_value=False), \
                 patch.object(type(settings), '_is_trusted_media_url', return_value=False), \
-                patch('odoo.addons.connect_s3.models.call.requests.get') as get:
+                patch('odoo.addons.connect_s3.models.call.fetch_trusted_media') as get:
             call._store_voicemail_as_attachment()
             call._migrate_voicemail_to_s3(settings)
         get.assert_not_called()

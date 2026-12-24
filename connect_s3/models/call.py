@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 import base64
 import logging
-import requests
 from io import BytesIO
 from botocore.exceptions import BotoCoreError, ClientError
 from odoo import fields, models
+from odoo.addons.connect.models.carrier_copy import redact_urls
+from odoo.addons.connect.models.media_fetch import RECORDING_MAX_BYTES, fetch_trusted_media
 
 logger = logging.getLogger(__name__)
 
@@ -40,27 +41,20 @@ class Call(models.Model):
             self.write({'voicemail_s3_key': key})
             logger.info('Voicemail already in S3, adopted: %s/%s', bucket, key)
             return
-        from odoo.addons.connect.models.settings import HTTP_DOWNLOAD_TIMEOUT
-        # Credentials come from the recording's own provider, resolved by
-        # its host -- never a fixed provider's token sent to another
-        # provider's media host.
-        if not self.env['connect.settings'].sudo()._is_trusted_media_url(self.voicemail_url):
+        if not settings._is_trusted_media_url(self.voicemail_url):
             logger.warning(
                 'Voicemail %s not fetched: media host is not trusted', self.id)
             return
-        auth = self.env['connect.settings'].sudo()._get_media_auth(self.voicemail_url)
-        response = requests.get(
-            self.voicemail_url, auth=auth,
-            timeout=HTTP_DOWNLOAD_TIMEOUT,
-        )
-        response.raise_for_status()
+        audio, _content_type = fetch_trusted_media(
+            settings, self.voicemail_url, max_bytes=RECORDING_MAX_BYTES)
         try:
             s3.upload_fileobj(
-                BytesIO(response.content), bucket, key,
+                BytesIO(audio), bucket, key,
                 ExtraArgs={'ContentType': 'audio/mpeg'},
             )
         except (ClientError, BotoCoreError) as e:
-            logger.error('S3 upload failed for voicemail %s, falling back to attachment: %s', self.id, e)
+            logger.error('S3 upload failed for voicemail %s, falling back to attachment: %s',
+                         self.id, redact_urls(str(e)))
             return super()._store_voicemail_as_attachment()
         # Voicemail audio is not deleted at the carrier here: no provider
         # records voicemail_sid, so there is no carrier copy this code can name.
@@ -143,21 +137,12 @@ class Call(models.Model):
         if self.voicemail_attachment_id:
             audio = base64.b64decode(self.voicemail_attachment_id.sudo().datas)
         else:
-            from odoo.addons.connect.models.settings import HTTP_DOWNLOAD_TIMEOUT
-            # Credentials come from the recording's own provider, resolved
-            # by its host -- never a fixed provider's token sent to another
-            # provider's media host.
-            if not self.env['connect.settings'].sudo()._is_trusted_media_url(self.voicemail_url):
+            if not settings._is_trusted_media_url(self.voicemail_url):
                 logger.warning(
                     'Voicemail %s not migrated: media host is not trusted', self.id)
                 return
-            auth = self.env['connect.settings'].sudo()._get_media_auth(self.voicemail_url)
-            resp = requests.get(
-                self.voicemail_url, auth=auth,
-                timeout=HTTP_DOWNLOAD_TIMEOUT,
-            )
-            resp.raise_for_status()
-            audio = resp.content
+            audio, _content_type = fetch_trusted_media(
+                settings, self.voicemail_url, max_bytes=RECORDING_MAX_BYTES)
 
         s3.upload_fileobj(BytesIO(audio), bucket, key, ExtraArgs={'ContentType': 'audio/mpeg'})
 

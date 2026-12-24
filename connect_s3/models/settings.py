@@ -5,6 +5,7 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from odoo import _, fields, models
 from odoo.exceptions import UserError
+from odoo.addons.connect.models.carrier_copy import redact_urls
 
 logger = logging.getLogger(__name__)
 
@@ -114,7 +115,7 @@ class Settings(models.Model):
                 rec._migrate_to_s3(settings)
                 processed += 1
             except Exception as e:
-                logger.error('S3 migration failed for recording %s: %s', rec.id, e)
+                logger.error('S3 migration failed for recording %s: %s', rec.id, redact_urls(str(e)))
 
         remaining = limit - processed
         if remaining > 0:
@@ -127,6 +128,7 @@ class Settings(models.Model):
                     call._migrate_voicemail_to_s3(settings)
                     processed += 1
                 except Exception as e:
-                    logger.error('S3 migration failed for voicemail call %s: %s', call.id, e)
+                    logger.error('S3 migration failed for voicemail call %s: %s',
+                                 call.id, redact_urls(str(e)))
 
         return processed

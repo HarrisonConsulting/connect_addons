@@ -92,12 +92,13 @@ class Report(models.Model):
         require_admin(self, 'read')
         for rec in self:
             rec.json_file = rec.csv_file = rec.csv_name = rec.json_name = False
-            if (rec.state == 'ready' and rec.payload and rec.expires and rec.expires > fields.Datetime.now()):
+            payload = rec.sudo().payload
+            if (rec.state == 'ready' and payload and rec.expires and rec.expires > fields.Datetime.now()):
                 rec._account()
-                rec.json_file = binary_value(rec.payload.encode())
+                rec.json_file = binary_value(payload.encode())
                 rec.json_name = rec.report_id + '.json'
                 if rec.kind != 'account':
-                    rec.csv_file = binary_value(phone_csv(rec.payload).encode())
+                    rec.csv_file = binary_value(phone_csv(payload).encode())
                     rec.csv_name = rec.report_id + '.csv'
 
     def _request_body(self):

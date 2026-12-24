@@ -98,10 +98,11 @@
     </record>
 
     <record id="action_twilio_messaging_consent" model="ir.actions.act_window">
+        <field name="path">twilio-messaging-consent</field>
         <field name="name">Messaging consent</field>
         <field name="res_model">connect.twilio.messaging.consent</field>
         <field name="view_mode">list,form</field>
     </record>
-    <menuitem id="menu_twilio_messaging_consent" name="Messaging consent" parent="menu_twilio_messages"
+    <menuitem id="menu_twilio_messaging_consent" name="Messaging consent" parent="menu_connect_twilio"
               groups="connect.group_admin" action="action_twilio_messaging_consent" sequence="68"/>
 </odoo>

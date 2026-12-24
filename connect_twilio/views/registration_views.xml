@@ -164,5 +164,5 @@
         <field name="code">action = model.open_settings_form("connect_twilio.connect_settings_form_twilio_registrations", "US messaging registrations")</field>
     </record>
     <menuitem id="menu_twilio_registrations" name="US messaging registrations"
-              parent="menu_twilio_messages" groups="connect.group_admin" action="twilio_registrations_action" sequence="69"/>
+              parent="menu_connect_twilio" groups="connect.group_admin" action="twilio_registrations_action" sequence="69"/>
 </odoo>

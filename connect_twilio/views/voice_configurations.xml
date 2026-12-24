@@ -113,12 +113,13 @@
         </field>
     </record>
     <record id="twilio_voice_profiles_action" model="ir.actions.act_window">
+        <field name="path">twilio-voice-profiles-action</field>
         <field name="name">Voice configurations</field>
         <field name="res_model">connect.twilio.recording.configuration</field>
         <field name="view_mode">list,form</field>
     </record>
     <menuitem id="twilio_voice_profiles_menu" name="Voice configurations" sequence="72"
-              parent="menu_twilio_config" groups="connect.group_admin" action="twilio_voice_profiles_action"/>
+              parent="menu_connect_twilio" groups="connect.group_admin" action="twilio_voice_profiles_action"/>
     <record id="twilio_capture_profiles_settings" model="ir.ui.view">
         <field name="name">connect.settings.twilio.capture</field>
         <field name="model">connect.settings</field>

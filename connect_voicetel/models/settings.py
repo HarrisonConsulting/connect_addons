@@ -30,6 +30,7 @@ VOICETEL_PROTECTED_FIELDS = [
 # VoiceML's public API host, and the suffix tenant SIP domains live
 # under: the registrar only authenticates *.vml.voice.tel names (ADR-066
 # decision 9). Shared with the migration through ..tools.
+DEFAULT_VOICETEL_NUMBERS_HOST = 'api.voicetel.com'
 DEFAULT_VOICETEL_STUN_SERVER = 'stun:stun.l.google.com:19302'
 # The SIP over WebSocket listener is tied to the SIP domain:
 # wss://<domain_name>:8443 (VoiceML Phone uses the same address).
@@ -67,6 +68,14 @@ class Settings(models.Model):
     # the controllers reads the key via sudo() and is not affected.
     voicetel_api_key = fields.Char(groups="base.group_erp_manager")
     display_voicetel_api_key = fields.Char()
+    # The numbers and messaging key is a different credential from the
+    # VoiceML key. The same rule applies: never grant it to
+    # connect.group_webhook. It lives only in the connect_voicetel.rest_api_key
+    # parameter, so get_param reads it there and the field has no column.
+    voicetel_rest_api_key = fields.Char(
+        string='VoiceTel Numbers and Messaging Key', groups="base.group_erp_manager", store=False,
+        help='Bearer key for the numbers and messaging API. Create it in your '
+             'VoiceTel account. It is not the VoiceML key.')
     # The API key is sent to the API host and the browser registers under
     # the suffix: system administrators only, held to VoiceTel's zones.
     voicetel_api_host = fields.Char(
@@ -74,6 +83,12 @@ class Settings(models.Model):
         groups='base.group_system',
         help='Hostname of the VoiceML REST API, without scheme or path. '
              'Must be under voicetel.com unless the system parameter '
+             'connect.voicetel_allow_custom_host is set.')
+    voicetel_numbers_host = fields.Char(
+        string='VoiceTel Numbers and Messaging Host', default=DEFAULT_VOICETEL_NUMBERS_HOST,
+        required=True, groups='base.group_system',
+        help='Hostname of the numbers and messaging API, without scheme or '
+             'path. Must be under voicetel.com unless the system parameter '
              'connect.voicetel_allow_custom_host is set.')
     voicetel_sip_suffix = fields.Char(
         string='VoiceTel SIP Domain Suffix', default=DEFAULT_VOICETEL_SIP_SUFFIX,
@@ -125,12 +140,13 @@ class Settings(models.Model):
         return bool(self.env['ir.config_parameter'].sudo().get_param(
             'connect.voicetel_allow_custom_host'))
 
-    @api.constrains('voicetel_api_host', 'voicetel_sip_suffix')
+    @api.constrains('voicetel_api_host', 'voicetel_numbers_host', 'voicetel_sip_suffix')
     def _check_voicetel_hosts(self):
         if self._voicetel_custom_host_allowed():
             return
         for rec in self.sudo():
             for fname, zone in (('voicetel_api_host', API_HOST_ZONE),
+                                ('voicetel_numbers_host', API_HOST_ZONE),
                                 ('voicetel_sip_suffix', SIP_SUFFIX_ZONE)):
                 raw = rec[fname]
                 if not raw:
@@ -156,6 +172,22 @@ class Settings(models.Model):
                 'VoiceTel API host %s is not under %s; using %s',
                 host, API_HOST_ZONE, DEFAULT_VOICETEL_API_HOST)
             return DEFAULT_VOICETEL_API_HOST
+        return host
+
+    @api.model
+    def _voicetel_numbers_host(self):
+        """Bare numbers and messaging hostname; the default when the stored one is unusable.
+
+        Re-checked on every read because the bearer key is sent to it.
+        """
+        host = normalize_host(self.sudo().get_param('voicetel_numbers_host'))
+        if not host:
+            return DEFAULT_VOICETEL_NUMBERS_HOST
+        if not (in_zone(host, API_HOST_ZONE) or self._voicetel_custom_host_allowed()):
+            logger.warning(
+                'VoiceTel REST host %s is not under %s; using %s',
+                host, API_HOST_ZONE, DEFAULT_VOICETEL_NUMBERS_HOST)
+            return DEFAULT_VOICETEL_NUMBERS_HOST
         return host
 
     @api.model

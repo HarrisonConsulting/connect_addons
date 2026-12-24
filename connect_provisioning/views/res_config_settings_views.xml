@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="res_config_settings_view_form_provisioning" model="ir.ui.view">
+        <field name="name">res.config.settings.view.form.inherit.connect.provisioning</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="connect.res_config_settings_view_form_connect"/>
+        <field name="arch" type="xml">
+            <xpath expr="//app[@name='connect']" position="inside">
+                <block title="Numbers and texting" name="connect_provisioning_settings">
+                    <setting string="Monthly cap"
+                             help="The most numbers and texting registration may spend in a month. Empty refuses every priced request.">
+                        <field name="connect_provisioning_currency_id" invisible="1"/>
+                        <field name="connect_provisioning_monthly_cap"/>
+                    </setting>
+                    <setting string="Texting privacy page"
+                             help="The privacy page the texting campaigns cite. Empty uses the published texting privacy disclosure.">
+                        <field name="connect_sms_privacy_url" placeholder="https://"/>
+                    </setting>
+                    <setting string="Texting terms page"
+                             help="Your own texting terms page. Empty uses the published texting program terms.">
+                        <field name="connect_sms_terms_url" placeholder="https://"/>
+                    </setting>
+                    <setting string="Calling terms page"
+                             help="Your own calling and recording terms page. Empty uses the published calling terms.">
+                        <field name="connect_call_terms_url" placeholder="https://"/>
+                    </setting>
+                </block>
+            </xpath>
+        </field>
+    </record>
+</odoo>

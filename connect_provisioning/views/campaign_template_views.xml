@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_provisioning_campaign_template_form" model="ir.ui.view">
+        <field name="name">connect.provisioning.campaign.template.form</field>
+        <field name="model">connect.provisioning.campaign.template</field>
+        <field name="arch" type="xml">
+            <form string="Campaign template">
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="name" placeholder="Customer care"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="use_case"/>
+                            <field name="sequence"/>
+                        </group>
+                        <group>
+                            <field name="frequency_text"/>
+                            <field name="scrutiny_note"/>
+                        </group>
+                    </group>
+                    <group name="texts" string="Texts">
+                        <field name="description_tmpl"/>
+                        <field name="message_flow_tmpl"/>
+                        <field name="sample_tmpl_1"/>
+                        <field name="sample_tmpl_2"/>
+                        <field name="sample_tmpl_3"/>
+                        <field name="help_tmpl"/>
+                        <field name="optout_tmpl"/>
+                        <field name="optin_tmpl"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_provisioning_campaign_template_list" model="ir.ui.view">
+        <field name="name">connect.provisioning.campaign.template.list</field>
+        <field name="model">connect.provisioning.campaign.template</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="use_case"/>
+                <field name="scrutiny_note"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_provisioning_campaign_template" model="ir.actions.act_window">
+        <field name="path">provisioning-campaign-template</field>
+        <field name="name">Campaign templates</field>
+        <field name="res_model">connect.provisioning.campaign.template</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

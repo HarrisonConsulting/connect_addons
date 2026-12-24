@@ -1,13 +1,16 @@
 # -*- coding: utf-8 -*-
 from odoo import api, fields, models
 
-# Where Settings keeps the account. get_param, so Vault can hold the key. The old
-# column and connect.voicetel_* mirror stay as they are and are read only when
-# there is no parameter here, so a row left from before can win; the status on
-# Settings says which one is in use.
+# Where Settings keeps the account. get_param, so Vault can hold the keys. For the
+# account SID and the VoiceML key the old column and connect.voicetel_* mirror
+# stay as they are and are read only when there is no parameter here, so a row
+# left from before can win; the status on Settings says which one is in use. The
+# numbers and messaging key has only the parameter.
+REST_KEY = 'voicetel_rest_api_key'
 PARAMETERS = {
     'voicetel_account_sid': 'connect_voicetel.account_sid',
     'voicetel_api_key': 'connect_voicetel.api_key',
+    REST_KEY: 'connect_voicetel.rest_api_key',
 }
 
 
@@ -47,6 +50,12 @@ class VoiceTelCredentials(models.Model):
         return super()._read_icp(param)
 
     @api.model
+    def _voicetel_parameter_saved(self, param):
+        """Whether a filled parameter row exists for PARAM. Never reads a value or calls Vault."""
+        return bool(self.env['ir.config_parameter'].sudo().search_count(
+            [('key', '=', PARAMETERS[param]), ('value', '!=', False)], limit=1))
+
+    @api.model
     def _voicetel_credential_source(self, param):
         """Where a reader finds PARAM: 'parameter', 'both', 'legacy' or False.
 
@@ -54,8 +63,7 @@ class VoiceTelCredentials(models.Model):
         or calls Vault. A key held in Vault with no row here answers False.
         """
         icp = self.env['ir.config_parameter'].sudo()
-        parameter = bool(icp.search_count(
-            [('key', '=', PARAMETERS[param]), ('value', '!=', False)], limit=1))
+        parameter = self._voicetel_parameter_saved(param)
         legacy = bool(
             icp.search_count([('key', '=', self._icp_key(param)), ('value', '!=', False)], limit=1)
             or self.sudo().search_count([(param, '!=', False)], limit=1))

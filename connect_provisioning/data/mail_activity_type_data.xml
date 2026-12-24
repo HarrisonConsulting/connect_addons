@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <record id="mail_activity_portal_step" model="mail.activity.type">
+            <field name="name">Registration portal step</field>
+            <field name="summary">Complete the registration in the provider portal and record the result</field>
+            <field name="icon">fa-external-link</field>
+            <field name="delay_count">2</field>
+            <field name="res_model">connect.provisioning.request</field>
+        </record>
+        <record id="mail_activity_approval" model="mail.activity.type">
+            <field name="name">Numbers and texting approval</field>
+            <field name="summary">Review and confirm the request</field>
+            <field name="icon">fa-check</field>
+            <field name="delay_count">1</field>
+            <field name="res_model">connect.provisioning.request</field>
+        </record>
+    </data>
+</odoo>

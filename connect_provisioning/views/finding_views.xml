@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_provisioning_finding_form" model="ir.ui.view">
+        <field name="name">connect.provisioning.finding.form</field>
+        <field name="model">connect.provisioning.finding</field>
+        <field name="arch" type="xml">
+            <form string="Finding" create="0" edit="0">
+                <header>
+                    <button name="action_accept" string="Accept warning" type="object" class="btn-primary"
+                            invisible="severity != 'warn' or state != 'open'"
+                            groups="connect_provisioning.group_provisioning_manager"/>
+                    <button name="action_open_record" string="Open the record" type="object"/>
+                    <field name="state" widget="statusbar" statusbar_visible="open,accepted,resolved"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="rule_code"/>
+                            <field name="severity"/>
+                            <field name="record_name"/>
+                            <field name="evaluated_at"/>
+                        </group>
+                        <group>
+                            <field name="accepted_by" invisible="not accepted_by"/>
+                            <field name="accepted_reason" invisible="not accepted_reason"/>
+                        </group>
+                    </group>
+                    <group>
+                        <field name="message"/>
+                        <field name="source"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_provisioning_finding_list" model="ir.ui.view">
+        <field name="name">connect.provisioning.finding.list</field>
+        <field name="model">connect.provisioning.finding</field>
+        <field name="arch" type="xml">
+            <list create="0" decoration-danger="severity == 'block' and state == 'open'"
+                  decoration-warning="severity == 'warn' and state == 'open'" decoration-muted="state == 'resolved'">
+                <field name="rule_code"/>
+                <field name="severity"/>
+                <field name="record_name"/>
+                <field name="message"/>
+                <field name="state"/>
+                <button name="action_accept" type="object" string="Accept" icon="fa-check"
+                        invisible="severity != 'warn' or state != 'open'"
+                        groups="connect_provisioning.group_provisioning_manager"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_provisioning_finding_search" model="ir.ui.view">
+        <field name="name">connect.provisioning.finding.search</field>
+        <field name="model">connect.provisioning.finding</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="rule_code"/>
+                <field name="message"/>
+                <filter name="open" string="Open" domain="[('state', '=', 'open')]"/>
+                <filter name="block" string="Blocks" domain="[('severity', '=', 'block')]"/>
+                <filter name="warn" string="Warnings" domain="[('severity', '=', 'warn')]"/>
+                <group>
+                    <filter name="group_state" string="State" context="{'group_by': 'state'}"/>
+                    <filter name="group_severity" string="Severity" context="{'group_by': 'severity'}"/>
+                    <filter name="group_applies" string="Applies to" context="{'group_by': 'applies_to'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_provisioning_finding" model="ir.actions.act_window">
+        <field name="path">provisioning-finding</field>
+        <field name="name">Findings</field>
+        <field name="res_model">connect.provisioning.finding</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{'search_default_open': 1}</field>
+    </record>
+</odoo>

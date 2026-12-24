@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_provisioning_registration_wizard_form" model="ir.ui.view">
+        <field name="name">connect.provisioning.registration.wizard.form</field>
+        <field name="model">connect.provisioning.registration.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Register for texting">
+                <header>
+                    <field name="step" widget="statusbar" statusbar_visible="1,2,3,4,5"/>
+                </header>
+                <sheet>
+                    <field name="brand_id" invisible="1"/>
+                    <field name="campaign_id" invisible="1"/>
+                    <field name="root_id" invisible="1"/>
+                    <field name="is_manager" invisible="1"/>
+                    <field name="currency_id" invisible="1"/>
+
+                    <div name="step_brand" invisible="step != '1'">
+                        <h2>Who is sending?</h2>
+                        <p class="text-muted">Filled in from your company. Change what is not right.</p>
+                        <group>
+                            <group>
+                                <field name="company_id" groups="base.group_multi_company" options="{'no_create': True}"/>
+                                <field name="brand_name"/>
+                                <field name="company_name"/>
+                                <field name="entity_type"/>
+                                <field name="ein" invisible="entity_type == 'SOLE_PROPRIETOR'"/>
+                                <field name="vertical" required="step == '1'"/>
+                            </group>
+                            <group>
+                                <field name="phone"/>
+                                <field name="email"/>
+                                <field name="website"/>
+                                <field name="street"/>
+                                <field name="city"/>
+                                <field name="state"/>
+                                <field name="postal_code"/>
+                                <field name="country"/>
+                            </group>
+                        </group>
+                        <group string="Confirm">
+                            <field name="attest_legal_name" invisible="entity_type == 'SOLE_PROPRIETOR'"/>
+                            <field name="attest_actual_sender"/>
+                            <field name="registration_route"/>
+                            <field name="attest_csp_of_record" invisible="registration_route != 'voicetel_csp'"/>
+                        </group>
+                    </div>
+
+                    <div name="step_use_case" invisible="step != '2'">
+                        <h2>What will you send?</h2>
+                        <group>
+                            <field name="template_id" widget="radio" options="{'no_create': True}"/>
+                            <field name="template_note" readonly="1" invisible="not template_note"/>
+                        </group>
+                    </div>
+
+                    <div name="step_messages" invisible="step != '3'">
+                        <h2>Check the messages</h2>
+                        <group>
+                            <field name="program_name"/>
+                            <field name="frequency_text"/>
+                            <field name="description"/>
+                            <field name="message_flow"/>
+                            <field name="sample_1"/>
+                            <field name="sample_2"/>
+                            <field name="sample_3"/>
+                            <field name="sample_4"/>
+                            <field name="sample_5"/>
+                            <field name="help_message"/>
+                            <field name="optout_message"/>
+                            <field name="optin_message"/>
+                            <field name="embedded_link"/>
+                            <field name="embedded_phone"/>
+                        </group>
+                    </div>
+
+                    <div name="step_pages" invisible="step != '4'">
+                        <h2>The pages registration needs</h2>
+                        <group>
+                            <field name="privacy_policy_url" widget="url"/>
+                            <field name="terms_url" widget="url"/>
+                            <field name="optin_url" widget="url"/>
+                            <field name="optin_published"/>
+                        </group>
+                        <group string="Disclosures">
+                            <field name="privacy_disclosure_id"/>
+                            <field name="terms_disclosure_id"/>
+                            <field name="optin_disclosure_id"/>
+                        </group>
+                        <button name="action_check" type="object" string="Check pages" class="btn-secondary"/>
+                        <p class="text-muted small mt-2">Check pages fetches our own public pages and runs the privacy, terms and opt-in rules.</p>
+                    </div>
+
+                    <div name="step_review" invisible="step != '5'">
+                        <h2>Review and timing</h2>
+                        <field name="plan_ids" readonly="1">
+                            <list>
+                                <field name="name"/>
+                                <field name="action"/>
+                                <field name="carrier"/>
+                                <field name="currency_id" column_invisible="1"/>
+                                <field name="price_quoted"/>
+                                <field name="timing_note"/>
+                                <field name="payload_text" optional="hide"/>
+                            </list>
+                        </field>
+                        <group>
+                            <field name="cap_note" readonly="1"/>
+                            <field name="price_estimate"/>
+                            <field name="timing_text" readonly="1" nolabel="1" colspan="2"/>
+                        </group>
+                        <button name="action_recheck" type="object" string="Check again" class="btn-secondary"/>
+                    </div>
+
+                    <field name="finding_ids" readonly="1" invisible="step == '2'">
+                        <list decoration-danger="severity == 'block' and state == 'open'"
+                              decoration-warning="severity == 'warn' and state == 'open'" decoration-muted="state == 'resolved'">
+                            <field name="rule_code"/>
+                            <field name="severity"/>
+                            <field name="record_name"/>
+                            <field name="message"/>
+                            <field name="state"/>
+                            <button name="action_accept" type="object" string="Accept" icon="fa-check"
+                                    invisible="severity != 'warn' or state != 'open'"
+                                    groups="connect_provisioning.group_provisioning_manager"/>
+                        </list>
+                    </field>
+                </sheet>
+                <footer>
+                    <button name="action_back" type="object" string="Back" invisible="step == '1'"/>
+                    <button name="action_next" type="object" string="Next" class="btn-primary" invisible="step == '5'"/>
+                    <button name="action_confirm" type="object" string="Confirm and send" class="btn-primary"
+                            invisible="step != '5' or not is_manager"/>
+                    <button name="action_submit_for_approval" type="object" string="Submit for approval"
+                            class="btn-secondary" invisible="step != '5'"/>
+                    <button special="cancel" string="Close" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_provisioning_registration_wizard" model="ir.actions.act_window">
+        <field name="name">Register for texting</field>
+        <field name="res_model">connect.provisioning.registration.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

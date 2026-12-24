@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged, new_test_user
 
 from .common import VoiceTelTestCommon
@@ -167,6 +167,19 @@ class TestVoiceTelMessageSend(VoiceTelTestCommon):
         })
         with self.assertRaises(AccessError):
             self._send(res_model='res.partner', res_id=self.private_partner.id)
+
+    def test_retry_raises_a_send_gate_refusal_without_logging_a_failure(self):
+        class GateRefusal(UserError):
+            """Stands in for another provider's send gate refusal."""
+
+        failed = self.env['connect.message'].create({
+            'to_number': '+15559990000', 'from_number': self.mine.number,
+            'body': 'Retry me', 'status': 'failed'})
+        with patch.object(type(self.env['connect.message']), 'send',
+                          side_effect=GateRefusal('refused')), \
+                self.assertNoLogs('odoo.addons.connect_voicetel.models.message', 'ERROR'), \
+                self.assertRaises(GateRefusal):
+            failed.action_retry()
 
 
 @tagged('post_install', '-at_install')

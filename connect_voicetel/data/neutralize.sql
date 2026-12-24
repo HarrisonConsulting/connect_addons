@@ -7,7 +7,8 @@ UPDATE ir_config_parameter
     'connect.voicetel_api_key',
     'connect.display_voicetel_api_key',
     'connect_voicetel.account_sid',
-    'connect_voicetel.api_key'
+    'connect_voicetel.api_key',
+    'connect_voicetel.rest_api_key'
  );
 
 UPDATE ir_config_parameter

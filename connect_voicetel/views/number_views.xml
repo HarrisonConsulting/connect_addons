@@ -39,6 +39,9 @@
                             <field name="queue"
                                    invisible="destination != 'queue'"
                                    required="destination == 'queue'"/>
+                            <div colspan="2" class="text-muted" invisible="destination != 'agent'">
+                                A voice agent answers calls to this number once the voice agent module is installed.
+                            </div>
                         </group>
                     </group>
                 </sheet>

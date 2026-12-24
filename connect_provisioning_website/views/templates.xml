@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="sms_terms_page" name="Texting program terms">
+        <t t-call="website.layout">
+            <t t-set="additional_title">Text messaging terms</t>
+            <div id="wrap" class="o_sms_terms_page">
+                <div class="container py-5">
+                    <t t-out="disclosure.body"/>
+                    <p class="small text-muted mt-5">
+                        Version <t t-out="disclosure.version"/>, SHA-256 <code t-out="disclosure.sha256[:12]"/>
+                    </p>
+                </div>
+            </div>
+        </t>
+    </template>
+
+    <template id="sms_privacy_page" name="Texting privacy clause">
+        <t t-call="website.layout">
+            <t t-set="additional_title">Text messaging privacy</t>
+            <div id="wrap" class="o_sms_privacy_page">
+                <div class="container py-5">
+                    <t t-out="disclosure.body"/>
+                    <p class="small text-muted mt-5">
+                        Version <t t-out="disclosure.version"/>, SHA-256 <code t-out="disclosure.sha256[:12]"/>
+                    </p>
+                </div>
+            </div>
+        </t>
+    </template>
+
+    <template id="call_terms_page" name="Calling and recording terms">
+        <t t-call="website.layout">
+            <t t-set="additional_title">Calling terms</t>
+            <div id="wrap" class="o_call_terms_page">
+                <div class="container py-5">
+                    <t t-out="disclosure.body"/>
+                    <p class="small text-muted mt-5">
+                        Version <t t-out="disclosure.version"/>, SHA-256 <code t-out="disclosure.sha256[:12]"/>
+                    </p>
+                </div>
+            </div>
+        </t>
+    </template>
+
+    <template id="sms_opt_in_page" name="Texting opt-in">
+        <t t-call="website.layout">
+            <t t-set="additional_title">Sign up for text messages</t>
+            <div id="wrap" class="o_sms_opt_in_page">
+                <div class="container py-5">
+                    <div class="row">
+                        <div class="col-lg-6 offset-lg-3">
+                            <h1 class="h3 mb-4">Text messages from <t t-out="campaign.brand_id.brand_name"/></h1>
+                            <div t-if="notice == 'closed'" class="alert alert-info" role="alert">
+                                Sign-ups open once texting is live. Nothing was saved.
+                            </div>
+                            <div t-elif="notice == 'captcha_off'" class="alert alert-info" role="alert">
+                                Sign-ups are not open yet. Nothing was saved.
+                            </div>
+                            <div t-elif="error == 'captcha'" class="alert alert-danger" role="alert">
+                                We could not confirm that you are a person. Please try again.
+                            </div>
+                            <div t-elif="error == 'consent'" class="alert alert-danger" role="alert">
+                                Tick the box to agree to receive text messages.
+                            </div>
+                            <div t-elif="error == 'phone'" class="alert alert-danger" role="alert">
+                                Enter a US mobile number, for example 312 555 0147.
+                            </div>
+                            <form method="post" t-attf-action="/sms-opt-in/#{campaign.id}" data-captcha="sms_opt_in">
+                                <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
+                                <div class="mb-3">
+                                    <label class="form-label" for="sms_phone">Mobile number</label>
+                                    <input type="tel" class="form-control" id="sms_phone" name="phone"
+                                           autocomplete="tel" inputmode="tel" required="required"
+                                           placeholder="312 555 0147" t-att-value="phone"/>
+                                </div>
+                                <div class="mb-3 form-check o_sms_consent">
+                                    <input type="checkbox" class="form-check-input" id="sms_consent" name="sms_consent" value="1"/>
+                                    <label class="form-check-label fw-bold" for="sms_consent">Yes, send me text messages</label>
+                                    <div class="o_sms_disclosure small mt-2">
+                                        <t t-out="disclosure.body"/>
+                                    </div>
+                                </div>
+                                <button type="submit" class="btn btn-primary">Sign up</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </t>
+    </template>
+
+    <template id="sms_opt_in_thanks_page" name="Texting opt-in thanks">
+        <t t-call="website.layout">
+            <t t-set="additional_title">Thank you</t>
+            <div id="wrap" class="o_sms_opt_in_thanks_page">
+                <div class="container py-5">
+                    <h1 class="h3">Thank you</h1>
+                    <p>Your agreement to receive text messages is recorded. You can reply STOP to any message to stop receiving them.</p>
+                </div>
+            </div>
+        </t>
+    </template>
+</odoo>

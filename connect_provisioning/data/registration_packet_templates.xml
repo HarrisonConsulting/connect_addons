@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- The packet a person copies into the provider of record's portal. -->
+    <template id="registration_packet_brand_campaign" name="Texting registration packet">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="o">
+                <t t-call="web.external_layout">
+                    <div class="page">
+                        <h1>Texting registration packet for <t t-esc="brand.brand_name"/></h1>
+                        <p>Request <t t-esc="provisioning_request.name"/> for <t t-esc="company.name"/>. Copy these values into the portal of
+                            your provider of record, then record the result in Odoo.</p>
+                        <h2>Brand</h2>
+                        <table class="table table-sm">
+                            <tr t-foreach="brand_payload.items()" t-as="item">
+                                <th class="text-start"><t t-esc="item[0]"/></th>
+                                <td><t t-esc="item[1]"/></td>
+                            </tr>
+                        </table>
+                        <h2>Campaign</h2>
+                        <table class="table table-sm">
+                            <tr t-foreach="campaign_payload.items()" t-as="item">
+                                <th class="text-start"><t t-esc="item[0]"/></th>
+                                <td><t t-esc="item[1]"/></td>
+                            </tr>
+                        </table>
+                        <h2>Timing</h2>
+                        <p><t t-esc="timing_note"/></p>
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+
+    <!-- The packet that asks the provider of record for a number. -->
+    <template id="registration_packet_number" name="Number request packet">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="o">
+                <t t-call="web.external_layout">
+                    <div class="page">
+                        <h1>Number request for <t t-esc="company.name"/></h1>
+                        <p>Request <t t-esc="provisioning_request.name"/>. Ask your provider of record for one number with these details,
+                            then record the number it gives you in Odoo.</p>
+                        <table class="table table-sm">
+                            <tr><th class="text-start">Use</th><td><t t-esc="number_use"/></td></tr>
+                            <tr><th class="text-start">Preferred area code</th><td><t t-esc="area_code"/></td></tr>
+                            <tr t-if="campaign"><th class="text-start">Campaign</th><td><t t-esc="campaign.program_name"/></td></tr>
+                        </table>
+                        <h2>Timing</h2>
+                        <p><t t-esc="timing_note"/></p>
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+
+    <record id="registration_packet_brand_campaign_report" model="ir.actions.report">
+        <field name="name">Texting registration packet</field>
+        <field name="model">connect.provisioning.request</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">connect_provisioning.registration_packet_brand_campaign</field>
+        <field name="report_file">connect_provisioning.registration_packet_brand_campaign</field>
+    </record>
+
+    <record id="registration_packet_number_report" model="ir.actions.report">
+        <field name="name">Number request packet</field>
+        <field name="model">connect.provisioning.request</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">connect_provisioning.registration_packet_number</field>
+        <field name="report_file">connect_provisioning.registration_packet_number</field>
+    </record>
+</odoo>

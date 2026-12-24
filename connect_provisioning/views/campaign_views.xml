@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_provisioning_campaign_form" model="ir.ui.view">
+        <field name="name">connect.provisioning.campaign.form</field>
+        <field name="model">connect.provisioning.campaign</field>
+        <field name="arch" type="xml">
+            <form string="Texting campaign">
+                <header>
+                    <button name="action_check" string="Check compliance" type="object"/>
+                    <field name="registry_state" readonly="1" widget="statusbar"
+                           statusbar_visible="draft,submitted,in_review,approved"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_open_findings" type="object" class="oe_stat_button" icon="fa-flag"
+                                invisible="not finding_count">
+                            <field name="finding_count" widget="statinfo" string="Findings"/>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <h1><field name="program_name" placeholder="Program name"/></h1>
+                    </div>
+                    <group>
+                        <group name="what">
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="brand_id"/>
+                            <field name="carrier"/>
+                            <field name="use_case"/>
+                            <field name="sub_use_cases" invisible="use_case != 'MIXED'"/>
+                            <field name="frequency_text"/>
+                        </group>
+                        <group name="pages" string="Pages">
+                            <field name="privacy_policy_url" widget="url"/>
+                            <field name="terms_url" widget="url"/>
+                            <field name="optin_url" widget="url"/>
+                            <field name="optin_published"/>
+                            <field name="number_e164s" invisible="not number_e164s"/>
+                            <field name="registry_detail" readonly="1" invisible="not registry_detail"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page name="messages" string="Messages">
+                            <group>
+                                <field name="description"/>
+                                <field name="message_flow"/>
+                                <field name="sample_1"/>
+                                <field name="sample_2"/>
+                                <field name="sample_3"/>
+                                <field name="sample_4"/>
+                                <field name="sample_5"/>
+                                <field name="help_message"/>
+                                <field name="optout_message"/>
+                                <field name="optin_message"/>
+                            </group>
+                        </page>
+                        <page name="keywords" string="Keywords and flags">
+                            <group>
+                                <group>
+                                    <field name="optin_keywords"/>
+                                    <field name="optout_keywords"/>
+                                    <field name="help_keywords"/>
+                                </group>
+                                <group>
+                                    <field name="subscriber_optin"/>
+                                    <field name="subscriber_optout"/>
+                                    <field name="subscriber_help"/>
+                                    <field name="embedded_link"/>
+                                    <field name="embedded_phone"/>
+                                    <field name="number_pool"/>
+                                    <field name="age_gated"/>
+                                    <field name="direct_lending"/>
+                                    <field name="affiliate_marketing"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page name="declines" string="Declines" invisible="not decline_count">
+                            <group>
+                                <field name="decline_count" readonly="1"/>
+                                <field name="decline_reasons" readonly="1"/>
+                            </group>
+                        </page>
+                        <page name="registry" string="Registry" groups="base.group_no_one">
+                            <group>
+                                <field name="registry_campaign_id" readonly="1"/>
+                                <field name="template_id"/>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_provisioning_campaign_list" model="ir.ui.view">
+        <field name="name">connect.provisioning.campaign.list</field>
+        <field name="model">connect.provisioning.campaign</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="program_name"/>
+                <field name="brand_id"/>
+                <field name="use_case"/>
+                <field name="carrier" optional="show"/>
+                <field name="registry_state" widget="badge"
+                       decoration-success="registry_state == 'approved'"
+                       decoration-danger="registry_state in ('rejected', 'suspended', 'expired', 'deactivated')"
+                       decoration-info="registry_state in ('packet_sent', 'submitted', 'in_review')"/>
+                <field name="company_id" groups="base.group_multi_company" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_provisioning_campaign_search" model="ir.ui.view">
+        <field name="name">connect.provisioning.campaign.search</field>
+        <field name="model">connect.provisioning.campaign</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="program_name"/>
+                <field name="brand_id"/>
+                <filter name="approved" string="Approved" domain="[('registry_state', '=', 'approved')]"/>
+                <filter name="in_progress" string="In progress"
+                        domain="[('registry_state', 'in', ('packet_sent', 'submitted', 'in_review'))]"/>
+                <group>
+                    <filter name="group_state" string="State" context="{'group_by': 'registry_state'}"/>
+                    <filter name="group_use_case" string="Use case" context="{'group_by': 'use_case'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_provisioning_campaign" model="ir.actions.act_window">
+        <field name="path">provisioning-campaign</field>
+        <field name="name">Texting campaigns</field>
+        <field name="res_model">connect.provisioning.campaign</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

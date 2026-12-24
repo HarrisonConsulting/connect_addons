@@ -325,4 +325,14 @@
         <field name="perm_unlink" eval="True"/>
     </record>
 
+    <record id="access_connect_voicetel_originate_admin" model="ir.model.access">
+        <field name="name">connect.voicetel.originate admin</field>
+        <field name="model_id" ref="model_connect_voicetel_originate"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
 </odoo>

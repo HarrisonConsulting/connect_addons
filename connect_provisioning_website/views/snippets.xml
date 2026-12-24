@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="s_sms_privacy_clause" name="Texting privacy clause">
+        <section class="s_sms_privacy_clause pt32 pb32" data-snippet="s_sms_privacy_clause" data-name="Texting privacy clause">
+            <div class="container">
+                <t t-set="clause" t-value="website.env['connect.provisioning.disclosure']._published_for('privacy_sms', website.company_id)"/>
+                <t t-if="clause" t-out="clause.body"/>
+                <p t-else="" class="text-muted">The texting privacy clause appears here once a version is published.</p>
+            </div>
+        </section>
+    </template>
+
+    <template id="snippets" inherit_id="website.snippets" name="Texting privacy clause block">
+        <xpath expr="//t[@t-snippet='website.s_text_block']" position="after">
+            <t t-snippet="connect_provisioning_website.s_sms_privacy_clause" string="Texting privacy clause" group="text"/>
+        </xpath>
+    </template>
+</odoo>

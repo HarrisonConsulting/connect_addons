@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="menu_provisioning_root" name="Numbers and texting"
+              parent="connect.menu_connect_root" sequence="30"
+              groups="connect_provisioning.group_provisioning_user"/>
+    <menuitem id="menu_provisioning_number_wizard" name="Get a number" parent="menu_provisioning_root"
+              action="action_provisioning_number_wizard" sequence="10"/>
+    <menuitem id="menu_provisioning_registration_wizard" name="Register for texting" parent="menu_provisioning_root"
+              action="action_provisioning_registration_wizard" sequence="20"/>
+    <menuitem id="menu_provisioning_request" name="Requests" parent="menu_provisioning_root"
+              action="action_provisioning_request" sequence="30"/>
+    <menuitem id="menu_provisioning_brand" name="Brands" parent="menu_provisioning_root"
+              action="action_provisioning_brand" sequence="40"/>
+    <menuitem id="menu_provisioning_campaign" name="Texting campaigns" parent="menu_provisioning_root"
+              action="action_provisioning_campaign" sequence="50"/>
+    <menuitem id="menu_provisioning_disclosure" name="Disclosures" parent="menu_provisioning_root"
+              action="action_provisioning_disclosure" sequence="60"/>
+    <menuitem id="menu_provisioning_finding" name="Findings" parent="menu_provisioning_root"
+              action="action_provisioning_finding" sequence="70"/>
+    <menuitem id="menu_provisioning_template" name="Campaign templates" parent="menu_provisioning_root"
+              action="action_provisioning_campaign_template" sequence="80"
+              groups="connect_provisioning.group_provisioning_manager"/>
+</odoo>

@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <record id="campaign_template_customer_care" model="connect.provisioning.campaign.template">
+            <field name="name">Customer care</field>
+            <field name="sequence">10</field>
+            <field name="use_case">CUSTOMER_CARE</field>
+            <field name="scrutiny_note">Support and service messages. Reviewers expect replies to real customer requests.</field>
+            <field name="frequency_text">Message frequency varies</field>
+            <field name="description_tmpl">{brand} sends customer care text messages to customers who ask for help with their orders and service. Customers opt in on our web form at {optin_url}. Messages answer their questions and follow up on open requests.</field>
+            <field name="message_flow_tmpl">Customers opt in on our web form at {optin_url}. They enter their mobile number and tick a box that is not pre-checked. The box states the program name, how often messages are sent, that message and data rates may apply, and how to reply STOP or HELP. Our privacy policy is at {privacy_url} and our terms are at {terms_url}.</field>
+            <field name="sample_tmpl_1">{brand}: Hi Jane, your support request 1042 is resolved. Reply here if you need anything else. Reply STOP to opt out.</field>
+            <field name="sample_tmpl_2">{brand}: Your technician arrives between 1 and 3 pm today. Reply HELP for help, STOP to opt out.</field>
+            <field name="sample_tmpl_3">{brand}: Thanks for contacting us. We have your request and will reply soon. Reply STOP to opt out.</field>
+            <field name="help_tmpl">{brand}: For help call {support_phone} or email {support_email}. Msg and data rates may apply. Reply STOP to cancel.</field>
+            <field name="optout_tmpl">{brand}: You are unsubscribed and will receive no further messages.</field>
+            <field name="optin_tmpl">{brand}: You are subscribed to {program} texts. {frequency}. Msg and data rates may apply. Reply HELP for help, STOP to cancel.</field>
+        </record>
+        <record id="campaign_template_account_notification" model="connect.provisioning.campaign.template">
+            <field name="name">Account notifications</field>
+            <field name="sequence">20</field>
+            <field name="use_case">ACCOUNT_NOTIFICATION</field>
+            <field name="scrutiny_note">Alerts about changes to a customer account. Reviewers expect no promotion.</field>
+            <field name="frequency_text">Message frequency varies</field>
+            <field name="description_tmpl">{brand} sends account notification text messages to customers about changes and activity on their accounts. Customers opt in on our web form at {optin_url}. Messages confirm account changes, statements and security notices.</field>
+            <field name="message_flow_tmpl">Customers opt in on our web form at {optin_url}. They enter their mobile number and tick a box that is not pre-checked. The box states the program name, how often messages are sent, that message and data rates may apply, and how to reply STOP or HELP. Our privacy policy is at {privacy_url} and our terms are at {terms_url}.</field>
+            <field name="sample_tmpl_1">{brand}: Your account password was changed today. If this was not you, call {support_phone}. Reply STOP to opt out.</field>
+            <field name="sample_tmpl_2">{brand}: Your monthly statement is ready in your account. Reply HELP for help, STOP to opt out.</field>
+            <field name="sample_tmpl_3">{brand}: We updated the email address on your account. Reply STOP to opt out.</field>
+            <field name="help_tmpl">{brand}: For help call {support_phone} or email {support_email}. Msg and data rates may apply. Reply STOP to cancel.</field>
+            <field name="optout_tmpl">{brand}: You are unsubscribed and will receive no further messages.</field>
+            <field name="optin_tmpl">{brand}: You are subscribed to {program} texts. {frequency}. Msg and data rates may apply. Reply HELP for help, STOP to cancel.</field>
+        </record>
+        <record id="campaign_template_delivery_notification" model="connect.provisioning.campaign.template">
+            <field name="name">Delivery notifications</field>
+            <field name="sequence">30</field>
+            <field name="use_case">DELIVERY_NOTIFICATION</field>
+            <field name="scrutiny_note">Shipping and delivery updates for orders the customer placed.</field>
+            <field name="frequency_text">Message frequency varies</field>
+            <field name="description_tmpl">{brand} sends delivery notification text messages to customers who ordered from us. Customers opt in on our web form at {optin_url}. Messages give shipping and delivery updates for those orders.</field>
+            <field name="message_flow_tmpl">Customers opt in on our web form at {optin_url}. They enter their mobile number and tick a box that is not pre-checked. The box states the program name, how often messages are sent, that message and data rates may apply, and how to reply STOP or HELP. Our privacy policy is at {privacy_url} and our terms are at {terms_url}.</field>
+            <field name="sample_tmpl_1">{brand}: Your order 1042 has shipped and arrives Thursday. Reply STOP to opt out.</field>
+            <field name="sample_tmpl_2">{brand}: Your driver is 10 minutes away with your delivery. Reply HELP for help, STOP to opt out.</field>
+            <field name="sample_tmpl_3">{brand}: Your package was delivered to the front door. Reply STOP to opt out.</field>
+            <field name="help_tmpl">{brand}: For help call {support_phone} or email {support_email}. Msg and data rates may apply. Reply STOP to cancel.</field>
+            <field name="optout_tmpl">{brand}: You are unsubscribed and will receive no further messages.</field>
+            <field name="optin_tmpl">{brand}: You are subscribed to {program} texts. {frequency}. Msg and data rates may apply. Reply HELP for help, STOP to cancel.</field>
+        </record>
+        <record id="campaign_template_two_factor" model="connect.provisioning.campaign.template">
+            <field name="name">Two-factor codes</field>
+            <field name="sequence">40</field>
+            <field name="use_case">2FA</field>
+            <field name="scrutiny_note">One-time codes only. Reviewers expect a code and nothing else.</field>
+            <field name="frequency_text">Message frequency depends on your sign-ins</field>
+            <field name="description_tmpl">{brand} sends one-time verification codes by text message to customers who sign in to our service. Customers opt in on our web form at {optin_url}. Each message carries a single code that expires in ten minutes.</field>
+            <field name="message_flow_tmpl">Customers opt in on our web form at {optin_url}. They enter their mobile number and tick a box that is not pre-checked. The box states the program name, how often messages are sent, that message and data rates may apply, and how to reply STOP or HELP. Our privacy policy is at {privacy_url} and our terms are at {terms_url}.</field>
+            <field name="sample_tmpl_1">{brand}: Your verification code is 847291. It expires in 10 minutes. Reply STOP to opt out.</field>
+            <field name="sample_tmpl_2">{brand}: Use code 305518 to finish signing in. Never share this code. Reply HELP for help, STOP to opt out.</field>
+            <field name="sample_tmpl_3">{brand}: Your sign-in code is 662019 and it expires in 10 minutes. Reply STOP to opt out.</field>
+            <field name="help_tmpl">{brand}: For help call {support_phone} or email {support_email}. Msg and data rates may apply. Reply STOP to cancel.</field>
+            <field name="optout_tmpl">{brand}: You are unsubscribed and will receive no further messages.</field>
+            <field name="optin_tmpl">{brand}: You are subscribed to {program} texts. {frequency}. Msg and data rates may apply. Reply HELP for help, STOP to cancel.</field>
+        </record>
+        <record id="campaign_template_marketing" model="connect.provisioning.campaign.template">
+            <field name="name">Marketing</field>
+            <field name="sequence">50</field>
+            <field name="use_case">MARKETING</field>
+            <field name="scrutiny_note">Promotions. Reviewers expect clear consent for marketing and the strongest opt-in evidence.</field>
+            <field name="frequency_text">Up to 4 msgs/month</field>
+            <field name="description_tmpl">{brand} sends promotional text messages to customers who asked to hear about news and offers. Customers opt in on our web form at {optin_url}. Messages announce sales, new products and events.</field>
+            <field name="message_flow_tmpl">Customers opt in on our web form at {optin_url}. They enter their mobile number and tick a box that is not pre-checked. The box states the program name, how often messages are sent, that message and data rates may apply, and how to reply STOP or HELP. Our privacy policy is at {privacy_url} and our terms are at {terms_url}. Agreeing to receive marketing texts is not a condition of any purchase.</field>
+            <field name="sample_tmpl_1">{brand}: Our spring event starts Friday with 20% off all services. Reply STOP to opt out.</field>
+            <field name="sample_tmpl_2">{brand}: New this week: extended weekend hours at all locations. Reply HELP for help, STOP to opt out.</field>
+            <field name="sample_tmpl_3">{brand}: Thanks for being a customer. Book a visit this month and save. Reply STOP to opt out.</field>
+            <field name="help_tmpl">{brand}: For help call {support_phone} or email {support_email}. Msg and data rates may apply. Reply STOP to cancel.</field>
+            <field name="optout_tmpl">{brand}: You are unsubscribed and will receive no further messages.</field>
+            <field name="optin_tmpl">{brand}: You are subscribed to {program} texts. {frequency}. Msg and data rates may apply. Reply HELP for help, STOP to cancel.</field>
+        </record>
+        <record id="campaign_template_mixed" model="connect.provisioning.campaign.template">
+            <field name="name">Customer care and marketing</field>
+            <field name="sequence">60</field>
+            <field name="use_case">MIXED</field>
+            <field name="scrutiny_note">Two kinds of message in one campaign. Draws more scrutiny and lower throughput than either alone.</field>
+            <field name="frequency_text">Message frequency varies</field>
+            <field name="description_tmpl">{brand} sends customer care and promotional text messages to customers who opted in. Customers opt in on our web form at {optin_url}. Messages answer support questions, confirm service visits and announce events.</field>
+            <field name="message_flow_tmpl">Customers opt in on our web form at {optin_url}. They enter their mobile number and tick a box that is not pre-checked. The box states the program name, how often messages are sent, that message and data rates may apply, and how to reply STOP or HELP. Our privacy policy is at {privacy_url} and our terms are at {terms_url}. Agreeing to receive marketing texts is not a condition of any purchase.</field>
+            <field name="sample_tmpl_1">{brand}: Hi Jane, your support request 1042 is resolved. Reply here if you need anything else. Reply STOP to opt out.</field>
+            <field name="sample_tmpl_2">{brand}: Your technician arrives between 1 and 3 pm today. Reply HELP for help, STOP to opt out.</field>
+            <field name="sample_tmpl_3">{brand}: Our spring event starts Friday with 20% off all services. Reply STOP to opt out.</field>
+            <field name="help_tmpl">{brand}: For help call {support_phone} or email {support_email}. Msg and data rates may apply. Reply STOP to cancel.</field>
+            <field name="optout_tmpl">{brand}: You are unsubscribed and will receive no further messages.</field>
+            <field name="optin_tmpl">{brand}: You are subscribed to {program} texts. {frequency}. Msg and data rates may apply. Reply HELP for help, STOP to cancel.</field>
+        </record>
+        <record id="campaign_template_low_volume" model="connect.provisioning.campaign.template">
+            <field name="name">Low volume</field>
+            <field name="sequence">70</field>
+            <field name="use_case">LOW_VOLUME</field>
+            <field name="scrutiny_note">Under 6,000 messages a month. Simplified registration with the lowest throughput.</field>
+            <field name="frequency_text">Message frequency varies</field>
+            <field name="description_tmpl">{brand} sends a small number of text messages each month to customers who asked to be contacted. Customers opt in on our web form at {optin_url}. Messages cover appointment reminders and service updates.</field>
+            <field name="message_flow_tmpl">Customers opt in on our web form at {optin_url}. They enter their mobile number and tick a box that is not pre-checked. The box states the program name, how often messages are sent, that message and data rates may apply, and how to reply STOP or HELP. Our privacy policy is at {privacy_url} and our terms are at {terms_url}.</field>
+            <field name="sample_tmpl_1">{brand}: This is a reminder of your appointment tomorrow at 10 am. Reply STOP to opt out.</field>
+            <field name="sample_tmpl_2">{brand}: Your service visit is confirmed for Monday morning. Reply HELP for help, STOP to opt out.</field>
+            <field name="sample_tmpl_3">{brand}: We updated your appointment time to 2 pm. Reply STOP to opt out.</field>
+            <field name="help_tmpl">{brand}: For help call {support_phone} or email {support_email}. Msg and data rates may apply. Reply STOP to cancel.</field>
+            <field name="optout_tmpl">{brand}: You are unsubscribed and will receive no further messages.</field>
+            <field name="optin_tmpl">{brand}: You are subscribed to {program} texts. {frequency}. Msg and data rates may apply. Reply HELP for help, STOP to cancel.</field>
+        </record>
+    </data>
+</odoo>

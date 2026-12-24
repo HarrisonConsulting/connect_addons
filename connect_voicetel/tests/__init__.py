@@ -35,3 +35,6 @@ from . import test_carrier_contract_voicetel
 from . import test_queue_voiceml
 from . import test_sdk_lists
 from . import test_domain_adoption
+from . import test_media
+from . import test_rest_client
+from . import test_provisioning_adapter

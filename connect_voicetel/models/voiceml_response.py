@@ -92,6 +92,20 @@ class Dial(VoiceML):
         return self._add('Conference', name, **attrs)
 
 
+class Stream(VoiceML):
+    tag = 'Stream'
+
+    def parameter(self, name, value):
+        return self._add('Parameter', name=name, value=value)
+
+
+class Connect(VoiceML):
+    tag = 'Connect'
+
+    def stream(self, url, **attrs):
+        return self.append(Stream(url=url, **attrs))
+
+
 class MessagingResponse(VoiceML):
     """Messaging VoiceML document (the inbound-SMS webhook answer)."""
 

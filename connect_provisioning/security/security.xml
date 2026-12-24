@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="module_provisioning_privilege" model="res.groups.privilege">
+        <field name="name">Provisioning</field>
+        <field name="sequence">20</field>
+        <field name="category_id" ref="connect.module_category_connect"/>
+    </record>
+
+    <record id="group_provisioning_user" model="res.groups">
+        <field name="name">Provisioning user</field>
+        <field name="privilege_id" ref="module_provisioning_privilege"/>
+        <field name="implied_ids" eval="[Command.link(ref('connect.group_user'))]"/>
+        <field name="comment">Gets numbers and registers for texting: wizards, own drafts and review.</field>
+    </record>
+
+    <record id="group_provisioning_manager" model="res.groups">
+        <field name="name">Provisioning manager</field>
+        <field name="privilege_id" ref="module_provisioning_privilege"/>
+        <field name="implied_ids" eval="[Command.link(ref('group_provisioning_user'))]"/>
+        <field name="user_ids" eval="[Command.link(ref('base.user_admin'))]"/>
+        <field name="comment">Confirms requests, accepts warnings, retries, sets the monthly cap and publishes disclosures.</field>
+    </record>
+</odoo>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="footer_sms_links" inherit_id="website.layout" name="Texting links in the footer" active="False">
+        <xpath expr="//div[hasclass('o_footer_copyright')]" position="before">
+            <div class="container pb16 o_sms_footer_links">
+                <ul class="list-inline text-center mb-0">
+                    <li class="list-inline-item"><a href="/sms-terms">SMS Terms</a></li>
+                    <li class="list-inline-item"><a href="/sms-privacy">SMS Privacy</a></li>
+                    <li class="list-inline-item"
+                        t-if="website.company_id.sudo().connect_call_terms_url or website.env['connect.provisioning.disclosure']._published_for('call_terms', website.company_id)">
+                        <a href="/call-terms">Calling Terms</a>
+                    </li>
+                </ul>
+            </div>
+        </xpath>
+    </template>
+</odoo>

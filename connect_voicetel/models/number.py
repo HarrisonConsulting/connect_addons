@@ -22,7 +22,9 @@ class Number(models.Model):
         ('user', 'User'),
         ('callflow', 'CallFlow'),
         ('voiceml', 'VoiceML'),
-    ], ondelete='set null')
+        ('agent', 'Voice agent'),
+    ], ondelete='set null', help='Who answers a call to this number. A voice agent answers only '
+                                 'while the voice agent module is installed.')
     callflow = fields.Many2one('connect.voicetel.callflow', ondelete='set null')
     user = fields.Many2one('connect.user', ondelete='set null')
     is_ignored = fields.Boolean('Ignored')
@@ -187,6 +189,8 @@ class Number(models.Model):
             return self.user.voicetel_render(request)
         elif self.destination == 'callflow' and self.callflow:
             return self.callflow.render(request)
+        elif self.destination == 'agent' and 'voice.conversation' in self.env:
+            return self.env['connect.voicetel.media']._voice_inbound(self, request)
         else:
             return '<Response><Say>Number not configured. Goodbye!</Say></Response>'
 

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Global multi-company rules: a company's records are visible only inside
+         the companies the user works in. -->
+    <record id="rule_provisioning_request_company" model="ir.rule">
+        <field name="name">Provisioning request: multi-company</field>
+        <field name="model_id" ref="model_connect_provisioning_request"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_provisioning_brand_company" model="ir.rule">
+        <field name="name">Provisioning brand: multi-company</field>
+        <field name="model_id" ref="model_connect_provisioning_brand"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_provisioning_campaign_company" model="ir.rule">
+        <field name="name">Provisioning campaign: multi-company</field>
+        <field name="model_id" ref="model_connect_provisioning_campaign"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_provisioning_disclosure_company" model="ir.rule">
+        <field name="name">Provisioning disclosure: multi-company</field>
+        <field name="model_id" ref="model_connect_provisioning_disclosure"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_provisioning_finding_company" model="ir.rule">
+        <field name="name">Provisioning finding: multi-company</field>
+        <field name="model_id" ref="model_connect_provisioning_finding"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+
+    <!-- Users change only drafts. A manager holds the user group too, so this
+         rule is unioned with the manager's rule that allows every state. -->
+    <record id="rule_provisioning_request_user_draft" model="ir.rule">
+        <field name="name">Provisioning request: users write drafts</field>
+        <field name="model_id" ref="model_connect_provisioning_request"/>
+        <field name="groups" eval="[Command.link(ref('group_provisioning_user'))]"/>
+        <field name="domain_force">[('state', '=', 'draft')]</field>
+        <field name="perm_read" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="rule_provisioning_request_manager_all" model="ir.rule">
+        <field name="name">Provisioning request: managers write every state</field>
+        <field name="model_id" ref="model_connect_provisioning_request"/>
+        <field name="groups" eval="[Command.link(ref('group_provisioning_manager'))]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="perm_read" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+</odoo>

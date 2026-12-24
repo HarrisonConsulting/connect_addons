@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_provisioning_request_form" model="ir.ui.view">
+        <field name="name">connect.provisioning.request.form</field>
+        <field name="model">connect.provisioning.request</field>
+        <field name="arch" type="xml">
+            <form string="Request">
+                <header>
+                    <button name="action_review" string="Review" type="object" class="btn-primary"
+                            invisible="state != 'draft'"/>
+                    <button name="action_confirm" string="Confirm" type="object" class="btn-primary"
+                            invisible="state != 'review'" groups="connect_provisioning.group_provisioning_manager"/>
+                    <button name="action_retry" string="Retry" type="object"
+                            invisible="state != 'failed'" groups="connect_provisioning.group_provisioning_manager"/>
+                    <button name="action_open_manual_result" string="Record portal result" type="object"
+                            invisible="state != 'waiting' or action != 'packet'"
+                            groups="connect_provisioning.group_provisioning_manager"/>
+                    <button name="action_cancel" string="Cancel" type="object"
+                            invisible="state not in ('draft', 'review', 'queued')"/>
+                    <field name="state" widget="statusbar" readonly="1" statusbar_visible="draft,review,queued,waiting,done"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_open_findings" type="object" class="oe_stat_button" icon="fa-flag"
+                                invisible="not open_finding_count">
+                            <field name="open_finding_count" widget="statinfo" string="Findings"/>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <h1><field name="name"/></h1>
+                    </div>
+                    <field name="price_stated_by" invisible="1"/>
+                    <field name="currency_id" invisible="1"/>
+                    <field name="error_code" readonly="1" invisible="1"/>
+                    <group>
+                        <group name="what">
+                            <field name="company_id" groups="base.group_multi_company" readonly="state != 'draft'"/>
+                            <field name="carrier" readonly="state != 'draft'"/>
+                            <field name="action" readonly="state != 'draft'"/>
+                            <field name="e164" widget="phone" readonly="state != 'draft'"/>
+                            <field name="confirm_e164" invisible="action != 'release'" readonly="state != 'draft'"/>
+                            <field name="timing_note"/>
+                        </group>
+                        <group name="who">
+                            <field name="brand_id" readonly="state != 'draft'" invisible="not brand_id and state != 'draft'"/>
+                            <field name="campaign_id" readonly="state != 'draft'" invisible="not campaign_id and state != 'draft'"/>
+                            <field name="assignee_user_id" readonly="state != 'draft'" invisible="action != 'assign'"/>
+                            <field name="assignee_agent_ref" readonly="state != 'draft'" invisible="action != 'assign'"/>
+                            <field name="line_kind" readonly="state != 'draft'" invisible="action != 'assign'"/>
+                            <field name="extension" readonly="state != 'draft'" invisible="line_kind != 'extension'"/>
+                        </group>
+                    </group>
+                    <group name="price" string="Price" invisible="action not in ('order', 'brand_submit', 'campaign_submit', 'release')">
+                        <group>
+                            <field name="price_quoted" readonly="1" invisible="price_stated_by != 'carrier'"/>
+                            <field name="price_estimate" invisible="price_stated_by != 'unknown'"
+                                   readonly="state not in ('draft', 'review')"/>
+                            <field name="price_charged" readonly="1" invisible="not price_charged"/>
+                        </group>
+                        <group>
+                            <field name="quote_detail" invisible="not quote_detail"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page name="steps" string="Steps" invisible="not step_ids and not parent_id">
+                            <field name="parent_id" invisible="not parent_id"/>
+                            <field name="step_ids" readonly="1">
+                                <list>
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="name"/>
+                                    <field name="action"/>
+                                    <field name="state" widget="badge"
+                                           decoration-success="state == 'done'" decoration-danger="state == 'failed'"
+                                           decoration-info="state in ('queued', 'in_flight', 'waiting')"/>
+                                    <field name="timing_note" optional="show"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page name="findings" string="Findings" invisible="not finding_ids">
+                            <field name="finding_ids" readonly="1">
+                                <list decoration-danger="severity == 'block' and state == 'open'"
+                                      decoration-warning="severity == 'warn' and state == 'open'"
+                                      decoration-muted="state == 'resolved'">
+                                    <field name="rule_code"/>
+                                    <field name="severity"/>
+                                    <field name="record_name"/>
+                                    <field name="message"/>
+                                    <field name="state"/>
+                                    <button name="action_accept" type="object" string="Accept" icon="fa-check"
+                                            invisible="severity != 'warn' or state != 'open'"
+                                            groups="connect_provisioning.group_provisioning_manager"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page name="timing" string="Timing">
+                            <group>
+                                <group>
+                                    <field name="approved_by" invisible="not approved_by"/>
+                                    <field name="approved_at" invisible="not approved_at"/>
+                                    <field name="submitted_at" readonly="1" invisible="not submitted_at"/>
+                                    <field name="done_at" readonly="1" invisible="not done_at"/>
+                                </group>
+                                <group>
+                                    <field name="next_poll_at" readonly="1" invisible="not next_poll_at"/>
+                                    <field name="poll_count" readonly="1" invisible="not poll_count"/>
+                                    <field name="carrier_status" readonly="1" invisible="not carrier_status"/>
+                                    <field name="attempt" readonly="1"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page name="error" string="Error" invisible="not error_code">
+                            <group>
+                                <field name="error_detail" readonly="1"/>
+                                <field name="error_code"/>
+                                <field name="retryable" readonly="1"/>
+                            </group>
+                        </page>
+                        <page name="payload" string="Payload" groups="base.group_no_one">
+                            <group string="Technical">
+                                <field name="carrier_ref" readonly="1"/>
+                                <field name="request_key" readonly="1"/>
+                                <field name="payload_fingerprint" readonly="1"/>
+                                <field name="payload_text" widget="text" readonly="1"/>
+                                <field name="result" readonly="1"/>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_provisioning_request_list" model="ir.ui.view">
+        <field name="name">connect.provisioning.request.list</field>
+        <field name="model">connect.provisioning.request</field>
+        <field name="arch" type="xml">
+            <list decoration-danger="state == 'failed'" decoration-muted="state == 'cancelled'">
+                <field name="name"/>
+                <field name="action"/>
+                <field name="carrier"/>
+                <field name="e164" optional="show"/>
+                <field name="brand_id" optional="hide"/>
+                <field name="campaign_id" optional="hide"/>
+                <field name="state" widget="badge"
+                       decoration-success="state == 'done'" decoration-danger="state == 'failed'"
+                       decoration-info="state in ('queued', 'in_flight', 'waiting')"/>
+                <field name="approved_by" optional="hide"/>
+                <field name="create_date" optional="show"/>
+                <field name="company_id" groups="base.group_multi_company" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_provisioning_request_search" model="ir.ui.view">
+        <field name="name">connect.provisioning.request.search</field>
+        <field name="model">connect.provisioning.request</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="e164"/>
+                <field name="brand_id"/>
+                <field name="campaign_id"/>
+                <filter name="in_review" string="In review" domain="[('state', '=', 'review')]"/>
+                <filter name="waiting" string="Waiting for the carrier" domain="[('state', '=', 'waiting')]"/>
+                <filter name="failed" string="Failed" domain="[('state', '=', 'failed')]"/>
+                <filter name="open" string="Open" domain="[('state', 'not in', ('done', 'cancelled', 'failed'))]"/>
+                <group>
+                    <filter name="group_state" string="State" context="{'group_by': 'state'}"/>
+                    <filter name="group_action" string="Action" context="{'group_by': 'action'}"/>
+                    <filter name="group_carrier" string="Carrier" context="{'group_by': 'carrier'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_provisioning_request" model="ir.actions.act_window">
+        <field name="path">provisioning-request</field>
+        <field name="name">Requests</field>
+        <field name="res_model">connect.provisioning.request</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{'search_default_open': 1}</field>
+    </record>
+</odoo>

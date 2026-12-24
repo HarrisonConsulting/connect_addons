@@ -6,7 +6,7 @@ from markupsafe import Markup
 from .voiceml_response import MessagingResponse
 
 from odoo import models, fields, api, SUPERUSER_ID
-from odoo.exceptions import AccessError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.tools.contact_contract import ContactRefused
 
 logger = logging.getLogger(__name__)
@@ -413,7 +413,10 @@ class ConnectMessage(models.Model):
                 )
             except ContactRefused as refusal:
                 rec._record_retry_refusal(refusal)
-            except ValidationError:
+            except UserError:
+                # A refusal (validation, access, or another provider's send
+                # gate) is the answer to the retry, not a failure to log.
+                raise
                 raise
             except Exception as e:
                 logger.exception(

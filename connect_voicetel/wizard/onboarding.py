@@ -14,7 +14,7 @@ from voiceml.exceptions import ApiError, AuthenticationError
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
-from ..models.credentials import PARAMETERS
+from ..models.credentials import PARAMETERS, REST_KEY
 
 
 _logger = logging.getLogger(__name__)
@@ -129,7 +129,7 @@ class VoiceTelOnboarding(models.TransientModel):
         source = self.env['connect.settings'].sudo()._voicetel_credential_source
         # Dates, not values: this holds nothing that could give the key away.
         rows = self.env['ir.config_parameter'].sudo().search_read(
-            [('key', 'in', list(PARAMETERS.values()))], ['key', 'write_date'], order='key')
+            [('key', 'in', [key for name, key in PARAMETERS.items() if name != REST_KEY])], ['key', 'write_date'], order='key')
         data = [source('voicetel_account_sid'), source('voicetel_api_key'),
                 [(row['key'], str(row['write_date'])) for row in rows]]
         return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()

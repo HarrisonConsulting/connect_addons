@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_provisioning_brand_form" model="ir.ui.view">
+        <field name="name">connect.provisioning.brand.form</field>
+        <field name="model">connect.provisioning.brand</field>
+        <field name="arch" type="xml">
+            <form string="Brand">
+                <header>
+                    <button name="action_check" string="Check compliance" type="object"/>
+                    <field name="registry_state" readonly="1" widget="statusbar"
+                           statusbar_visible="draft,submitted,verified,vetted_verified"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_open_findings" type="object" class="oe_stat_button" icon="fa-flag"
+                                invisible="not finding_count">
+                            <field name="finding_count" widget="statinfo" string="Findings"/>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <h1><field name="brand_name" placeholder="Display name"/></h1>
+                    </div>
+                    <group>
+                        <group name="business" string="Business">
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="company_name"/>
+                            <field name="entity_type"/>
+                            <field name="ein" invisible="entity_type == 'SOLE_PROPRIETOR'"/>
+                            <field name="vertical"/>
+                            <field name="stock_symbol" invisible="entity_type != 'PUBLIC_PROFIT'"/>
+                            <field name="stock_exchange" invisible="entity_type != 'PUBLIC_PROFIT'"/>
+                        </group>
+                        <group name="contact" string="Contact">
+                            <field name="phone" widget="phone"/>
+                            <field name="email" widget="email"/>
+                            <field name="website" widget="url"/>
+                            <field name="street"/>
+                            <field name="city"/>
+                            <field name="state"/>
+                            <field name="postal_code"/>
+                            <field name="country"/>
+                        </group>
+                    </group>
+                    <group name="route" string="Registration">
+                        <group>
+                            <field name="registration_route"/>
+                            <field name="attest_csp_of_record" invisible="registration_route != 'voicetel_csp'"/>
+                            <field name="attest_legal_name" invisible="entity_type == 'SOLE_PROPRIETOR'"/>
+                            <field name="attest_actual_sender"/>
+                        </group>
+                        <group>
+                            <field name="registry_detail" readonly="1" invisible="not registry_detail"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page name="campaigns" string="Campaigns" invisible="not campaign_ids">
+                            <field name="campaign_ids" readonly="1">
+                                <list>
+                                    <field name="program_name"/>
+                                    <field name="use_case"/>
+                                    <field name="registry_state" widget="badge"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page name="alternative" string="Alternative ID" invisible="not alt_business_id">
+                            <group>
+                                <field name="alt_business_id"/>
+                                <field name="alt_business_id_type"/>
+                            </group>
+                        </page>
+                        <page name="registry" string="Registry" groups="base.group_no_one">
+                            <group>
+                                <field name="registry_brand_id" readonly="1"/>
+                                <field name="last_polled_at" readonly="1"/>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_provisioning_brand_list" model="ir.ui.view">
+        <field name="name">connect.provisioning.brand.list</field>
+        <field name="model">connect.provisioning.brand</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="brand_name"/>
+                <field name="company_name"/>
+                <field name="entity_type"/>
+                <field name="registration_route"/>
+                <field name="registry_state" widget="badge"
+                       decoration-success="registry_state in ('verified', 'vetted_verified')"
+                       decoration-danger="registry_state in ('rejected', 'unverified')"/>
+                <field name="company_id" groups="base.group_multi_company" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_provisioning_brand_search" model="ir.ui.view">
+        <field name="name">connect.provisioning.brand.search</field>
+        <field name="model">connect.provisioning.brand</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="brand_name"/>
+                <field name="company_name"/>
+                <field name="ein"/>
+                <filter name="verified" string="Verified" domain="[('registry_state', 'in', ('verified', 'vetted_verified'))]"/>
+                <group>
+                    <filter name="group_state" string="State" context="{'group_by': 'registry_state'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_provisioning_brand" model="ir.actions.act_window">
+        <field name="path">provisioning-brand</field>
+        <field name="name">Brands</field>
+        <field name="res_model">connect.provisioning.brand</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

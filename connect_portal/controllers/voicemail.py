@@ -12,16 +12,16 @@ upload and a voicemail PIN do not exist (the latter has no model field).
 """
 
 import base64
-import logging
 
 import requests
 
 from odoo import Command, fields, http
 from odoo.http import request
 
+from odoo.addons.connect.controllers.main import ConnectController
+
 from .portal_base import PortalOwlController, portal_route_guard
 
-_logger = logging.getLogger(__name__)
 # Mirrors connect.controllers.main HTTP_API_TIMEOUT for provider media fetches.
 _MEDIA_TIMEOUT = 30
 
@@ -174,17 +174,7 @@ class ConnectPortalVoicemail(PortalOwlController):
             ])
         recording = call.sudo().voicemail_recording_id
         if recording:
-            try:
-                data = recording._download_recording_bytes()
-            except Exception as error:
-                _logger.error('Audio of voicemail %s cannot be read: %s',
-                              call.id, type(error).__name__)
-                raise request.not_found()
-            return request.make_response(data, headers=[
-                ('Content-Type', recording._stored_content_type(data)),
-                ('Content-Disposition', http.content_disposition(
-                    recording.recording_filename or f'voicemail_{call.id}.wav')),
-            ])
+            return ConnectController()._recording_response(recording)
         # _get_media_auth() hands back credentials only for a host its own
         # provider module recognizes; refusing here rather than proxying
         # with no credentials keeps an operator-set, RPC-writable

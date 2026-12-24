@@ -11,7 +11,8 @@ class TestVoicemailRetryView(TransactionCase):
     def _arch(self):
         view = self.env.ref('connect_pbx.voicemail_form')
         return etree.fromstring(
-            self.env['connect.call'].get_view(view.id, 'form')['arch'])
+            self.env['connect.call'].with_user(self.env.ref('base.user_admin'))
+            .get_view(view.id, 'form')['arch'])
 
     def test_retry_button_is_for_voicemail_handlers_and_shows_on_error(self):
         buttons = self._arch().xpath(

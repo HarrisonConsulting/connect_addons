@@ -100,8 +100,8 @@ class TestVoicemailFromRecording(TransactionCase):
 
     def test_the_recording_waits_out_a_502(self):
         self.recording.write({'transcription_pending': True})
-        answer = self.client.audio.transcriptions.with_raw_response.create.return_value
-        self.client.audio.transcriptions.with_raw_response.create.side_effect = [_status_error(502), answer]
+        answer = SimpleNamespace(segments=[SimpleNamespace(text='call me back')], duration=2.0)
+        self.client.audio.transcriptions.create.side_effect = [_status_error(502), answer]
         self.env['connect.recording'].search(
             [('id', '!=', self.recording.id)]).write({'transcription_pending': False})
         with patch.object(self.env.cr, 'commit'), \
@@ -119,7 +119,7 @@ class TestVoicemailFromRecording(TransactionCase):
 
     def test_the_recording_records_the_error_on_the_last_attempt(self):
         self.recording.write({'transcription_attempts': 7})
-        self.client.audio.transcriptions.with_raw_response.create.side_effect = _status_error(502)
+        self.client.audio.transcriptions.create.side_effect = _status_error(502)
         with self.assertLogs('odoo.addons.connect.models.recording', 'WARNING'):
             self.recording.transcribe_recording('test-key', 'Summarize')
         self.assertIn('502', self.recording.transcription_error)

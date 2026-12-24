@@ -70,7 +70,7 @@ class TestReadyLiveness(TransactionCase):
     # ------------------------------------------------------------------
     def test_stale_ready_flips_offline(self):
         """No websocket presence, no softphone heartbeat, transition old:
-        the production Yoder3CX shape. The sweep transitions the agent
+        the production 3CX shape. The sweep transitions the agent
         Offline so can_be_assigned — the dispatcher's single eligibility
         truth — excludes it."""
         agent = self._agent('stalea07')

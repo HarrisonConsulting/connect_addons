@@ -24,9 +24,8 @@ from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 
 _logger = logging.getLogger(__name__)
 
-# Module-scoped advisory-lock namespace. ASCII 'CENQ' = Connect enqueue.
-# Precedent: gdo_odoo/gdo_server/models/gdo_container_image_version.py:204-212
-# uses the same two-arg pg_advisory_xact_lock(ns, key) pattern.
+# Module-scoped advisory-lock namespace for the two-argument
+# pg_advisory_xact_lock(ns, key). ASCII 'CENQ' = Connect enqueue.
 LOCK_NS = 0x43454E51  # 1128354129 / b'CENQ'
 
 # Distinct advisory-lock namespace for TASK-id locks. Because LOCK_NS keys on

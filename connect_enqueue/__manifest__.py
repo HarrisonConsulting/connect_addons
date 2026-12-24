@@ -2,7 +2,8 @@
 {
     'name': 'Connect Enqueue (retired)',
     'version': '19.0.2.0.0',
-    'author': 'Oduist',
+    'author': 'Oduist, Harrison Consulting, LLC',
+    'maintainer': 'Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
     'license': 'Other proprietary',
     'category': 'Phone',

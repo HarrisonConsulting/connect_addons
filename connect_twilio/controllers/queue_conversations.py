@@ -34,8 +34,7 @@ class ConnectConversationsController(http.Controller):
     def _verify_twilio(self, kw):
         """Delegate signature verification to the core connect.controller.
 
-        Precedent: /workspace/HarrisonConsulting/connect_addons/connect/
-        controllers/twilio_webhooks.py:18 — ``check_signature(data,
+        ``connect/controllers/twilio_webhooks.py`` ``check_signature(data,
         region=True)`` is the single source of truth for Twilio HMAC
         verification.
 

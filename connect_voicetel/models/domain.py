@@ -8,7 +8,7 @@ from voiceml.exceptions import ApiError, NotFoundError
 from odoo import fields, models, api, release
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 from .voiceml_response import Dial, VoiceResponse
 from odoo.addons.connect.models.settings import debug
 from .settings import (
@@ -563,8 +563,16 @@ class Domain(models.Model):
 
     @api.private
     def originate_external_call(self, number, request, params=None):
-        debug(self, "Outgoing call to %s" % number)
         user = self.env["connect.user"].get_user_by_uri(request.get("Caller"))
+        try:
+            # The webhook runs as a service user, so a national number takes
+            # the calling user's country; without a caller it stays as dialed.
+            number = (self.env['connect.user'].validate_dial_number(number, caller=user.user.sudo())
+                      if user else self.env['connect.user'].refuse_pstn_extension(number))
+        except UserError:
+            return ('<Response><Say>Call the main number first, then enter the '
+                    'extension with the in-call keypad.</Say></Response>')
+        debug(self, "Outgoing call to %s" % number)
         if not user and not request.get("forward_to"):
             # Only our own registered users dial out; a forwarded leg was
             # redirected here by the server on a user's behalf.

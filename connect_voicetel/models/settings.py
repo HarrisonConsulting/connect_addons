@@ -288,6 +288,8 @@ class Settings(models.Model):
         if self._get_originate_provider(user) != 'voicetel':
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user, **kwargs)
+        number = self.env['connect.user'].validate_dial_number(
+            number, res_id if res_model == 'res.partner' else False)
         number = self._voicetel_dial_number(number)
         client = self.get_voicetel_client()
         partner_id = False

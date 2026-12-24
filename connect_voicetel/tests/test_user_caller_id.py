@@ -8,6 +8,7 @@ bogus caller.
 from unittest.mock import patch
 
 from odoo.tests import tagged
+from odoo.exceptions import UserError
 from odoo.addons.connect_voicetel.models.voiceml_response import VoiceResponse
 
 from .common import VoiceTelTestCommon
@@ -210,3 +211,21 @@ class TestUserCallerId(VoiceTelTestCommon):
 
         self.assertEqual(flows.mapped('callflow_type'), ['sip'])
         self.assertEqual(flows.method, 'voicetel_render_sip')
+
+    def test_server_originate_refuses_attached_extension_before_client_or_history(self):
+        settings = self.env['connect.settings'].with_user(self.pbx_user.user)
+        Channel = self.env['connect.channel']
+        before = Channel.search_count([])
+        with patch.object(type(settings), '_get_originate_provider', return_value='voicetel'), \
+                patch.object(type(settings), 'get_voicetel_client') as client:
+            with self.assertRaisesRegex(UserError, 'in-call keypad'):
+                settings.originate_call('+12025550123x123')
+        client.assert_not_called()
+        self.assertEqual(Channel.search_count([]), before)
+
+    def test_browser_callback_refuses_attached_extension_without_destination_dial(self):
+        result = str(self.domain.originate_external_call(
+            '+12025550123x123', {'Caller': 'sip:unqualified@example.invalid'}))
+        self.assertIn('in-call keypad', result)
+        self.assertNotIn('<Dial', result)
+        self.assertNotIn('<Number', result)

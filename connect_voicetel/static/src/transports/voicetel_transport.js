@@ -7,6 +7,15 @@ import {registry} from "@web/core/registry"
 import {TelephonyTransport, TelephonyCall} from "@connect/components/phone/phone/transports/telephony_transport"
 
 const MEDIA_DENIED = 'User Denied Media Access'
+const SIP_DIAGNOSTIC_CAUSES = new Set([
+    'Connection Error', 'Request Timeout', 'SIP Failure Code', 'Internal Error',
+    'Busy', 'Rejected', 'Redirected', 'Unavailable', 'Not Found',
+    'Address Incomplete', 'Incompatible SDP', 'Missing SDP',
+    'Authentication Error', 'Canceled', 'No Answer', 'Terminated',
+    'RTP Timeout', 'WebRTC Error', MEDIA_DENIED,
+])
+const SIP_DIAGNOSTIC_LIMIT = 32
+const CANONICAL_CALL = /^CA[0-9a-f]{32}$/i
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /**
  * VoiceML refuses a shorter registration with 423 and Min-Expires: 600. JsSIP
@@ -64,6 +73,21 @@ export function callSidOf(callId) {
     return callId && UUID.test(callId) ? 'CA' + callId.replace(/-/g, '').toLowerCase() : callId
 }
 
+/** A fixed-shape local observation; SIP messages and arbitrary strings stay out. */
+function sipDiagnostic(phase, data, callId) {
+    const status = data?.response?.status_code ?? data?.message?.status_code
+    const callRef = typeof callId === 'string' && (UUID.test(callId) || CANONICAL_CALL.test(callId))
+        ? callSidOf(callId).toLowerCase().replace(/^ca/, 'CA') : null
+    return Object.freeze({
+        phase,
+        originator: ['local', 'remote', 'system'].includes(data?.originator) ? data.originator : null,
+        observed_at: new Date().toISOString(),
+        sip_status: Number.isInteger(status) && status >= 100 && status <= 699 ? status : null,
+        cause: SIP_DIAGNOSTIC_CAUSES.has(data?.cause) ? data.cause : null,
+        call_ref: callRef,
+    })
+}
+
 /** What the panel says about an outgoing call that ended before it was answered. */
 function outgoingEnding({cause, message}) {
     const status = message?.status_code
@@ -108,7 +132,9 @@ export class VoiceTelCall extends TelephonyCall {
 
     _wireSession() {
         const session = this._session
-        session.on('accepted', () => {
+        session.on('accepted', (data) => {
+            if (this._terminated) return
+            this._diagnose('accepted', data)
             this._answered = true
             this._stopRingback()
             this._attachRemoteAudio()
@@ -125,12 +151,20 @@ export class VoiceTelCall extends TelephonyCall {
                 data.sdp = withoutG722(data.sdp)
             }
         })
-        session.on('progress', () => this._emit('progress'))
+        session.on('progress', (data) => {
+            if (this._terminated || this._answered) return
+            this._diagnose('progress', data)
+            this._emit('progress')
+        })
         // JsSIP creates an outgoing session's connection before this runs, and an
         // incoming one's when it is answered.
         this._watchTracks()
         session.on('peerconnection', () => this._watchTracks())
-        session.on('ended', () => this._terminate(this._answered ? 'disconnect' : 'cancel'))
+        session.on('ended', (data) => {
+            if (this._terminated) return
+            this._diagnose('ended', data)
+            this._terminate(this._answered ? 'disconnect' : 'cancel')
+        })
         session.on('failed', (data) => this._onFailed(data || {}))
     }
 
@@ -142,7 +176,13 @@ export class VoiceTelCall extends TelephonyCall {
         }
     }
 
+    _diagnose(phase, data) {
+        this._emit('diagnostic', sipDiagnostic(phase, data, this._session.request?.call_id))
+    }
+
     _onFailed(data) {
+        if (this._terminated) return
+        this._diagnose('failed', data)
         if (this._answered) {
             this._terminate('disconnect')
             return
@@ -373,6 +413,20 @@ export class VoiceTelTransport extends TelephonyTransport {
         this._sipState = 'destroyed'
         this._activeCalls = new Set()
         this._pendingConnData = null
+        this._diagnostics = []
+    }
+
+    /** A detached, immutable snapshot for local inspection; nothing is stored or sent. */
+    get diagnostics() {
+        return Object.freeze([...this._diagnostics])
+    }
+
+    _recordDiagnostic(event) {
+        this._diagnostics.push(event)
+        if (this._diagnostics.length > SIP_DIAGNOSTIC_LIMIT) {
+            this._diagnostics.shift()
+        }
+        this._emit('diagnostic', event)
     }
 
     _domain(connData) {
@@ -397,6 +451,7 @@ export class VoiceTelTransport extends TelephonyTransport {
         if (typeof JsSIP === "undefined") {
             throw new Error('The VoiceTel phone library did not load.')
         }
+        this._diagnostics = []
         this._connData = connData
         JsSIP.debug?.disable('JsSIP:*')
         const socket = new JsSIP.WebSocketInterface(connData.wss_server)
@@ -416,8 +471,9 @@ export class VoiceTelTransport extends TelephonyTransport {
         this._sipState = 'unregistered'
         this._started = false
         // Each handler checks it is still this agent's turn: a stopped one can still report.
-        ua.on('registered', () => {
+        ua.on('registered', (data) => {
             if (this._ua !== ua) return
+            this._recordDiagnostic(sipDiagnostic('registered', data))
             this._sipState = 'registered'
             this._emit('registered')
         })
@@ -426,8 +482,10 @@ export class VoiceTelTransport extends TelephonyTransport {
             this._sipState = 'unregistered'
             this._emit('unregistered')
         })
-        ua.on('registrationFailed', ({cause} = {}) => {
+        ua.on('registrationFailed', (data = {}) => {
             if (this._ua !== ua) return
+            const cause = data?.cause
+            this._recordDiagnostic(sipDiagnostic('registration_failed', data))
             this._sipState = 'unregistered'
             this._emit('error', this._registrationError(cause))
         })
@@ -470,6 +528,7 @@ export class VoiceTelTransport extends TelephonyTransport {
         this._ua = null
         this._started = false
         this._sipState = 'destroyed'
+        this._diagnostics = []
         this._activeCalls.clear()
         this._pendingConnData = null
         if (ua) {
@@ -512,7 +571,13 @@ export class VoiceTelTransport extends TelephonyTransport {
     }
 
     _trackCall(call) {
+        const ua = this._ua
         this._activeCalls.add(call)
+        call.on('diagnostic', (event) => {
+            if (this._ua === ua && this._activeCalls.has(call)) {
+                this._recordDiagnostic(event)
+            }
+        })
         const release = () => {
             this._activeCalls.delete(call)
             if (this._pendingConnData && !this._activeCalls.size && this._ua) {

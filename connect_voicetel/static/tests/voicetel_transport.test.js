@@ -508,6 +508,105 @@ test("the same sign-in changes nothing, and a new one waits for the call to end"
     expect(agents[1].config.password).toBe("new")
 })
 
+test("registration diagnostics distinguish successful sign-in from final authentication failures", () => {
+    const {transport, ua} = started()
+    // JsSIP consumes normal digest challenges internally. Only its final event is a failure.
+    ua.fire("registered", {response: {status_code: 200}})
+    expect(transport.diagnostics[0].phase).toBe("registered")
+    expect(transport.diagnostics[0].sip_status).toBe(200)
+    for (const status of [401, 403, 404, 407, 408]) {
+        ua.fire("registrationFailed", {cause: "Authentication Error", response: {status_code: status}})
+        const event = transport.diagnostics.at(-1)
+        expect(event.phase).toBe("registration_failed")
+        expect(event.sip_status).toBe(status)
+        expect(event.cause).toBe("Authentication Error")
+    }
+})
+
+test("SIP diagnostics retain only fixed safe fields and canonical call references", async () => {
+    const {transport, ua} = started()
+    const {session} = await outgoing(transport, ua)
+    session.fire("progress", {
+        originator: "remote", cause: "Busy", password: "private-secret",
+        response: {status_code: 183, body: "private-sdp", headers: {Authorization: "private-auth"}, reason_phrase: "private-reason"},
+    })
+    const event = transport.diagnostics[0]
+    expect(Object.keys(event).sort()).toEqual(["call_ref", "cause", "observed_at", "originator", "phase", "sip_status"])
+    expect(event.call_ref).toBe("CA1f2e3d4c00004000800000000000abcd")
+    expect(event.sip_status).toBe(183)
+    expect(event.originator).toBe("remote")
+    expect(event.cause).toBe("Busy")
+    expect(new Date(event.observed_at).toISOString()).toBe(event.observed_at)
+    expect(JSON.stringify(event).includes("private-")).toBe(false)
+    expect(Object.isFrozen(event)).toBe(true)
+    expect(Object.isFrozen(transport.diagnostics)).toBe(true)
+    const copy = [...transport.diagnostics]
+    copy.length = 0
+    expect(transport.diagnostics.length).toBe(1)
+    session.request.call_id = "sip:private-user@private-host"
+    session.fire("progress", {cause: "private-cause", originator: "private-origin", response: {status_code: "180"}})
+    expect(transport.diagnostics.at(-1).call_ref).toBe(null)
+    expect(transport.diagnostics.at(-1).cause).toBe(null)
+    expect(transport.diagnostics.at(-1).originator).toBe(null)
+    expect(transport.diagnostics.at(-1).sip_status).toBe(null)
+})
+
+test("diagnostic status validation rejects malformed values and accepts canonical CA references", async () => {
+    const {transport, ua} = started()
+    const {session} = await outgoing(transport, ua)
+    session.request.call_id = "CAABCDEF0123456789ABCDEF0123456789"
+    for (const status of [null, "180", 99, 700, 180.5, NaN, Infinity, {}]) {
+        session.fire("progress", {response: {status_code: status}})
+        expect(transport.diagnostics.at(-1).sip_status).toBe(null)
+    }
+    expect(transport.diagnostics.at(-1).call_ref).toBe("CAabcdef0123456789abcdef0123456789")
+    session.fire("progress", null)
+    expect(transport.diagnostics.at(-1).sip_status).toBe(null)
+})
+
+test("diagnostics preserve ringing, early media and terminal SIP failure status without late events", async () => {
+    const {transport, ua} = started()
+    const observed = []
+    transport.on("diagnostic", (event) => observed.push(event))
+    for (const status of [403, 404, 408, 486, 603]) {
+        const {session} = await outgoing(transport, ua)
+        session.fire("progress", {originator: "remote", response: {status_code: 180}})
+        session.fire("progress", {originator: "remote", response: {status_code: 183, body: "v=0"}})
+        session.fire("failed", {cause: "SIP Failure Code", message: {status_code: status}})
+        expect(transport.diagnostics.at(-1).sip_status).toBe(status)
+        expect(transport.diagnostics.at(-1).phase).toBe("failed")
+        const count = observed.length
+        session.fire("failed", {message: {status_code: 500}})
+        session.fire("progress", {response: {status_code: 180}})
+        session.fire("accepted")
+        session.fire("ended")
+        expect(observed.length).toBe(count)
+    }
+    expect(observed.length).toBe(15)
+})
+
+test("diagnostics retain the last 32 local events and reset when the agent stops or changes", async () => {
+    const {transport, ua, agents} = started()
+    for (let index = 0; index < 40; index++) {
+        ua.fire("registrationFailed", {response: {status_code: 400 + index}})
+    }
+    expect(transport.diagnostics.length).toBe(32)
+    expect(transport.diagnostics[0].sip_status).toBe(408)
+    const {session} = await outgoing(transport, ua)
+    transport.destroy()
+    expect(transport.diagnostics).toEqual([])
+    ua.fire("registrationFailed", {response: {status_code: 403}})
+    session.fire("failed", {cause: "Busy", message: {status_code: 486}})
+    expect(transport.diagnostics).toEqual([])
+    transport.init(VoiceTelTransport.buildConnData(TOKEN))
+    ua.fire("registered", {response: {status_code: 200}})
+    expect(transport.diagnostics).toEqual([])
+    agents.at(-1).fire("registered", {response: {status_code: 200}})
+    expect(transport.diagnostics.length).toBe(1)
+    transport.updateAuth(VoiceTelTransport.buildConnData({...TOKEN, password: "new"}))
+    expect(transport.diagnostics).toEqual([])
+})
+
 test("in the panel: a call goes out on the agent, Hold moves the audio, and End Call ends it", async () => {
     const agents = fakeLibrary()
     patchWithCleanup(VoiceTelTransport, {loadDependencies: async () => {}})

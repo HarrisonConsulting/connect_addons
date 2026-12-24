@@ -79,7 +79,7 @@ class TestRevokeOrphanCredentials(TransactionCase):
             CREATE TABLE connect_voicetel_legacy_domain (
                 id int, sid varchar, cred_list_sid varchar, domain_name varchar);
             INSERT INTO connect_voicetel_legacy_domain VALUES
-                (7, 'SDold', 'CLold', 'hc.sip.voicetel.com'),
+                (7, 'SDold', 'CLold', 'tenant.sip.voicetel.com'),
                 (8, 'SDcurrent', 'CLrevoke', 'same-as-current');
             CREATE TABLE connect_voicetel_user_archive (
                 id int, voicetel_domain int, voicetel_username varchar, voicetel_sid varchar);

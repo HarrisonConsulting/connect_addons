@@ -492,9 +492,8 @@ class TestTextableRelayHttp(TextableFixtureMixin, HttpCase):
         for body in ('Sale ends Friday, shop now', 'Your order has shipped'):
             fake = FakeTextable()
             with fake.installed(), self.assertRaises(message_module.TextableGateError) as caught:
-                self.env['connect.message'].with_user(self.sender_user).with_context(
-                    connect_tool_id=self.textable_tool.id).send(
-                        CONTACT_2, body, outgoing_callerid=SENDER_A)
+                self.env['connect.message'].with_user(self.sender_user).send(
+                    CONTACT_2, body, outgoing_callerid=SENDER_A)
             self.assertEqual(caught.exception.textable_code, 'recipient_opted_out')
             self.assertEqual(fake.calls, [])
 

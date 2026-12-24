@@ -669,6 +669,7 @@ class ConnectTask(models.Model):
             '[task] event=callback_pin_space_saturated task_id=%s', self.id)
         return pin
 
+    @api.private
     @api.model
     def verify_pin_and_rejoin(self, pin, caller_number, call_sid=False):
         """Verify PIN and route the caller into the bridge flow.

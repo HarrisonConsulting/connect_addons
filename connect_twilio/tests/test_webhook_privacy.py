@@ -33,6 +33,18 @@ WEBHOOK_HANDLERS = [
     ('connect.whatsapp_sender', 'update_message_status'),
     ('connect.user', 'on_call_action'),
     ('connect.user', 'render'),
+    ('connect.task', 'on_carrier_event'),
+    ('connect.task', 'accept_callback_offer'),
+    ('connect.task', 'rejoin_by_pin'),
+    ('connect.task', 'verify_pin_and_rejoin'),
+    ('connect.queue', 'admit'),
+    ('connect.queue', 'on_hold'),
+    ('connect.queue', 'on_action'),
+    ('connect.queue', 'render_wait_app'),
+    ('connect.queue', 'render'),
+    ('connect.callout', 'on_callout_status'),
+    ('connect.callout', 'on_callout_action'),
+    ('connect.callout', 'render'),
 ]
 
 

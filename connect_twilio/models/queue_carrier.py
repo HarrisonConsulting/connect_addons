@@ -62,6 +62,7 @@ class Queue(models.Model):
         self.ensure_one()
         return self.env['connect.twilio.exten'].create_extension(self, 'queue')
 
+    @api.private
     @api.model
     def on_action(self, q_id, request):
         """LEGACY: ``<Enqueue action=...>`` callback for the old Twilio-Queue
@@ -110,6 +111,7 @@ class Queue(models.Model):
         else:
             return pretty_xml('<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>')
 
+    @api.private
     @api.model
     def render_wait_app(self, q_id, request):
         """Conference WAIT loop for the standard inbound voice caller.
@@ -453,6 +455,7 @@ class Queue(models.Model):
             response.hangup()
         return str(response)
 
+    @api.private
     def render(self, request=None, params=None):
         """Standard inbound voice entry point: admit the Twilio caller of
         `request` and park them in the task's conference, where the

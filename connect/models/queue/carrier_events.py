@@ -33,6 +33,7 @@ class ConnectTask(models.Model):
     # Entry point
     # ------------------------------------------------------------------
 
+    @api.private
     @api.model
     def on_carrier_event(self, provider, event, task=None):
         """Apply `event` from `provider` to its task.
@@ -285,6 +286,7 @@ class ConnectTask(models.Model):
         return self.env['connect.carrier']._carrier_call(
             'redirect_leg', self._carrier_provider(), self, 'overflow')
 
+    @api.private
     @api.model
     def accept_callback_offer(self, leg_ref, caller_number=None):
         """The holding caller on `leg_ref` took the callback offer.
@@ -301,6 +303,7 @@ class ConnectTask(models.Model):
             _logger.info('Callback requested for task %s', task.id)
         return task
 
+    @api.private
     @api.model
     def rejoin_by_pin(self, pin, caller_number, leg_ref=None):
         """Redeem `pin` for the caller on `leg_ref` and offer the task again.
@@ -386,6 +389,7 @@ class ConnectTask(models.Model):
 class ConnectQueue(models.Model):
     _inherit = 'connect.queue'
 
+    @api.private
     def on_hold(self, provider, task, params=None):
         """The program for a caller holding in this queue's room.
 

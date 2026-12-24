@@ -1070,6 +1070,7 @@ class Queue(models.Model):
         task._ensure_conference_name()
         return task
 
+    @api.private
     def admit(self, provider, event):
         """Admit the inbound caller of `event` on `provider` and return the
         program that parks the caller in the task's room.

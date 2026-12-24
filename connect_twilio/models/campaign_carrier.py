@@ -33,6 +33,7 @@ class CallOut(models.Model):
         domain=['|', ('status', '=', 'validated'), ('callerid_type', '=', 'number')],
         help="The validated outgoing telephone number displayed on the recipient's Caller ID.")
 
+    @api.private
     def render(self, request={}, params={}):
         """Render the TwiML Twilio executes when the contact answers.
 
@@ -138,6 +139,7 @@ class CallOut(models.Model):
             'current_attempt': contact.current_attempt + 1,
         })
 
+    @api.private
     @api.model
     def on_callout_status(self, params):
         try:
@@ -187,6 +189,7 @@ class CallOut(models.Model):
                 params.get('CallSid'), traceback.format_exc())
             return False
 
+    @api.private
     @api.model
     def on_callout_action(self, params):
         debug(self, 'On callout action: %s' % json.dumps(params, indent=2))

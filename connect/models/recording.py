@@ -896,8 +896,7 @@ class Recording(models.Model):
             else:
                 result['transcript'] = segments
                 if self._is_summarizable(segments):
-                    result.update(self.with_context(connect_retry_transient=retry).make_summary(
-                        client, summary_prompt, segments))
+                    result.update(self.make_summary(client, summary_prompt, segments))
                 result.setdefault('transcription_error', False)
         except Exception as e:
             if retry and self._is_transient_error(e):
@@ -1013,8 +1012,6 @@ class Recording(models.Model):
             summary = response.choices[0].message.content.strip('\n\n')
             return {'summary': mask_html(summary, extra)[0] if guard else summary}
         except Exception as e:
-            if self.env.context.get('connect_retry_transient') and self._is_transient_error(e):
-                raise
             return {'transcription_error': self._analysis_error('Summary', e)}
 
     def _analysis_error(self, operation, error):

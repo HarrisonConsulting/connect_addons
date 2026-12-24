@@ -3,6 +3,7 @@ import logging
 import re
 from urllib.parse import urljoin
 
+import phonenumbers
 from odoo import fields, models, api, release
 from odoo.exceptions import AccessError, ValidationError
 from voiceml import Client
@@ -261,11 +262,30 @@ class Settings(models.Model):
         return response.to_xml()
 
     @api.model
+    def _voicetel_dial_region(self):
+        """Region national numbers are read in: the company's country, else
+        that of the default outgoing caller ID, else None."""
+        code = self.env.company.country_id.code
+        if code:
+            return code
+        number = self.env['connect.voicetel.outgoing_callerid'].sudo().search(
+            [('is_default', '=', True)], limit=1).number
+        if not number:
+            return None
+        try:
+            region = phonenumbers.region_code_for_number(
+                phonenumbers.parse(number, None))
+        except phonenumbers.NumberParseException:
+            return None
+        # 001 is the library's answer for a number that belongs to no country.
+        return region if region and region != '001' else None
+
+    @api.model
     def _voicetel_dial_number(self, number):
         """E.164 for a PSTN target, an extension left as digits.
 
-        Digits longer than an extension with no leading + are parsed with
-        the company's country, so 4845551234 becomes +14845551234 and not
+        Digits longer than an extension with no leading + are parsed in
+        _voicetel_dial_region(), so 4845551234 becomes +14845551234 and not
         +4845551234 (#230 prefixed '+' to anything over four digits).
         """
         raw = re.sub(r"[\s\(\)\-\.]", "", number or "")
@@ -275,8 +295,8 @@ class Settings(models.Model):
         if len(digits) <= MAX_EXTEN_LEN:
             return digits
         from odoo.addons.connect.models.res_partner import format_number
-        country = self.env.company.country_id.code
-        formatted = format_number(self.env["res.partner"], raw, country)
+        formatted = format_number(
+            self.env["res.partner"], raw, self._voicetel_dial_region())
         if formatted and formatted.startswith("+"):
             return formatted
         return "+" + digits

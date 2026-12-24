@@ -129,6 +129,24 @@ class TestCallControl(_Common):
 
 
 @tagged('post_install', '-at_install')
+class TestDialRegion(_Common):
+    """National numbers are read in one region."""
+
+    def test_no_company_country_reads_the_default_caller_id(self):
+        Settings = self.env['connect.settings']
+        self.env.company.country_id = False
+        self._ocid('+12125550100', is_default=True)
+        self.assertEqual(Settings._voicetel_dial_region(), 'US')
+        self.assertEqual(Settings._voicetel_dial_number('4345550137'), '+14345550137')
+
+    def test_company_country_wins(self):
+        self.env.company.country_id = self.env.ref('base.uk')
+        self._ocid('+12125550100', is_default=True)
+        self.assertEqual(
+            self.env['connect.settings']._voicetel_dial_number('02079460018'), '+442079460018')
+
+
+@tagged('post_install', '-at_install')
 class TestDiallingIdentity(_Common):
 
     def test_pstn_caller_id_prefers_user_then_default_never_extension(self):

@@ -9,19 +9,20 @@ REVOKING_CLASSIFIERS = ('revoke', 'wrong_number')
 
 
 class ContactConsent(models.Model):
-    """One grant of consent to AI voice calls, from one person for one number.
+    """One grant of consent to AI voice calls or text messages, for one number.
 
     A row is never deleted. A revoked row stays revoked; consent given again
     is a new row.
     """
     _name = 'connect.contact.consent'
-    _description = 'AI call consent'
+    _description = 'Contact consent'
     _order = 'granted_at desc, id desc'
     _rec_name = 'phone_e164'
 
     partner_id = fields.Many2one(
-        'res.partner', required=True, index=True, ondelete='restrict',
-        help='The person who gave consent.')
+        'res.partner', index=True, ondelete='restrict',
+        help='The person who gave consent. An AI call consent always names one; a text '
+             'consent may know only the number.')
     phone_e164 = fields.Char(
         string='Number', required=True, index=True,
         help='The number the consent covers, in international format.')
@@ -34,7 +35,8 @@ class ContactConsent(models.Model):
         help='Informational covers calls that sell nothing. Marketing is written consent '
              'to sales calls and covers informational calls too.')
     channel_scope = fields.Selection(
-        [('ai_voice', 'AI and artificial-voice calls')], required=True, default='ai_voice',
+        [('ai_voice', 'AI and artificial-voice calls'), ('sms', 'Text messages')],
+        required=True, default='ai_voice',
         help='The kind of contact the consent allows.')
     state = fields.Selection(
         [('granted', 'Granted'), ('revoked', 'Revoked')],
@@ -49,6 +51,7 @@ class ContactConsent(models.Model):
         ('recorded_voice', 'Recorded voice'),
         ('sms_reply', 'Text reply'),
         ('contract', 'Contract'),
+        ('import', 'Imported'),
         ('manual', 'Recorded by a person'),
     ], required=True, default='manual', help='How the person gave consent.')
     wording = fields.Text(
@@ -73,6 +76,12 @@ class ContactConsent(models.Model):
     def _compute_state(self):
         for row in self:
             row.state = 'revoked' if row.revoked_at else 'granted'
+
+    @api.constrains('partner_id', 'channel_scope')
+    def _check_partner(self):
+        for row in self:
+            if row.channel_scope == 'ai_voice' and not row.partner_id:
+                raise ValidationError(_('Consent to AI calls names the person who gave it.'))
 
     @api.constrains('wording')
     def _check_wording(self):

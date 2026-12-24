@@ -113,7 +113,7 @@
     <record id="contact_egress_textable_send" model="connect.contact.egress">
         <field name="module">connect_textable</field>
         <field name="site">connect_textable.models.message:ConnectMessage.textable_send</field>
-        <field name="kind">unowned</field>
+        <field name="kind">wrapper</field>
         <field name="origin_key">textable</field>
         <field name="owner_slice">S2</field>
     </record>

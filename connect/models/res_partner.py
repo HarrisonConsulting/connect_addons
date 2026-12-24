@@ -120,6 +120,7 @@ class Partner(models.Model):
         help='Recordings of calls with this contact.')
     connect_ai_consent_ids = fields.One2many(
         'connect.contact.consent', 'partner_id', string='AI call consent',
+        domain=[('channel_scope', '=', 'ai_voice')],
         help="This person's consent to AI voice calls, granted and withdrawn.")
     connect_ai_consent_count = fields.Integer(
         compute='_compute_connect_ai_consent_count', string='AI consent',
@@ -259,7 +260,8 @@ class Partner(models.Model):
 
     def _compute_connect_ai_consent_count(self):
         counts = dict(self.env['connect.contact.consent']._read_group(
-            [('partner_id', 'in', self.ids)], ['partner_id'], ['__count']))
+            [('partner_id', 'in', self.ids), ('channel_scope', '=', 'ai_voice')],
+            ['partner_id'], ['__count']))
         for rec in self:
             rec.connect_ai_consent_count = counts.get(rec._origin, 0)
 
@@ -270,7 +272,7 @@ class Partner(models.Model):
             'name': self.env._('AI call consent'),
             'res_model': 'connect.contact.consent',
             'view_mode': 'list,form',
-            'domain': [('partner_id', '=', self.id)],
+            'domain': [('partner_id', '=', self.id), ('channel_scope', '=', 'ai_voice')],
             'context': {'default_partner_id': self.id, 'default_phone_e164': self.phone or self.mobile or ''},
         }
 

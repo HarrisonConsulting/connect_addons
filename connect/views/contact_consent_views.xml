@@ -31,7 +31,7 @@
                 <sheet>
                     <group>
                         <group>
-                            <field name="partner_id" readonly="id"/>
+                            <field name="partner_id" readonly="id" required="1"/>
                             <field name="phone_e164" readonly="id"/>
                             <field name="kind" readonly="id"/>
                             <field name="source" readonly="id"/>
@@ -78,6 +78,7 @@
         <field name="res_model">connect.contact.consent</field>
         <field name="view_mode">list,form</field>
         <field name="path">connect-contact-consent</field>
+        <field name="domain">[('channel_scope', '=', 'ai_voice')]</field>
         <field name="context">{'search_default_filter_granted': 1}</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Record consent to AI voice calls</p>

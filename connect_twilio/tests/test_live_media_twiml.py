@@ -44,7 +44,7 @@ class TestLiveMediaTwiml(TwilioTestCommon):
         })
         cls.env['connect.channel'].create({'caller': 'a sid-less leg'})
 
-    def _client(self, caller='+19789814066'):
+    def _client(self, caller='+12025550147'):
         response = VoiceResponse()
         self.pbx_user.render_client(
             response, {'Caller': caller, 'CallSid': self.channel.sid}, {})
@@ -73,7 +73,7 @@ class TestLiveMediaTwiml(TwilioTestCommon):
                 'user': self.pbx_user.id, 'callflow_type': 'client', 'prio': 1, 'method': 'render_client',
             })
         return str(self._callflow.render(
-            request={'Caller': '+19789814066', 'CallSid': self.channel.sid}))
+            request={'Caller': '+12025550147', 'CallSid': self.channel.sid}))
 
     def _with_marker(self, render):
         seen = []

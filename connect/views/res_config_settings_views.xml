@@ -130,6 +130,9 @@
                         <setting string="Textable" help="Text messages through Textable.">
                             <field name="module_connect_textable"/>
                         </setting>
+                        <setting string="Notification texts" help="Odoo notifications and calendar reminders as text messages.">
+                            <field name="module_connect_notifications"/>
+                        </setting>
                     </block>
                 </app>
             </xpath>

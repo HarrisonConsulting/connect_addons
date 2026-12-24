@@ -5,8 +5,8 @@ started elsewhere also hold a NOTICE with the details.
 
 Business Source License 1.1, Licensor Harrison Consulting, LLC
   connect_apidaze, connect_caller_intel, connect_endpoint, connect_grandstream,
-  connect_mass_mailing_sms, connect_portal, connect_s3, connect_sms,
-  connect_stripe, connect_stripe_enterprise, connect_textable
+  connect_mass_mailing_sms, connect_notifications, connect_portal, connect_s3,
+  connect_sms, connect_stripe, connect_stripe_enterprise, connect_textable
 
 Business Source License 1.1, Licensor Oduist OÜ; modifications © Harrison
 Consulting, LLC under the same terms

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- "Change my Preferences" -->
+    <record id="view_users_form_simple_modif_connect_notifications" model="ir.ui.view">
+        <field name="name">res.users.preferences.form.connect.notifications</field>
+        <field name="model">res.users</field>
+        <field name="inherit_id" ref="base.view_users_form_simple_modif"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='notification_type']" position="after">
+                <field name="connect_notify_text" readonly="0"/>
+                <field name="connect_notify_text_calendar" readonly="0"/>
+                <field name="connect_notify_text_number" readonly="0" widget="phone"
+                       invisible="connect_notify_text == 'never' and not connect_notify_text_calendar"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Full user form, same section -->
+    <record id="view_users_form_connect_notifications" model="ir.ui.view">
+        <field name="name">res.users.form.connect.notifications</field>
+        <field name="model">res.users</field>
+        <field name="inherit_id" ref="base.view_users_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='notification_type']" position="after">
+                <field name="connect_notify_text" invisible="share"/>
+                <field name="connect_notify_text_calendar" invisible="share"/>
+                <field name="connect_notify_text_number" widget="phone"
+                       invisible="share or (connect_notify_text == 'never' and not connect_notify_text_calendar)"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

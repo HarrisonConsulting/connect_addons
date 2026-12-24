@@ -89,6 +89,9 @@ class ResConfigSettings(models.TransientModel):
     module_connect_textable = fields.Boolean(
         string='Textable',
         help='Text messages through Textable.')
+    module_connect_notifications = fields.Boolean(
+        string='Notification texts',
+        help='Sends each user who asks for them their notifications and reminders as text messages.')
 
     connect_record_all_calls = fields.Boolean(
         string='Record all calls',

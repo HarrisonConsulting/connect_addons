@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="menu_connect_notification_text"
+              name="Notification Texts"
+              parent="connect.connect_debug_menu"
+              action="connect_notification_text_action"
+              groups="base.group_system,connect.group_admin"
+              sequence="40"/>
+</odoo>

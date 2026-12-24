@@ -1,0 +1,3 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_connect_notification_text_system,connect.notification.text system,model_connect_notification_text,base.group_system,1,1,1,1
+access_connect_notification_text_admin,connect.notification.text connect admin,model_connect_notification_text,connect.group_admin,1,0,0,0

@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="connect_notification_text_view_list" model="ir.ui.view">
+        <field name="name">connect.notification.text.list</field>
+        <field name="model">connect.notification.text</field>
+        <field name="arch" type="xml">
+            <list create="0" decoration-danger="state == 'failed'" decoration-warning="state in ('unknown', 'skipped')">
+                <field name="create_date" string="Queued"/>
+                <field name="user_id"/>
+                <field name="kind"/>
+                <field name="body"/>
+                <field name="state" widget="badge"
+                       decoration-success="state == 'sent'" decoration-danger="state == 'failed'"
+                       decoration-warning="state in ('unknown', 'skipped')" decoration-info="state == 'queued'"/>
+                <field name="number" optional="hide"/>
+                <field name="company_id" optional="hide" groups="base.group_multi_company"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="connect_notification_text_view_form" model="ir.ui.view">
+        <field name="name">connect.notification.text.form</field>
+        <field name="model">connect.notification.text</field>
+        <field name="arch" type="xml">
+            <form create="0" edit="0" delete="0">
+                <header>
+                    <field name="state" widget="badge"
+                           decoration-success="state == 'sent'" decoration-danger="state == 'failed'"
+                           decoration-warning="state in ('unknown', 'skipped')" decoration-info="state == 'queued'"/>
+                </header>
+                <sheet>
+                    <group name="text">
+                        <group>
+                            <field name="user_id"/>
+                            <field name="number" widget="phone"/>
+                            <field name="kind"/>
+                        </group>
+                        <group>
+                            <field name="create_date" string="Queued"/>
+                            <field name="mail_message_id" invisible="not mail_message_id"/>
+                            <field name="calendar_event_id" invisible="not calendar_event_id"/>
+                        </group>
+                    </group>
+                    <group name="body_group">
+                        <field name="body" nolabel="1" colspan="2"/>
+                    </group>
+                    <notebook>
+                        <page string="Error" name="error" invisible="not error">
+                            <field name="error"/>
+                        </page>
+                        <page string="Details" name="details" groups="base.group_no_one">
+                            <group>
+                                <field name="company_id"/>
+                                <field name="connect_message_id" invisible="not connect_message_id"/>
+                                <field name="res_model"/>
+                                <field name="res_id"/>
+                                <field name="idempotency_key"/>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="connect_notification_text_view_search" model="ir.ui.view">
+        <field name="name">connect.notification.text.search</field>
+        <field name="model">connect.notification.text</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="user_id"/>
+                <field name="number"/>
+                <field name="body"/>
+                <filter name="queued" string="Queued" domain="[('state', '=', 'queued')]"/>
+                <filter name="failed" string="Failed" domain="[('state', '=', 'failed')]"/>
+                <filter name="unknown" string="Outcome Unknown" domain="[('state', '=', 'unknown')]"/>
+                <filter name="skipped" string="Skipped" domain="[('state', '=', 'skipped')]"/>
+                <separator/>
+                <filter name="calendar" string="Calendar Reminders" domain="[('kind', '=', 'calendar')]"/>
+                <group>
+                    <filter name="group_state" string="Status" context="{'group_by': 'state'}"/>
+                    <filter name="group_user" string="User" context="{'group_by': 'user_id'}"/>
+                    <filter name="group_kind" string="Kind" context="{'group_by': 'kind'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="connect_notification_text_action" model="ir.actions.act_window">
+        <field name="name">Notification Texts</field>
+        <field name="path">connect-notification-texts</field>
+        <field name="res_model">connect.notification.text</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

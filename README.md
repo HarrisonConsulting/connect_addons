@@ -28,7 +28,7 @@ A module whose work started elsewhere also carries a `NOTICE` naming the origina
 
 **Written by Harrison Consulting.** Licensor: Harrison Consulting, LLC.
 
-`connect_apidaze`, `connect_caller_intel`, `connect_endpoint`, `connect_grandstream`, `connect_learning`, `connect_mass_mailing_sms`, `connect_portal`, `connect_s3`, `connect_sms`, `connect_stripe`, `connect_stripe_enterprise`, `connect_textable`.
+`connect_apidaze`, `connect_caller_intel`, `connect_endpoint`, `connect_grandstream`, `connect_learning`, `connect_mass_mailing_sms`, `connect_notifications`, `connect_portal`, `connect_s3`, `connect_sms`, `connect_stripe`, `connect_stripe_enterprise`, `connect_textable`.
 
 **Derived from Oduist's public Connect releases.** Each carries Oduist's BSL 1.1 text, with Oduist OÜ as Licensor, and a `NOTICE` naming the release it came from. Our changes are under the same terms.
 

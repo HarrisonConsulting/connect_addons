@@ -3,6 +3,7 @@ import logging
 from markupsafe import Markup, escape
 
 from odoo import api, fields, models
+from odoo.exceptions import UserError
 
 from ..services import heuristics, numbering
 from .reputation import ATTESTATIONS
@@ -85,6 +86,30 @@ class ConnectCall(models.Model):
                     more = total - len(candidates)
             call.caller_candidate_ids = shown
             call.caller_candidate_more = more
+
+    can_open_caller_reputation = fields.Boolean(
+        compute='_compute_can_open_caller_reputation', compute_sudo=False,
+        groups='connect.group_user',
+        help='Whether the current reader can open the related caller evidence record.')
+
+    @api.depends('caller_reputation_id')
+    @api.depends_context('uid')
+    def _compute_can_open_caller_reputation(self):
+        for call in self:
+            reputation = call.caller_reputation_id
+            call.can_open_caller_reputation = bool(reputation and reputation.has_access('read'))
+
+    def action_open_caller_reputation(self):
+        """Open this call's existing evidence, with the reader's actual access."""
+        self.ensure_one()
+        self.check_access('read')
+        reputation = self.caller_reputation_id.exists()
+        if not reputation:
+            raise UserError('This call has no related caller evidence record.')
+        reputation.check_access('read')
+        return {'type': 'ir.actions.act_window', 'name': 'Caller evidence',
+                'res_model': reputation._name, 'res_id': reputation.id,
+                'view_mode': 'form', 'target': 'current'}
 
     @api.depends('caller_reputation_id.identity_ids')
     def _compute_caller_identity_ids(self):

@@ -5,19 +5,21 @@
         <field name="model">connect.call</field>
         <field name="inherit_id" ref="connect.view_connect_call_form"/>
         <field name="arch" type="xml">
+            <xpath expr="//div[@name='button_box']" position="after">
+                <field name="voicetel_call_sid" invisible="1"/>
+                <field name="voicetel_is_price_fetched" invisible="1"/>
+            </xpath>
             <xpath expr="//page[@name='channels']" position="after">
                 <!-- group_no_one beside another group becomes debug-and, so price and the SID cannot share one groups value. -->
-                <page name="voicetel" string="VoiceTel" invisible="not voicetel_call_sid"
+                <page name="voicetel" string="Call cost" invisible="not voicetel_call_sid or not voicetel_is_price_fetched"
                       groups="connect.group_admin">
                     <group>
                         <field name="voicetel_price"/>
                         <field name="voicetel_price_unit"/>
-                        <field name="voicetel_call_sid" groups="base.group_no_one"/>
-                        <field name="voicetel_is_price_fetched" groups="base.group_no_one"/>
                     </group>
                 </page>
-                <page name="voicetel_reference" string="VoiceTel" invisible="not voicetel_call_sid"
-                      groups="!connect.group_admin,base.group_no_one">
+                <page name="voicetel_reference" string="VoiceTel diagnostics" invisible="not voicetel_call_sid"
+                      groups="base.group_no_one">
                     <group>
                         <field name="voicetel_call_sid"/>
                         <field name="voicetel_is_price_fetched"/>

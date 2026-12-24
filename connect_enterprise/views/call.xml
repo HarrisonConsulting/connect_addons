@@ -6,8 +6,15 @@
         <field name="model">connect.call</field>
         <field name="inherit_id" ref="connect.view_connect_call_form"/>
         <field name="arch" type="xml">
-            <!-- The voicemail group is absent until the call has audio. A person sees one
-                 badge and the transcript. Everything else is for debug mode. -->
+            <!-- The voicemail group is absent until the call has audio, a transcript or a
+                 failed one. A person sees one badge, the transcript and plain words for a
+                 failure. Everything else is for debug mode. -->
+            <xpath expr="//group[@name='voicemail_review']" position="attributes">
+                <attribute name="invisible" add="not voicemail_transcript and not voicemail_transcription_error" separator=" and "/>
+            </xpath>
+            <field name="voicemail_widget" position="attributes">
+                <attribute name="invisible">not voicemail_widget</attribute>
+            </field>
             <field name="voicemail_widget" position="after">
                 <field name="voicemail_transcription_state" string="Transcription" widget="badge"
                        invisible="voicemail_transcription_state in (False, 'transcribed')"
@@ -16,7 +23,11 @@
                        decoration-danger="voicemail_transcription_state == 'failed'"
                        decoration-muted="voicemail_transcription_state == 'no_speech'"/>
                 <field name="voicemail_transcript" string="Transcript" invisible="not voicemail_transcript"/>
-                <field name="voicemail_transcription_error" invisible="not voicemail_transcription_error" string="Transcript failed"/>
+                <div class="alert alert-warning" role="alert" colspan="2" invisible="not voicemail_transcription_error">
+                    The voicemail transcript is unavailable. You can listen to the voicemail when audio is present; ask your administrator to review transcription access and the error details.
+                </div>
+                <field name="voicemail_transcription_error" invisible="not voicemail_transcription_error" string="Transcript failed" groups="base.group_no_one"/>
+                <field name="voicemail_transcription_error" invisible="1"/>
             </field>
             <xpath expr="//page[@name='details']" position="inside">
                 <group name="voicemail_speech_check" string="Voicemail transcription"

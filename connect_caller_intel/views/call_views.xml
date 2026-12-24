@@ -27,24 +27,27 @@
                        readonly="1" invisible="not caller_candidate_more"/>
             </xpath>
             <xpath expr="//header" position="inside">
-                <button name="action_caller_mark_spam" type="object" string="Mark spam"
+                <button name="action_caller_mark_spam" type="object" string="Mark spam" groups="connect.group_user"
                         invisible="not caller_reputation_id"/>
-                <button name="action_caller_mark_trusted" type="object" string="Not spam"
+                <button name="action_caller_mark_trusted" type="object" string="Not spam" groups="connect.group_user"
                         invisible="not caller_reputation_id"/>
             </xpath>
-            <xpath expr="//field[@name='voicemail_widget']/.." position="before">
-                <group string="Caller Verdict" invisible="not caller_verdict">
-                    <group>
-                        <field name="caller_verdict" widget="badge"
-                               decoration-success="caller_verdict in ('trusted', 'known')"
-                               decoration-warning="caller_verdict in ('suspicious', 'likely_spam')"
-                               decoration-danger="caller_verdict == 'likely_spoof'"/>
-                        <field name="caller_risk_score" widget="percentage"/>
-                    </group>
-                    <group>
-                        <field name="caller_intel_summary"/>
-                        <field name="caller_reputation_id"/>
-                    </group>
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <field name="can_open_caller_reputation" invisible="1" groups="connect.group_user"/>
+                <button name="action_open_caller_reputation" type="object"
+                        class="oe_stat_button" icon="fa-shield" string="Caller evidence"
+                        invisible="not can_open_caller_reputation" groups="connect.group_user"/>
+            </xpath>
+            <xpath expr="//field[@name='summary']/.." position="after">
+                <group name="caller_review_summary" string="Caller check" col="4"
+                       invisible="not caller_verdict and not caller_intel_summary and not caller_cnam and not caller_commercial_partner_id">
+                    <field name="caller_verdict" widget="badge" string="Assessment"
+                           invisible="not caller_verdict"
+                           decoration-warning="caller_verdict in ('suspicious', 'likely_spam')"
+                           decoration-danger="caller_verdict == 'likely_spoof'"/>
+                    <field name="caller_intel_summary" string="Reason" invisible="not caller_intel_summary"/>
+                    <field name="caller_cnam" string="Reported caller name" invisible="not caller_cnam or partner"/>
+                    <field name="caller_commercial_partner_id" string="Matched company" invisible="not caller_commercial_partner_id"/>
                 </group>
             </xpath>
             <xpath expr="//notebook" position="inside">
@@ -68,21 +71,18 @@
                         </list>
                     </field>
                 </page>
-                <page name="caller_intel" string="Caller Check"
-                      invisible="not caller_signal_ids and not caller_commercial_partner_id and not caller_attestation and not caller_cnam and not caller_region_reported">
-                    <group>
-                        <group>
-                            <field name="caller_commercial_partner_id"/>
-                            <field name="caller_attestation"/>
-                            <field name="caller_cnam"/>
-                        </group>
-                        <group>
-                            <field name="caller_calling_from" groups="connect.group_user"/>
-                            <field name="caller_region_reported"/>
-                            <field name="caller_line_type" groups="connect.group_user"/>
-                        </group>
+                <page name="caller_intel" string="Caller diagnostics" groups="base.group_no_one"
+                      invisible="not caller_verdict and not caller_signal_ids and not caller_attestation and not caller_reputation_id">
+                    <group name="caller_technical_evidence">
+                        <field name="caller_risk_score" widget="percentage"/>
+                        <field name="caller_attestation"/>
+                        <field name="caller_reputation_id"/>
+                        <field name="caller_calling_from" groups="connect.group_user"/>
+                        <field name="caller_region_reported"/>
+                        <field name="caller_line_type" groups="connect.group_user"/>
                     </group>
-                    <field name="caller_signal_ids" readonly="1">
+                    <div class="text-muted">A zero risk score records no raised risk in this snapshot; it does not establish that a caller is safe. Unknown remains unknown.</div>
+                    <field name="caller_signal_ids" readonly="1" invisible="not caller_signal_ids">
                         <list>
                             <field name="code"/>
                             <field name="severity" widget="badge"

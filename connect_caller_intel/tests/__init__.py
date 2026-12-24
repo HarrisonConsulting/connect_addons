@@ -17,3 +17,4 @@ from . import test_identity_public
 from . import test_identity_paid
 from . import test_phone_composition
 from . import test_write_conflict
+from . import test_call_review

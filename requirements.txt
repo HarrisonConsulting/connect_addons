@@ -1,5 +1,6 @@
 phonenumbers
-twilio
+# connect_twilio imports twilio.rest.routes.v3, which needs 9.14.1 or later.
+twilio>=9.14.1,<10
 # connect_voicetel: 0.9.5 is the floor (IncomingPhoneNumbers.update takes
 # status_callback from 0.9.5 on); keep in step with its manifest.
 voiceml>=0.9.5,<0.10

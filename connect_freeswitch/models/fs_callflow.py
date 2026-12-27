@@ -2,6 +2,7 @@ import logging
 import re
 from markupsafe import escape
 from odoo import fields, models, api
+from odoo.addons.connect.models.routing.languages import TTS_LANGUAGES
 
 logger = logging.getLogger(__name__)
 
@@ -63,42 +64,12 @@ class CallFlow(models.Model):
 
     @api.model
     def _get_language_selection(self):
-        """Languages supported by Piper TTS (medium models).
+        """Languages offered to Piper TTS (medium models).
 
-        Codes are BCP-47; ``mod_piper_tts`` looks them up against the
+        ``mod_piper_tts`` looks each code up against the
         ``<model language="...">`` entries in ``piper_tts.conf.xml``.
-        Duplicated in connect_twilio, connect_telnyx and core connect.user
-        by design — the providers are fully independent; keep all four
-        lists in sync when editing.
         """
-        return [
-            ('ca-ES', 'Catalan (Spain)'),
-            ('cs-CZ', 'Czech'),
-            ('da-DK', 'Danish'),
-            ('de-DE', 'German'),
-            ('en-GB', 'English (UK)'),
-            ('en-US', 'English (US)'),
-            ('es-ES', 'Spanish (Spain)'),
-            ('es-MX', 'Spanish (Mexico)'),
-            ('fi-FI', 'Finnish'),
-            ('fr-FR', 'French'),
-            ('hu-HU', 'Hungarian'),
-            ('is-IS', 'Icelandic'),
-            ('it-IT', 'Italian'),
-            ('nl-BE', 'Dutch (Belgium)'),
-            ('nl-NL', 'Dutch (Netherlands)'),
-            ('pl-PL', 'Polish'),
-            ('pt-BR', 'Portuguese (Brazil)'),
-            ('pt-PT', 'Portuguese (Portugal)'),
-            ('ro-RO', 'Romanian'),
-            ('ru-RU', 'Russian'),
-            ('sk-SK', 'Slovak'),
-            ('sv-SE', 'Swedish'),
-            ('tr-TR', 'Turkish'),
-            ('uk-UA', 'Ukrainian'),
-            ('vi-VN', 'Vietnamese'),
-            ('zh-CN', 'Chinese (Mandarin)'),
-        ]
+        return list(TTS_LANGUAGES)
 
     def _dialplan_target(self):
         self.ensure_one()

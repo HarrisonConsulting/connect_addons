@@ -9,6 +9,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 from .settings import debug
+from .routing.languages import TTS_LANGUAGES
 
 logger = logging.getLogger(__name__)
 
@@ -408,41 +409,7 @@ class User(models.Model):
 
     @api.model
     def _get_language_selection(self):
-        """BCP-47 languages for the user's TTS prompts.
-
-        Deliberate copy of the provider callflow lists (ADR-031/ADR-037):
-        the same list exists in connect_twilio, connect_telnyx and
-        connect_freeswitch callflow models. Providers never import this
-        one; keep all four lists in sync when editing.
-        """
-        return [
-            ('ca-ES', 'Catalan (Spain)'),
-            ('cs-CZ', 'Czech'),
-            ('da-DK', 'Danish'),
-            ('de-DE', 'German'),
-            ('en-GB', 'English (UK)'),
-            ('en-US', 'English (US)'),
-            ('es-ES', 'Spanish (Spain)'),
-            ('es-MX', 'Spanish (Mexico)'),
-            ('fi-FI', 'Finnish'),
-            ('fr-FR', 'French'),
-            ('hu-HU', 'Hungarian'),
-            ('is-IS', 'Icelandic'),
-            ('it-IT', 'Italian'),
-            ('nl-BE', 'Dutch (Belgium)'),
-            ('nl-NL', 'Dutch (Netherlands)'),
-            ('pl-PL', 'Polish'),
-            ('pt-BR', 'Portuguese (Brazil)'),
-            ('pt-PT', 'Portuguese (Portugal)'),
-            ('ro-RO', 'Romanian'),
-            ('ru-RU', 'Russian'),
-            ('sk-SK', 'Slovak'),
-            ('sv-SE', 'Swedish'),
-            ('tr-TR', 'Turkish'),
-            ('uk-UA', 'Ukrainian'),
-            ('vi-VN', 'Vietnamese'),
-            ('zh-CN', 'Chinese (Mandarin)'),
-        ]
+        return list(TTS_LANGUAGES)
 
     @api.model
     def _pbx_number_fields(self):

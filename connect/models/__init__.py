@@ -23,6 +23,7 @@ from . import schedule
 from . import settings
 from . import settings_hc
 from . import user
+from . import routing
 from . import tool
 from . import user_tool
 from . import contact_decision

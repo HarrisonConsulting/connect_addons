@@ -23,16 +23,15 @@
         <field name="arch" type="xml">
             <form>
                 <sheet>
-                    <group>
-                        <group string="Number">
-                            <field name="phone_number"/>
-                            <field name="friendly_name"/>
-                            <field name="is_ignored"/>
-                        </group>
+                    <div class="oe_title">
+                        <label for="phone_number" string="Number"/>
+                        <h1><field name="phone_number"/></h1>
+                    </div>
+                    <group name="routing">
                         <group string="Routing">
-                            <field name="destination"/>
+                            <field name="destination" string="Destination"/>
                             <field name="user" invisible="destination != 'user'"/>
-                            <field name="callflow" invisible="destination != 'callflow'"/>
+                            <field name="callflow" string="Call Flow" invisible="destination != 'callflow'"/>
                             <field name="voiceml"
                                    invisible="destination != 'voiceml'"
                                    required="destination == 'voiceml'"/>
@@ -44,6 +43,15 @@
                             </div>
                         </group>
                     </group>
+                    <notebook>
+                        <page name="provider" string="Provider">
+                            <group>
+                                <field name="friendly_name" string="Name"/>
+                                <field name="is_ignored"/>
+                                <field name="sid" readonly="1" groups="base.group_no_one"/>
+                            </group>
+                        </page>
+                    </notebook>
                 </sheet>
             </form>
         </field>

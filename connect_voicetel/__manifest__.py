@@ -1,6 +1,6 @@
 {
     'name': 'Connect VoiceTel',
-    'version': '19.0.5.3.0',
+    'version': '19.0.5.3.1',
     'author': 'VoiceTel Communications, Harrison Consulting, LLC',
     'category': 'Phone',
     'summary': 'VoiceTel VoiceML (Twilio-compatible) integration for Connect',

@@ -18,16 +18,23 @@
         <field name="arch" type="xml">
             <form>
                 <sheet>
-                    <group>
-                        <group>
-                            <field name="number"/>
-                            <field name="dst"/>
+                    <div class="oe_title">
+                        <label for="number" string="Extension Number"/>
+                        <h1><field name="number"/></h1>
+                    </div>
+                    <group name="routing">
+                        <group string="Routing">
+                            <field name="dst" string="Destination"/>
                             <field name="model_friendly" string="Type" readonly="1"/>
                         </group>
                     </group>
-                    <group string="Dialplan Preview" invisible="not dialplan">
-                        <field name="dialplan" nolabel="1" colspan="2" readonly="1"/>
-                    </group>
+                    <notebook>
+                        <page name="provider" string="Provider" invisible="not dialplan">
+                            <group string="Dialplan Preview">
+                                <field name="dialplan" nolabel="1" colspan="2" readonly="1"/>
+                            </group>
+                        </page>
+                    </notebook>
                 </sheet>
             </form>
         </field>

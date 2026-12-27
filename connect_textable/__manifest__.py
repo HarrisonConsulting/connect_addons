@@ -1,6 +1,6 @@
 {
     'name': 'Connect Textable',
-    'version': '19.0.1.4.0',
+    'version': '19.0.1.4.1',
     'category': 'Phone',
     'summary': 'Send and receive SMS through a Textable tenant',
     'description': """

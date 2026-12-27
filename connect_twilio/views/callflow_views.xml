@@ -25,58 +25,62 @@
                     <div class="oe_button_box" name="button_box">
                         <button name="create_extension" type="object"
                                 class="oe_stat_button" icon="fa-phone"
-                                string="Extension"
-                                invisible="not exten"/>
+                                invisible="not exten">
+                            <div class="o_stat_info">
+                                <span class="o_stat_text">Extension</span>
+                            </div>
+                        </button>
                     </div>
-                    <group>
-                        <group string="General">
-                            <field name="name"/>
-                            <field name="exten" readonly="1"/>
+                    <div class="oe_title">
+                        <label for="name" string="Call Flow"/>
+                        <h1><field name="name"/></h1>
+                    </div>
+                    <group name="routing">
+                        <group string="Routing">
+                            <field name="exten" string="Extension" readonly="1"/>
                             <field name="exten_number" readonly="1"/>
-                            <field name="language"/>
-                            <field name="voice"/>
-                            <field name="record_calls"/>
-                            <field name="ring_contact_manager"/>
-                            <field name="ring_contact_manager_timeout" invisible="not ring_contact_manager"/>
-                            <field name="ring_contact_manager_prompt" invisible="not ring_contact_manager"/>
                             <field name="gather_input"/>
+                            <field name="ring_users" string="Ring Users" widget="many2many_tags"/>
+                                <field name="ring_contact_manager"/>
+                                <field name="ring_contact_manager_timeout" invisible="not ring_contact_manager"/>
+                                <field name="ring_contact_manager_prompt" invisible="not ring_contact_manager"/>
+                            <field name="record_calls"/>
                         </group>
                         <group name="voicemail" string="Voicemail">
-                            <field name="voicemail_enabled"/>
+                            <field name="voicemail_enabled" string="Voicemail"/>
                             <field name="voicemail_prompt" invisible="not voicemail_enabled"/>
                         </group>
                     </group>
-                    <group invisible="not gather_input">
-                        <group string="Gather Settings">
-                            <field name="gather_input_type"/>
-                            <field name="gather_timeout"/>
-                            <field name="gather_digits"/>
-                            <field name="gather_hints" invisible="gather_input_type == 'dtmf'"/>
-                        </group>
-                        <group string="Invalid Input Message">
-                            <field name="invalid_input_message" nolabel="1" colspan="2"/>
-                        </group>
-                    </group>
-                    <group string="Prompt Message">
-                        <field name="prompt_message" nolabel="1" colspan="2"/>
+                    <group name="prompt" string="Prompt">
+                        <field name="language"/>
+                        <field name="prompt_message"/>
                     </group>
                     <notebook>
                         <page name="choices" string="Choices" invisible="not gather_input">
+                            <group>
+                                <group string="Input">
+                                    <field name="gather_input_type"/>
+                                    <field name="gather_timeout"/>
+                                    <field name="gather_digits"/>
+                                </group>
+                                <group string="Invalid Input Message">
+                                    <field name="invalid_input_message" nolabel="1" colspan="2"/>
+                                </group>
+                            </group>
                             <field name="choices">
                                 <list editable="bottom">
                                     <field name="choice_digits"/>
-                                    <field name="exten"/>
+                                    <field name="exten" string="Extension"/>
                                     <field name="speech"/>
                                 </list>
                             </field>
                         </page>
-                        <page name="ring_users" string="Ring Users">
-                            <field name="ring_users">
-                                <list>
-                                    <field name="user"/>
-                                    <field name="twilio_exten"/>
-                                </list>
-                            </field>
+                        <page name="provider" string="Provider">
+                            <group>
+                                <field name="voice"/>
+                                <field name="gather_hints"
+                                       invisible="not gather_input or gather_input_type == 'dtmf'"/>
+                            </group>
                         </page>
                     </notebook>
                 </sheet>

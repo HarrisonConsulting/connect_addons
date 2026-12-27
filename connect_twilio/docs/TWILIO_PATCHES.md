@@ -23,6 +23,6 @@ node scripts/build_twilio_vendor.cjs /path/to/node_modules/esbuild --check
 node scripts/test_twilio_output_cleanup.cjs
 ```
 
-The build writes core `twilio.min.js` and the identical Website snippet copy. The source SDK header retains all embedded licensing notices and marks the local patch.
+The build writes the `connect_twilio` `twilio.min.js` and the identical Website snippet copy. The source SDK header retains all embedded licensing notices and marks the local patch.
 
 The regression executes actual source and generated SDKs in isolated Node VMs. Test-only instrumentation exposes the existing Browserify loader. It runs actual AudioHelper enumeration, OutputDeviceCollection, Device speaker update, Call sink forwarding and PeerConnection sink methods with controlled device fixtures. It covers unsupported device removal, supported fallback selection, asynchronous/synchronous cleanup errors, explicit selection refusal and leaked-rejection detection. `--baseline` runs against the repository HEAD artifacts and fails on the original unsupported cleanup callback, establishing sensitivity. Browser/device/permissions and live audio remain separate acceptance gates.

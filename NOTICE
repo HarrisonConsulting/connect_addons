@@ -27,7 +27,7 @@ Oduist's 2025 licence terms, Licensor Oduist OÜ
   connect_byoc, connect_website
 
 Third-party code bundled in this repository
-  connect/static/src/lib/twilio.js, twilio.min.js and
+  connect_twilio/static/src/lib/twilio.js, twilio.min.js and
   connect_website/static/src/snippets/s_connect_button/twilio.min.js:
     Twilio Voice JavaScript SDK, © Twilio, Inc., Apache License 2.0
   connect_voicetel/static/src/lib/jssip.min.js:

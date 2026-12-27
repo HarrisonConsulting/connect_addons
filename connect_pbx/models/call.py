@@ -3,7 +3,7 @@
 
 A call gets its spoken prompts from the TTS abstraction, and a voicemail
 left on it is filed into a box and moved through a stage. Both are audio
-layer concerns declared on top of the Twilio-shaped call record.
+layer concerns declared on top of the provider-neutral call record.
 """
 
 import base64
@@ -32,7 +32,7 @@ VOICEMAIL_HANDLING_FIELDS = frozenset({
 
 
 def recording_sid_from_url(url):
-    """The Twilio RecordingSid a recording URL ends in, or False."""
+    """The recording reference a recording URL ends in, or False."""
     m = RECORDING_SID_RE.search(url or '')
     return m.group(1) if m else False
 
@@ -73,11 +73,6 @@ class Call(models.Model):
         string='Voicemail SID', readonly=True, copy=False,
         help='Provider recording identifier for this voicemail.',
     )
-    callflow_id = fields.Many2one(
-        'connect.twilio.callflow', ondelete='set null', string='Callflow',
-        index=True, readonly=True,
-        help='Provider callflow that routed this call to voicemail.',
-    )
     call_result = fields.Selection(
         [
             ('answered', 'Answered'),
@@ -94,25 +89,22 @@ class Call(models.Model):
         return stages.search([])
 
     @api.model
-    def _file_voicemail(self, call_sid, box, callflow=None):
-        """File the call on ``call_sid`` into ``box`` as it goes to voicemail.
+    def _file_voicemail(self, call_sid, box):
+        """File the call on ``call_sid`` into ``box`` as it goes to voicemail
+        and return the call.
 
-        Records the callflow that took the caller to voicemail when the call
-        has none, and stamps the box only when the call has no box yet. The
-        recording status webhook that follows carries only the CallSid, so
-        this runs while the voicemail TwiML is built.
+        Stamps the box only when the call has no box yet. The recording
+        status webhook that follows carries only the call's leg reference, so
+        this runs while the voicemail program is built.
         """
         if not call_sid:
-            return
+            return self.browse()
         channel = self.env['connect.channel'].sudo().search(
             [('sid', '=', call_sid)], limit=1)
         call = channel.call.sudo()
-        if not call:
-            return
-        if callflow and not call.callflow_id:
-            call.callflow_id = callflow.id
-        if box and not call.voicemail_box_id:
+        if call and box and not call.voicemail_box_id:
             call.voicemail_box_id = box.id
+        return call
 
     @api.private
     @api.model

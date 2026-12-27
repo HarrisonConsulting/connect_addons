@@ -14,11 +14,7 @@ from . import documentation
 from . import scheduled_call
 from . import schedule
 from . import call
-from . import callflow
-from . import exten
 from . import message
-from . import number
-from . import twiml
 from . import user
 from . import res_partner
 from . import queue_prompts

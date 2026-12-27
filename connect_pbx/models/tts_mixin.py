@@ -43,7 +43,7 @@ class TTSMixin(models.AbstractModel):
         """Speak `message` via the configured pipeline.
 
         If message_key resolves to a connect.audio (system message), use it.
-        Otherwise emit a Twilio <Say> with the caller-supplied (or settings-default)
+        Otherwise emit a Say with the caller-supplied (or settings-default)
         language and voice — this preserves per-callflow voice/language.
         """
         Audio = self.env['connect.audio'].sudo()
@@ -65,7 +65,7 @@ class TTSMixin(models.AbstractModel):
 
     @api.model
     def tts_system_message(self, response, message_key, language=None, voice=None, record=None):
-        """Speak a system message by key. Falls back to SYSTEM_MESSAGES text via Twilio <Say>."""
+        """Speak a system message by key. Falls back to SYSTEM_MESSAGES text via Say."""
         message = SYSTEM_MESSAGES.get(message_key, message_key)
         self.tts_say(response, message, message_key=message_key,
                      language=language, voice=voice, record=record)

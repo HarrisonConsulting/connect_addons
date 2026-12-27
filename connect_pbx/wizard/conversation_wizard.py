@@ -22,7 +22,7 @@ class ConversationWizard(models.TransientModel):
         if channel == 'sms':
             return self.env['sms.composer']._default_outgoing_callerid()
         if channel == 'whatsapp':
-            sender = self.env['connect.whatsapp_sender'].get_default_sender()
+            sender = self.env['connect.conversation']._whatsapp_sender()
             return sender.number if sender else False
         return False
 

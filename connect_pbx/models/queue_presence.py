@@ -28,7 +28,7 @@ class ConnectUser(models.Model):
         help='True when the agent\'s activity category maps to DND.',
     )
 
-    @api.depends('username')
+    @api.depends('user')
     def _compute_presence_from_activity(self):
         if not self:
             return

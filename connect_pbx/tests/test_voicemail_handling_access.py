@@ -35,7 +35,7 @@ class TestVoicemailHandlingAccess(ConnectTestCase):
     def _voicemail(self, **kw):
         return self._create_test_call(
             direction='incoming', status='voicemail',
-            voicemail_url='https://api.twilio.com/r/handling.mp3', **kw)
+            voicemail_url='https://media.example.com/r/handling.mp3', **kw)
 
     def test_member_assigns_box_voicemail_to_self(self):
         vm = self._voicemail(voicemail_box_id=self.sales_box.id)

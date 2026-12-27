@@ -3,7 +3,7 @@
 
 The DB-wide default voice, the hold music parked callers hear, and the
 default source new audio rows are created with are audio library policy,
-declared on top of the Twilio-shaped settings singleton.
+declared on top of the provider-neutral settings singleton.
 """
 
 import json
@@ -41,8 +41,8 @@ class Settings(models.Model):
             ('source', 'in', URL_PLAYABLE_AUDIO_SOURCES),
         ],
         string='Park Hold Music',
-        help="Audio played to parked callers. Leave empty for default classical "
-             "music. Twilio's waitUrl only accepts a media URL, so TTS sources "
+        help="Audio played to parked callers. Leave empty for the default hold "
+             "music. A conference wait URL only accepts media, so TTS sources "
              "can't be used here — pick a Browser Recording, Internal "
              "Attachment, or External URL."
     )

@@ -3,7 +3,7 @@
 
 A user's greeting and voicemail prompts, the shared box their voicemails
 land in, and the live telephony presence the phone widget reads are all
-declared on top of the Twilio-shaped user record.
+declared on top of the provider-neutral user record.
 """
 
 from datetime import timedelta
@@ -47,9 +47,6 @@ class User(models.Model):
     voicemail_email_enabled = fields.Boolean(
         string='Voicemail to Email', default=True,
         help='Send voicemail recordings and transcriptions via email.')
-    callerid_number = fields.Many2one(
-        'connect.twilio.number', ondelete='restrict',
-        help='DID used as this user\'s caller ID when no outgoing caller ID is set.')
     presence_status = fields.Selection([
         ('offline', 'Offline'),
         ('available', 'Available'),
@@ -108,7 +105,7 @@ class User(models.Model):
         users = self.sudo().search([])
         result = []
         for u in users:
-            exten = getattr(u, 'twilio_exten_number', None) or getattr(u, 'exten_number', None) or ''
+            exten = u.get_pbx_number() or ''
             result.append({
                 'id': u.id,
                 'name': u.name,

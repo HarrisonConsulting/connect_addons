@@ -46,7 +46,7 @@ class ConnectQueue(models.Model):
             ('source', 'in', URL_PLAYABLE_AUDIO_SOURCES),
         ],
         help='Audio asset looped while the caller waits. Leave empty for '
-             'default Twilio hold music.',
+             'the carrier\'s default hold music.',
     )
 
     overflow_audio_id = fields.Many2one(

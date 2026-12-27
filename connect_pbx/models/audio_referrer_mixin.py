@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 SELECTABLE_AUDIO_STATES = ('reviewed', 'live')
 
 # Sources that can resolve to a stable media URL for repeated/looping playback
-# via Twilio <Play> / waitUrl flows. TTS sources render one-shot speech and are
+# via Play and hold-music URL flows. TTS sources render one-shot speech and are
 # not suitable anywhere the platform expects repeatable hold music.
 URL_PLAYABLE_AUDIO_SOURCES = ('external_url', 'attachment', 'record')
 

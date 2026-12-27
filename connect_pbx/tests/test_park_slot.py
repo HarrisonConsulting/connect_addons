@@ -169,31 +169,6 @@ class TestParkCall(ConnectTestCase):
         })
         return user_ch, other_ch
 
-    def test_park_call_success(self):
-        """Successfully parking a call creates/updates slot and returns success."""
-        ParkSlot = self.env['connect.park_slot']
-        call = self._create_test_call(direction='incoming', status='in-progress')
-        user_ch, other_ch = self._make_channels(call)
-
-        with self.mockTwilioClient(), \
-             patch.object(
-                 self.env['connect.call'].__class__, '_find_call_channels',
-                 return_value=(call, user_ch, other_ch),
-             ), \
-             patch.object(
-                 self.env['connect.settings'].__class__, 'connect_reload_view',
-             ):
-            result = ParkSlot.park_call('CAxxx', '1')
-
-        self.assertTrue(result['success'])
-        self.assertEqual(result['slot'], 1)
-        slot = ParkSlot.search([('name', '=', 1)], limit=1)
-        self.assertTrue(slot.exists())
-        self.assertEqual(slot.call.id, call.id)
-        self.assertEqual(slot.caller_channel_sid, other_ch.sid)
-        self.assertEqual(slot.conference_name, 'park-1')
-        self.assertEqual(slot.parked_by.id, self.env.user.id)
-
     def test_park_call_not_found(self):
         """Returns error when _find_call_channels cannot find the call."""
         ParkSlot = self.env['connect.park_slot']
@@ -239,63 +214,22 @@ class TestParkCall(ConnectTestCase):
         self.assertFalse(result['success'])
         self.assertIn('Slot 3 is occupied', result['error'])
 
-    @mute_logger('odoo.addons.connect_pbx.models.park_slot')
-    def test_park_call_twilio_error(self):
-        """Returns error when Twilio API call raises an exception."""
+    def test_park_call_without_park_carrier_claims_no_slot(self):
+        """A carrier that does not offer call park leaves the slot empty."""
         ParkSlot = self.env['connect.park_slot']
         call = self._create_test_call(direction='incoming', status='in-progress')
         user_ch, other_ch = self._make_channels(call)
 
-        mock_client = MagicMock()
-        mock_client.calls.return_value.update.side_effect = Exception('Twilio API error')
-
         with patch.object(
-            self.env['connect.settings'].__class__, 'get_client',
-            return_value=mock_client,
-        ), patch.object(
             self.env['connect.call'].__class__, '_find_call_channels',
             return_value=(call, user_ch, other_ch),
-        ):
+        ), patch.object(type(ParkSlot), '_carrier_provider', return_value=False), \
+                mute_logger('odoo.addons.connect_pbx.models.park_slot'):
             result = ParkSlot.park_call('CAxxx', '4')
 
         self.assertFalse(result['success'])
-        self.assertIn('Twilio API error', result['error'])
-
-    def test_park_call_survives_rejected_hangup_of_our_leg(self):
-        """Twilio rejecting a hangup of our (already ended) leg must not
-        leave the parked caller in a room no slot points to."""
-        from twilio.base.exceptions import TwilioRestException
-        ParkSlot = self.env['connect.park_slot']
-        call = self._create_test_call(direction='incoming', status='in-progress')
-        user_ch, other_ch = self._make_channels(call)
-
-        def _calls(sid):
-            leg = MagicMock()
-            if sid == user_ch.sid:
-                leg.update.side_effect = TwilioRestException(
-                    status=400, uri='', code=21220)
-            return leg
-
-        mock_client = MagicMock()
-        mock_client.calls.side_effect = _calls
-
-        with patch.object(
-            self.env['connect.settings'].__class__, 'get_client',
-            return_value=mock_client,
-        ), patch.object(
-            self.env['connect.call'].__class__, '_find_call_channels',
-            return_value=(call, user_ch, other_ch),
-        ), patch.object(
-            self.env['connect.settings'].__class__, 'connect_reload_view',
-        ):
-            result = ParkSlot.park_call('CAxxx', '8')
-
-        self.assertTrue(result['success'])
-        slot = ParkSlot.search([('name', '=', 8)], limit=1)
-        self.assertEqual(slot.call.id, call.id)
-        self.assertEqual(slot.caller_channel_sid, other_ch.sid)
-        self.assertEqual(slot.conference_name, 'park-8')
-
+        slot = ParkSlot.search([('name', '=', 4)], limit=1)
+        self.assertFalse(slot.call)
 
 @tagged('post_install', '-at_install')
 class TestUnparkCall(ConnectTestCase):
@@ -312,39 +246,6 @@ class TestUnparkCall(ConnectTestCase):
             conference_name=f'park-{slot_number}',
             parked_by=self.env.user.id,
         ), call
-
-    def test_unpark_call_success(self):
-        """Successfully unparking clears the slot and returns success."""
-        ParkSlot = self.env['connect.park_slot']
-        slot, call = self._park_slot(1)
-
-        mock_connect_user = MagicMock()
-        mock_connect_user.__bool__ = lambda s: True
-        mock_connect_user.get_client_identity.return_value = 'agent@test.sip.twilio.com'
-        mock_callerid = MagicMock()
-        mock_callerid.number = '+15550001111'
-        mock_connect_user.outgoing_callerid = mock_callerid
-
-        with self.mockTwilioClient(), \
-             patch.object(
-                 type(self.env.user), 'connect_user',
-                 new_callable=PropertyMock,
-                 return_value=mock_connect_user,
-             ), \
-             patch.object(
-                 self.env['connect.settings'].__class__, 'get_param',
-                 return_value='https://test.example.com',
-             ), \
-             patch.object(
-                 self.env['connect.settings'].__class__, 'connect_reload_view',
-             ):
-            result = ParkSlot.unpark_call('1')
-
-        self.assertTrue(result['success'])
-        # Slot should be cleared
-        self.assertFalse(slot.call)
-        self.assertFalse(slot.caller_channel_sid)
-        self.assertFalse(slot.conference_name)
 
     def test_unpark_call_empty_slot(self):
         """Returns error when slot has no parked call."""
@@ -367,29 +268,6 @@ class TestUnparkCall(ConnectTestCase):
 
         self.assertFalse(result['success'])
         self.assertEqual(result['error'], 'User not configured for telephony')
-
-    def test_unpark_call_no_callerid(self):
-        """Returns error when user has no outgoing caller ID and no default."""
-        ParkSlot = self.env['connect.park_slot']
-        self._park_slot(6)
-
-        mock_connect_user = MagicMock()
-        mock_connect_user.__bool__ = lambda s: True
-        mock_connect_user.outgoing_callerid = None
-
-        with patch.object(
-            type(self.env.user), 'connect_user',
-            new_callable=PropertyMock,
-            return_value=mock_connect_user,
-        ), patch.object(
-            self.env['connect.twilio.outgoing_callerid'].__class__, 'search',
-            return_value=self.env['connect.twilio.outgoing_callerid'],
-        ):
-            result = ParkSlot.unpark_call('6')
-
-        self.assertFalse(result['success'])
-        self.assertEqual(result['error'], 'No caller ID available')
-
 
 @tagged('post_install', '-at_install')
 class TestCheckParkTimeouts(ConnectTestCase):
@@ -437,46 +315,6 @@ class TestCheckParkTimeouts(ConnectTestCase):
         # Slot should still be occupied
         slot = ParkSlot.search([('name', '=', 1)], limit=1)
         self.assertTrue(slot.call)
-
-    def test_timeout_clears_slot(self):
-        """Timed-out slot gets cleared."""
-        ParkSlot = self.env['connect.park_slot']
-        slot, call = self._park_slot_timed(1, 400)
-
-        mock_connect_user = MagicMock()
-        mock_connect_user.__bool__ = lambda s: True
-        mock_connect_user.get_client_identity.return_value = 'agent@test.sip.twilio.com'
-        mock_callerid = MagicMock()
-        mock_callerid.number = '+15550001111'
-        mock_connect_user.outgoing_callerid = mock_callerid
-
-        def get_param_side_effect(param, default=False):
-            if param == 'park_timeout':
-                return 300
-            if param == 'api_url':
-                return 'https://test.example.com'
-            if param == 'twilio_edge':
-                return 'ashburn'
-            return default
-
-        with self.mockTwilioClient(), \
-             patch.object(
-                 self.env['connect.settings'].__class__, 'get_param',
-                 side_effect=get_param_side_effect,
-             ), \
-             patch.object(
-                 type(self.env.user), 'connect_user',
-                 new_callable=PropertyMock,
-                 return_value=mock_connect_user,
-             ), \
-             patch.object(
-                 self.env['connect.settings'].__class__, 'connect_reload_view',
-             ):
-            ParkSlot.check_park_timeouts()
-
-        # Slot should be cleared
-        self.assertFalse(slot.call)
-        self.assertFalse(slot.caller_channel_sid)
 
     def test_no_timeout_for_recent_park(self):
         """Recently parked call is not timed out."""

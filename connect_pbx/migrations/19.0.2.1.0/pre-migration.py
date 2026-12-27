@@ -1,0 +1,210 @@
+"""Hand connect_pbx's Twilio routing extensions to connect_pbx_twilio.
+
+connect_pbx no longer depends on connect_twilio. The fields, views and model
+inheritances it added to Twilio routing models (and the two fields on
+neutral models that point at them) now live in the auto_install bridge
+connect_pbx_twilio. Re-labelling their identities before connect_pbx loads
+keeps the end of the update from deleting them, and so keeps their columns
+and rows; the bridge, queued to install in the same update, then owns them.
+
+Forward-only and idempotent. Every name is listed exactly.
+"""
+
+import json
+import logging
+
+from odoo import SUPERUSER_ID, api
+from odoo.modules.module import get_module_path
+
+_logger = logging.getLogger(__name__)
+
+OLD = 'connect_pbx'
+BRIDGE = 'connect_pbx_twilio'
+BRIDGE_REQUIRES = ('connect_twilio',)
+COUNTS_KEY = 'connect_pbx.migration_19_0_2_1_0.counts'
+
+MOVED_MODELS = (
+    'connect.twilio.callflow', 'connect.twilio.callflow_choice',
+    'connect.twilio.number', 'connect.twilio.exten', 'connect.twilio.twiml',
+)
+
+MOVED_XMLIDS = (
+    # ir.model.fields on Twilio routing models
+    'field_connect_twilio_callflow__active',
+    'field_connect_twilio_callflow__after_hours_audio_id',
+    'field_connect_twilio_callflow__after_hours_preview',
+    'field_connect_twilio_callflow__after_hours_voicemail',
+    'field_connect_twilio_callflow__business_hours_enabled',
+    'field_connect_twilio_callflow__business_hours_end',
+    'field_connect_twilio_callflow__business_hours_start',
+    'field_connect_twilio_callflow__business_hours_timezone',
+    'field_connect_twilio_callflow__display_name',
+    'field_connect_twilio_callflow__id',
+    'field_connect_twilio_callflow__invalid_input_audio_id',
+    'field_connect_twilio_callflow__invalid_input_preview',
+    'field_connect_twilio_callflow__prompt_audio_id',
+    'field_connect_twilio_callflow__prompt_preview',
+    'field_connect_twilio_callflow__schedule_id',
+    'field_connect_twilio_callflow__voicemail_audio_id',
+    'field_connect_twilio_callflow__voicemail_box_id',
+    'field_connect_twilio_callflow__voicemail_preview',
+    'field_connect_twilio_callflow_choice__display_name',
+    'field_connect_twilio_callflow_choice__id',
+    'field_connect_twilio_exten__display_name',
+    'field_connect_twilio_exten__id',
+    'field_connect_twilio_number__display_name',
+    'field_connect_twilio_number__id',
+    'field_connect_twilio_twiml__display_name',
+    'field_connect_twilio_twiml__id',
+    'field_connect_twilio_twiml__referenced_audio_ids',
+    # ir.model.fields on neutral models that point at Twilio routing
+    'field_connect_call__callflow_id',
+    'field_connect_user__callerid_number',
+    # ir.ui.view
+    'callflow_form_audio',
+    'twiml_search_audio',
+    # ir.model.inherit
+    'model_inherit__connect_twilio_callflow__connect_audio_referrer_mixin',
+    'model_inherit__connect_twilio_callflow__connect_tts_mixin',
+    'model_inherit__connect_twilio_callflow_choice__connect_audio_referrer_mixin',
+    'model_inherit__connect_twilio_exten__connect_audio_referrer_mixin',
+    'model_inherit__connect_twilio_exten__connect_tts_mixin',
+    'model_inherit__connect_twilio_number__connect_audio_referrer_mixin',
+    'model_inherit__connect_twilio_twiml__connect_audio_referrer_mixin',
+)
+
+MOVED_RELATIONS = ('connect_audio_connect_twilio_twiml_rel',)
+
+MOVED_CONSTRAINTS = (
+    'connect_call_callflow_id_fkey',
+    'connect_audio_connect_twilio_twiml_connect_twilio_twiml_id_fkey',
+    'connect_audio_connect_twilio_twiml_rel_connect_audio_id_fkey',
+)
+
+# Stored columns the moved fields keep, by table; read back by end-migration.
+MOVED_COLUMNS = {
+    'connect_twilio_callflow': (
+        'active', 'after_hours_audio_id', 'after_hours_voicemail',
+        'business_hours_enabled', 'business_hours_end', 'business_hours_start',
+        'business_hours_timezone', 'invalid_input_audio_id', 'prompt_audio_id',
+        'schedule_id', 'voicemail_audio_id', 'voicemail_box_id',
+    ),
+    'connect_twilio_number': (),
+    'connect_twilio_exten': (),
+    'connect_twilio_twiml': (),
+    'connect_call': ('callflow_id',),
+    'connect_user': ('callerid_number',),
+    'connect_audio_connect_twilio_twiml_rel': (
+        'connect_twilio_twiml_id', 'connect_audio_id'),
+}
+
+
+def snapshot(cr):
+    """{table: [row count, md5 of the moved columns]} for MOVED_COLUMNS."""
+    result = {}
+    for table, columns in MOVED_COLUMNS.items():
+        cr.execute("SELECT to_regclass(%s) IS NOT NULL", (table,))
+        if not cr.fetchone()[0]:
+            continue
+        cols = ', '.join('"%s"' % c for c in columns) if columns else 'NULL'
+        order = 'id' if table != 'connect_audio_connect_twilio_twiml_rel' else cols
+        cr.execute(
+            'SELECT count(*), md5(coalesce(string_agg(row(%s)::text, \'|\' ORDER BY %s), \'\')) '
+            'FROM "%s"' % (cols, order, table))
+        result[table] = list(cr.fetchone())
+    return result
+
+
+def _module_id(cr, name):
+    cr.execute("SELECT id FROM ir_module_module WHERE name = %s", (name,))
+    row = cr.fetchone()
+    return row[0] if row else None
+
+
+def _mark_to_install(cr, bridge, requires):
+    """Queue an auto_install bridge on upgrade.
+
+    auto_install only fires when a dependency is itself 'to install', which an
+    upgrade never produces. The required modules count when installed or
+    being upgraded in this same update.
+    """
+    cr.execute(
+        """
+        UPDATE ir_module_module
+           SET state = 'to install'
+         WHERE name = %s AND state = 'uninstalled'
+           AND (SELECT count(*) FROM ir_module_module
+                 WHERE name = ANY(%s) AND state IN ('installed', 'to upgrade')) = %s
+        """,
+        (bridge, list(requires), len(requires)),
+    )
+    return cr.rowcount
+
+
+def migrate(cr, version):
+    if not version:
+        return
+    if not get_module_path(BRIDGE):
+        raise RuntimeError(
+            'connect_pbx %s needs the %s addon on the addons path; it carries '
+            'the Twilio routing extensions this version hands over.' % (version, BRIDGE))
+
+    if _module_id(cr, BRIDGE) is None:
+        api.Environment(cr, SUPERUSER_ID, {})['ir.module.module'].update_list()
+    bridge_id = _module_id(cr, BRIDGE)
+    old_id = _module_id(cr, OLD)
+    if bridge_id is None:
+        raise RuntimeError('No ir_module_module row for %s after updating the module list.' % BRIDGE)
+
+    cr.execute(
+        "INSERT INTO ir_config_parameter (key, value, create_uid, write_uid, create_date, write_date) "
+        "VALUES (%s, %s, 1, 1, now() at time zone 'UTC', now() at time zone 'UTC') "
+        "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+        (COUNTS_KEY, json.dumps(snapshot(cr))),
+    )
+
+    cr.execute(
+        """
+        UPDATE ir_model_data old
+           SET module = %s
+         WHERE old.module = %s AND old.name = ANY(%s)
+           AND NOT EXISTS (SELECT 1 FROM ir_model_data new
+                            WHERE new.module = %s AND new.name = old.name)
+        """,
+        (BRIDGE, OLD, list(MOVED_XMLIDS), BRIDGE),
+    )
+    xmlids = cr.rowcount
+    cr.execute(
+        "UPDATE ir_model_relation SET module = %s WHERE module = %s AND name = ANY(%s)",
+        (bridge_id, old_id, list(MOVED_RELATIONS)),
+    )
+    relations = cr.rowcount
+    cr.execute(
+        "UPDATE ir_model_constraint SET module = %s WHERE module = %s AND name = ANY(%s)",
+        (bridge_id, old_id, list(MOVED_CONSTRAINTS)),
+    )
+    constraints = cr.rowcount
+
+    cr.execute(
+        """
+        SELECT d.name FROM ir_model_data d
+          JOIN ir_model_fields f ON f.id = d.res_id
+         WHERE d.module = %s AND d.model = 'ir.model.fields'
+           AND (f.model = ANY(%s) OR f.relation = ANY(%s))
+        """,
+        (OLD, list(MOVED_MODELS), list(MOVED_MODELS)),
+    )
+    left = [name for (name,) in cr.fetchall()]
+    if left:
+        raise AssertionError(
+            '%s still owns fields of Twilio routing models: %s' % (OLD, ', '.join(sorted(left))))
+
+    queued = _mark_to_install(cr, BRIDGE, BRIDGE_REQUIRES)
+    cr.execute("SELECT state FROM ir_module_module WHERE id = %s", (bridge_id,))
+    state = cr.fetchone()[0]
+    if state not in ('to install', 'installed', 'to upgrade'):
+        raise AssertionError('%s is %s; it must install in this update.' % (BRIDGE, state))
+
+    _logger.info(
+        'connect_pbx 19.0.2.1.0: %s xmlids, %s relations, %s constraints handed to %s '
+        '(queued %s, state %s)', xmlids, relations, constraints, BRIDGE, queued, state)

@@ -34,14 +34,14 @@ STATES = [
     ('archived', 'Archived'),
 ]
 
-# Mimetypes Twilio's <Play> verb accepts. WebM/Opus is NOT in the list.
+# Mimetypes a carrier's Play verb accepts. WebM/Opus is NOT in the list.
 # audio/x-wav and audio/wave remain accepted aliases on INPUT (some producers
 # still emit them; the libmagic auto-detection on ir.attachment can flip
 # between audio/wav and audio/x-wav depending on deployment). We canonicalize
 # to audio/wav on OUTPUT. audio/basic is omitted: our transcoder emits
 # RIFF-wrapped μ-law (format 7 within a WAVE container), which is audio/wav,
 # never headerless.
-TWILIO_PLAYABLE_MIMETYPES = {
+PLAYABLE_MIMETYPES = {
     'audio/mpeg', 'audio/mp3',
     'audio/wav', 'audio/x-wav', 'audio/wave',
     'audio/aiff', 'audio/x-aiff',
@@ -138,14 +138,14 @@ class Audio(models.Model):
         help='Count of ir.attachment rows associated with this audio.')
     recording_file = fields.Binary(attachment=True,
         help='Browser-recorded audio bytes (source=record). Kept verbatim as '
-              'the master; the 8 kHz mono μ-law WAV Twilio streams to the '
+              'the master; the 8 kHz mono μ-law WAV the carrier streams to the '
               'PSTN is derived from it on first render.')
     recording_filename = fields.Char(
         help='Browser-supplied filename for the recorded audio. Used as the '
-             'Content-Disposition filename when serving to Twilio.')
+             'Content-Disposition filename when serving to the carrier.')
     recording_mimetype = fields.Char(default='audio/wav',
         help='MIME type of the recording master. Always an entry from '
-             'TWILIO_PLAYABLE_MIMETYPES.')
+             'PLAYABLE_MIMETYPES.')
     model_id = fields.Many2one('ir.model',
         help='Model whose fields can be referenced in {token} substitutions when is_dynamic.')
     model_name = fields.Char(related='model_id.model', string='Model Name',
@@ -174,7 +174,7 @@ class Audio(models.Model):
     last_played_on = fields.Datetime(compute='_compute_last_played_on',
         store=True, string='Last Played',
         help='Most recent time any utterance of this audio was served to '
-             'Twilio via the signed URL. A reliable lower bound on '
+             'the carrier via the signed URL. A reliable lower bound on '
              'real-world playback — supports "stale prompt" detection for '
              'archive decisions.')
     is_reachable = fields.Boolean(default=False, index=True,
@@ -241,7 +241,7 @@ class Audio(models.Model):
         sanitize=False,
         help='Inline HTML5 <audio> widget for the most recent utterance. '
              'Empty for source=twilio_tts since <Say> is rendered by '
-             'Twilio during the call, not by us.')
+             'the carrier during the call, not by us.')
     source_preview_audio = fields.Html(compute='_compute_source_preview_audio',
         string='Source Preview', sanitize=False,
         help='Inline <audio> player sourced directly from the raw payload '
@@ -412,34 +412,19 @@ class Audio(models.Model):
         Returning a string instead of False gives an explanation shown in
         the overview's inactive_reason column.
 
-        Base registers connect.user and connect.callflow audio m2os — these
-        fields live on base models now (were moved out of connect_elevenlabs
-        in 1.14.0 as part of the text→audio migration).
+        Base registers the connect.user audio m2os and the park hold music
+        on the settings row; provider routing modules register their own.
         """
         return [
             ('connect.user', 'greeting_audio_id',
              lambda rec: True if rec.active else 'user archived'),
             ('connect.user', 'voicemail_audio_id',
              lambda rec: True if rec.active else 'user archived'),
-            ('connect.twilio.callflow', 'prompt_audio_id',
-             lambda rec: True if rec.active else 'callflow archived'),
-            ('connect.twilio.callflow', 'invalid_input_audio_id',
-             lambda rec: True if rec.active else 'callflow archived'),
-            ('connect.twilio.callflow', 'voicemail_audio_id',
-             lambda rec: True if rec.active else 'callflow archived'),
-            ('connect.twilio.callflow', 'after_hours_audio_id',
-             lambda rec: True if rec.active else 'callflow archived'),
             # Singleton settings row — always "active"; no archive state to
             # branch on. Surfaces in Where-Used so operators can see which
             # audio is currently serving as park hold music.
             ('connect.settings', 'park_hold_music_audio_id',
              lambda rec: True),
-            # TwiML bodies reference audios via audio('<uuid>'), scanned
-            # into the referenced_audio_ids M2m on save. A twiml without an
-            # exten is orphaned (not wired to any extension); treat that
-            # as inactive so the Where-Used row flags dead-prompt candidates.
-            ('connect.twilio.twiml', 'referenced_audio_ids',
-             lambda rec: True if rec.exten else 'twiml not wired to extension'),
         ]
 
     def _collect_references(self):
@@ -570,13 +555,14 @@ class Audio(models.Model):
     @api.model
     def _reachability_entry_points(self):
         """Hook: return [(model_name, domain), ...] — origination points
-        for calls. Base adds inbound DIDs; modules extend with their own
-        originators (e.g. running outbound campaigns).
+        for calls. Provider routing modules add their inbound numbers;
+        other modules add their own originators (e.g. running outbound
+        campaigns).
 
         Everything reachable from these seeds through _reachability_successors
         edges is considered "live" for the purpose of the is_reachable flag.
         """
-        return [('connect.twilio.number', [])]
+        return []
 
     @api.model
     def _reachability_successors(self, record):
@@ -589,65 +575,18 @@ class Audio(models.Model):
         when in doubt include the branch (all DTMF choices, all business-
         hour branches, both voicemail and ring paths, etc.).
 
-        The base implementation handles connect.number (destination→user/
-        callflow/twiml), connect.callflow (ring_users, choices→exten,
-        voicemail leaves), connect.exten (polymorphic dst via model+res_id),
-        connect.twilio.callflow_choice (its exten). Modules add edges by overriding
-        this method via _inherit on connect.audio.
+        The base implementation handles connect.user (its greeting and
+        voicemail audios). Provider routing modules add the edges of their
+        numbers, callflows and extensions by overriding this method via
+        _inherit on connect.audio.
         """
-        model = record._name
-        if model == 'connect.twilio.number':
-            # Polymorphic destination — only one of user/callflow/twiml is set.
-            if record.destination == 'user' and record.user:
-                return [('connect.user', record.user.id)]
-            if record.destination == 'callflow' and record.callflow:
-                return [('connect.twilio.callflow', record.callflow.id)]
-            if record.destination == 'twiml' and record.twiml:
-                return [('connect.twilio.twiml', record.twiml.id)]
-            return []
-        if model == 'connect.twilio.twiml':
-            # TwiML bodies may cite any number of audios via the audio()
-            # helper. referenced_audio_ids is a stored compute populated by
-            # scanning the body on save — we just follow it here.
-            return [('connect.audio', aid)
-                    for aid in record.referenced_audio_ids.ids]
-        if model == 'connect.user':
+        if record._name == 'connect.user':
             succ = []
             if record.greeting_audio_id:
                 succ.append(('connect.audio', record.greeting_audio_id.id))
             if record.voicemail_audio_id:
                 succ.append(('connect.audio', record.voicemail_audio_id.id))
             return succ
-        if model == 'connect.twilio.callflow':
-            succ = []
-            # Audio leaves — prompts and voicemail played by this callflow.
-            if record.prompt_audio_id:
-                succ.append(('connect.audio', record.prompt_audio_id.id))
-            if record.invalid_input_audio_id:
-                succ.append(('connect.audio', record.invalid_input_audio_id.id))
-            if record.voicemail_audio_id:
-                succ.append(('connect.audio', record.voicemail_audio_id.id))
-            if record.after_hours_audio_id:
-                succ.append(('connect.audio', record.after_hours_audio_id.id))
-            # Simultaneous ring to users.
-            for user in record.ring_users:
-                succ.append(('connect.user', user.id))
-            # Menu / DTMF / speech choices land on an exten, which is
-            # polymorphic (user / callflow / twiml).
-            for choice in record.choices:
-                if choice.exten:
-                    succ.append(('connect.twilio.exten', choice.exten.id))
-            return succ
-        if model == 'connect.twilio.callflow_choice':
-            if record.exten:
-                return [('connect.twilio.exten', record.exten.id)]
-            return []
-        if model == 'connect.twilio.exten':
-            # Reference-field-equivalent: model (char) + res_id (int) form
-            # the polymorphic pointer. Skip if either side is missing.
-            if record.model and record.res_id:
-                return [(record.model, record.res_id)]
-            return []
         return []
 
     @api.model
@@ -893,7 +832,7 @@ class Audio(models.Model):
 
         Accepts base64 str or raw bytes. Replaces the in-place transcode
         pipeline: the master is preserved verbatim so every consumer draws
-        from the original-quality source. μ-law-for-Twilio is derived on
+        from the original-quality source. μ-law-for-the-carrier is derived on
         demand via _get_or_create_record_utterance.
 
         Also enforces the server-side size ceiling — the client-side cap in
@@ -1276,23 +1215,23 @@ class Audio(models.Model):
                 if scheme != 'https':
                     raise ValidationError(
                         f'static_url must use https (got scheme={scheme!r}). '
-                        'Twilio media servers reject non-HTTPS URLs in production.'
+                        'Carrier media servers reject non-HTTPS URLs in production.'
                     )
             if rec.source == 'attachment':
                 if not rec.attachment_id:
                     raise ValidationError('source=attachment requires attachment_id.')
-                if rec.attachment_id.mimetype not in TWILIO_PLAYABLE_MIMETYPES:
+                if rec.attachment_id.mimetype not in PLAYABLE_MIMETYPES:
                     raise ValidationError(
                         f'attachment_id.mimetype={rec.attachment_id.mimetype!r} is not '
-                        f'playable by Twilio. Allowed: {sorted(TWILIO_PLAYABLE_MIMETYPES)}.'
+                        f'playable by the carrier. Allowed: {sorted(PLAYABLE_MIMETYPES)}.'
                     )
             if rec.source == 'record':
                 if not rec.recording_file:
                     raise ValidationError('source=record requires recording_file.')
-                if rec.recording_mimetype not in TWILIO_PLAYABLE_MIMETYPES:
+                if rec.recording_mimetype not in PLAYABLE_MIMETYPES:
                     raise ValidationError(
                         f'recording_mimetype={rec.recording_mimetype!r} is not playable '
-                        f'by Twilio. Allowed: {sorted(TWILIO_PLAYABLE_MIMETYPES)}.'
+                        f'by the carrier. Allowed: {sorted(PLAYABLE_MIMETYPES)}.'
                     )
             if rec.source in rec._dynamic_sources() and not rec.static_text:
                 raise ValidationError(f'source={rec.source} requires static_text.')
@@ -1331,7 +1270,7 @@ class Audio(models.Model):
         """Render and persist the utterance for (audio, voice, text). Idempotent.
 
         Designed to be invoked async via queue_job's with_delay() so that
-        Twilio webhooks never block on a renderer call.
+        Carrier webhooks never block on a renderer call.
         """
         self.ensure_one()
         try:
@@ -1447,7 +1386,7 @@ class Audio(models.Model):
     def _record_target_params(self):
         """Hook: target format for source='record' utterance derivation.
 
-        Today: Twilio PSTN => 8 kHz μ-law WAV. Override in WebRTC / Opus
+        Today: PSTN => 8 kHz μ-law WAV. Override in WebRTC / Opus
         consumers to return a different derivative (e.g. 16 kHz Opus in OGG).
         The returned dict is hashed into the utterance cache's params_hash,
         so distinct target params produce distinct cached utterances.
@@ -1690,7 +1629,7 @@ class Audio(models.Model):
     def _normalize_external_url(self, url):
         if not url:
             raise ValidationError('Cannot render: static_url is empty.')
-        # Percent-encode the path so spaces/unicode don't trip Twilio's fetcher,
+        # Percent-encode the path so spaces/unicode don't trip the carrier's fetcher,
         # while preserving the URL structure (scheme, host, query).
         parts = urlsplit(url)
         if parts.scheme != 'https':
@@ -1704,7 +1643,7 @@ class Audio(models.Model):
         return normalized
 
     @api.model
-    def _canonical_twilio_mimetype(self, content_type):
+    def _canonical_mimetype(self, content_type):
         content_type = (content_type or '').split(';', 1)[0].strip().lower()
         aliases = {
             'audio/mp3': 'audio/mpeg',
@@ -1721,8 +1660,8 @@ class Audio(models.Model):
         ValidationError on 4xx/5xx or connection failures so the operator
         sees a clear save error. Allows a missing Content-Type through with
         a warning — rare but valid on minimal static hosts. Rejects content
-        types outside TWILIO_PLAYABLE_MIMETYPES so the save can't commit a
-        URL Twilio will refuse to play.
+        types outside PLAYABLE_MIMETYPES so the save can't commit a
+        URL the carrier will refuse to play.
         """
         import requests
         resp = None
@@ -1740,7 +1679,7 @@ class Audio(models.Model):
             if resp.status_code >= 400:
                 raise ValidationError(
                     f'External audio URL returned HTTP {resp.status_code}. '
-                    f'Twilio will fail to play this URL.')
+                    f'The carrier will fail to play this URL.')
         except requests.exceptions.SSLError:
             raise
         except requests.exceptions.RequestException as e:
@@ -1750,18 +1689,18 @@ class Audio(models.Model):
         finally:
             if resp is not None:
                 resp.close()
-        content_type = self._canonical_twilio_mimetype(
+        content_type = self._canonical_mimetype(
             resp.headers.get('Content-Type', ''))
         if not content_type:
             logger.warning(
                 'External URL %r returned no Content-Type; allowing through. '
-                'Twilio may still play based on byte-sniffing.', url)
+                'The carrier may still play based on byte-sniffing.', url)
             return False
-        if content_type not in TWILIO_PLAYABLE_MIMETYPES:
+        if content_type not in PLAYABLE_MIMETYPES:
             raise ValidationError(
                 f'External URL Content-Type {content_type!r} is not in the '
-                f'set Twilio will play: '
-                f'{sorted(TWILIO_PLAYABLE_MIMETYPES)}.')
+                f'set the carrier will play: '
+                f'{sorted(PLAYABLE_MIMETYPES)}.')
         return content_type
 
     @api.model
@@ -1800,19 +1739,19 @@ class Audio(models.Model):
                             f'({size / 1024 / 1024:.1f} MB). Maximum is '
                             f'{max_bytes / 1024 / 1024:.1f} MB '
                             f'(ir.config_parameter connect.audio.max_external_audio_bytes).')
-            mimetype = self._canonical_twilio_mimetype(
+            mimetype = self._canonical_mimetype(
                 resp.headers.get('Content-Type', ''))
             if not mimetype:
                 guessed, _ = mimetypes.guess_type(resp.url or url)
-                mimetype = self._canonical_twilio_mimetype(guessed)
+                mimetype = self._canonical_mimetype(guessed)
             if not mimetype:
                 raise ValidationError(
                     'External audio URL returned no Content-Type and the file '
-                    'extension did not identify a Twilio-playable audio type.')
-            if mimetype not in TWILIO_PLAYABLE_MIMETYPES:
+                    'extension did not identify a playable audio type.')
+            if mimetype not in PLAYABLE_MIMETYPES:
                 raise ValidationError(
                     f'External audio URL Content-Type {mimetype!r} is not in the '
-                    f'set Twilio will play: {sorted(TWILIO_PLAYABLE_MIMETYPES)}.')
+                    f'set the carrier will play: {sorted(PLAYABLE_MIMETYPES)}.')
 
             chunks = []
             size = 0
@@ -1971,7 +1910,7 @@ class Audio(models.Model):
 
         For file-bearing utterances calls response.play(url); for external_url
         rows the URL is in utterance.filename and we play it directly; otherwise
-        we emit a <Say> with the voice's external_id (Twilio voice name) and
+        we emit a Say with the voice's external_id and
         fall back to the configured default.
 
         The <Say> fallback runs the rendered text through
@@ -1996,10 +1935,10 @@ class Audio(models.Model):
         return utterance
 
     def get_play_url(self, record=None):
-        """Return an absolute URL Twilio can fetch to play this audio.
+        """Return an absolute URL a carrier can fetch to play this audio.
 
         Use this for contexts that need a media URL (not TwiML) — e.g.
-        <Conference waitUrl="...">, which Twilio loops automatically when
+        a conference wait URL, which the carrier loops automatically when
         the response is audio/*.
 
         Returns None for source=twilio_tts: live <Say> has no pre-rendered

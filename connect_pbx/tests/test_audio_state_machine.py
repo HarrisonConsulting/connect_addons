@@ -412,7 +412,7 @@ class TestAudioSourceSwitching(ConnectTestCase):
         audio = self.Audio.create({
             'name': 'External URL with stale TTS cache',
             'source': 'external_url',
-            'static_url': 'https://com.twilio.music.classical.s3.amazonaws.com/BusyStrings.mp3',
+            'static_url': 'https://media.example.com/BusyStrings.mp3',
         })
         Utterance = self.env['connect.audio.utterance'].sudo()
         stale = Utterance.create({
@@ -432,14 +432,14 @@ class TestAudioSourceSwitching(ConnectTestCase):
         self.assertEqual(utterance.source_used, 'external_url')
         self.assertEqual(
             utterance.filename,
-            'https://com.twilio.music.classical.s3.amazonaws.com/BusyStrings.mp3',
+            'https://media.example.com/BusyStrings.mp3',
         )
 
     def test_external_url_with_tls_error_proxies_audio(self):
         audio = self.Audio.create({
             'name': 'External URL proxied',
             'source': 'external_url',
-            'static_url': 'https://com.twilio.music.classical.s3.amazonaws.com/BusyStrings.mp3',
+            'static_url': 'https://media.example.com/BusyStrings.mp3',
         })
         body = b'ID3' + b'\x00' * 64
         proxied = _MockHTTPResponse(
@@ -448,7 +448,7 @@ class TestAudioSourceSwitching(ConnectTestCase):
                 'Content-Type': 'audio/mpeg',
                 'Content-Length': str(len(body)),
             },
-            url='https://com.twilio.music.classical.s3.amazonaws.com/BusyStrings.mp3',
+            url='https://media.example.com/BusyStrings.mp3',
             body=body,
         )
 

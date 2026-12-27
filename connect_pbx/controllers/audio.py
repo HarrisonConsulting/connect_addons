@@ -13,9 +13,9 @@ logger = logging.getLogger(__name__)
 
 class AudioController(http.Controller):
     """Public, signed endpoint for serving connect.audio.utterance binaries
-    to Twilio's media servers.
+    to the carrier's media servers.
 
-    Twilio fetches <Play> URLs anonymously: there is no Odoo session, no
+    A carrier fetches Play URLs anonymously: there is no Odoo session, no
     cookies, no group membership. The webhook ACL on connect.audio.utterance
     is irrelevant here. We protect the binary with an HMAC over (id, write_date)
     using `database.secret` — guessing the URL requires the secret, and the
@@ -28,10 +28,10 @@ class AudioController(http.Controller):
         utterance = request.connect_audio_utterance
 
         if not utterance.file:
-            raise NotFound('no binary; this utterance is text-only (Twilio <Say>)')
+            raise NotFound('no binary; this utterance is text-only (spoken live)')
 
         # Best-effort play-tracking: a failure here must not break playback,
-        # so we swallow exceptions rather than propagate to Twilio.
+        # so we swallow exceptions rather than propagate to the carrier.
         try:
             utterance._mark_served()
         except Exception:

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="voicemail_form_callflow" model="ir.ui.view">
+        <field name="name">connect.call.voicemail.form.callflow</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect_pbx.voicemail_form"/>
+        <field name="arch" type="xml">
+            <page name="carrier" position="attributes">
+                <attribute name="invisible">not voicemail_sid and not callflow_id</attribute>
+            </page>
+            <group name="carrier" position="inside">
+                <field name="callflow_id" invisible="not callflow_id"/>
+            </group>
+        </field>
+    </record>
+</odoo>

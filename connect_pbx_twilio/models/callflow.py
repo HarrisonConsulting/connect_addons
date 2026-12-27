@@ -15,7 +15,7 @@ from twilio.twiml.voice_response import VoiceResponse
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect_twilio.models.twiml import pretty_xml
 
-from .audio_referrer_mixin import SELECTABLE_AUDIO_STATES
+from odoo.addons.connect_pbx.models.audio_referrer_mixin import SELECTABLE_AUDIO_STATES
 
 logger = logging.getLogger(__name__)
 
@@ -186,8 +186,10 @@ class CallFlow(models.Model):
 
     def _stamp_voicemail_box(self, request):
         self.ensure_one()
-        self.env['connect.call']._file_voicemail(
-            (request or {}).get('CallSid'), self.voicemail_box_id, callflow=self)
+        call = self.env['connect.call']._file_voicemail(
+            (request or {}).get('CallSid'), self.voicemail_box_id)
+        if call and not call.callflow_id:
+            call.callflow_id = self.id
 
     def _on_voicemail(self, request):
         super()._on_voicemail(request)

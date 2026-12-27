@@ -71,6 +71,7 @@ from . import test_bridge_upgrade
 from . import test_call_outcome
 from . import test_voicemail_recording_link
 from . import test_carrier_contract
+from . import test_queue_programs
 from .queue import (
     test_activity_icon,
     test_phase2_health,

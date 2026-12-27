@@ -48,7 +48,7 @@ class CallOut(models.Model):
         string='Closing Preview', sanitize=False)
 
     def _ensure_prompts_cached(self):
-        """Synchronously render prompt/closing audios so the Twilio
+        """Synchronously render prompt/closing audios so the carrier's
         action webhook fetches a cached utterance URL instead of blocking
         on live synthesis. Failures are logged but not raised — the
         per-audio fallback in get_*_message still emits <Say>.
@@ -90,25 +90,6 @@ class CallOut(models.Model):
 
     def _has_closing_prompt(self):
         return bool(self.closing_audio_id)
-
-    def _twilio_preamble(self, response):
-        # The AI disclosure is the first thing the callee hears, before any
-        # recording notice or campaign message.
-        self.env['connect.audio'].play_ai_disclosure(response, self._ai_company())
-        # Uniform "recording for quality assurance" notice — the SAME
-        # connect.audio the realtime voice-agent origination plays — emitted to
-        # the callee before the campaign message/gather. Resolved via the
-        # shared config param so the wording stays in one place. Defensive: a
-        # render failure is logged and the campaign TwiML proceeds without it.
-        notice_audio = self.env['connect.audio'].sudo().resolve_qa_recording_notice()
-        if notice_audio:
-            try:
-                notice_audio.play_on(response)
-            except Exception as e:
-                logger.warning(
-                    'QA recording notice render failed for callout %s '
-                    '(campaign proceeds without it): %s', self.id, e)
-        return response
 
 
 class AudioReferrersRegistration(models.Model):

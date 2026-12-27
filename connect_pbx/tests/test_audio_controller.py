@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """HttpCase tests for the signed-URL controller that serves utterance
-binaries to Twilio's media servers.
+binaries to the carrier's media servers.
 """
 
 import base64

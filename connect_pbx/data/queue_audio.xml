@@ -6,7 +6,7 @@
         substitute {pin_spoken}, {callback_pin_ttl_minutes}, {callback_pin}
         against connect.task as the record.
 
-        "P. I. N." is spelled with periods so Twilio TTS reads it letter-by-
+        "P. I. N." is spelled with periods so TTS reads it letter-by-
         letter rather than as a word, across voices.
     -->
 
@@ -117,7 +117,7 @@
         Channel-specific audio / message templates. Per-queue NULL by
         default; the operator assigns these on each queue's form.
 
-        Chat / SMS greetings: text-only (Twilio Conversations message
+        Chat / SMS greetings: text-only (chat and SMS message
         body). Email auto-reply: subject + body for the initial bounce
         the customer receives while waiting for an agent.
 
@@ -165,7 +165,7 @@
         back to the matching seed below (env.ref) and finally to a literal, so
         a missing or mis-rendered record never drops a caller prompt.
 
-        All TTS; "P. I. N." is spelled with periods so Twilio reads it
+        All TTS; "P. I. N." is spelled with periods so TTS reads it
         letter-by-letter. None of these use {field.path} tokens, so is_dynamic
         stays False:
           - {position} (audio_queue_position) is a SYNTHETIC token with no

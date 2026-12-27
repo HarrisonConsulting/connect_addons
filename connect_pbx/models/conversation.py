@@ -173,10 +173,7 @@ class ConnectConversation(models.Model):
                 res_id=res_id,
             )
         elif self.channel_type == 'whatsapp':
-            sender = self.env['connect.whatsapp_sender'].search(
-                [('number', '=', self.phone_a)], limit=1)
-            if not sender:
-                sender = self.env['connect.whatsapp_sender'].get_default_sender()
+            sender = self._whatsapp_sender(self.phone_a)
             if not sender:
                 raise ValidationError(_('No WhatsApp sender available for this number.'))
             sender.send_whatsapp(
@@ -185,6 +182,12 @@ class ConnectConversation(models.Model):
                 res_model=res_model,
                 res_id=res_id,
             )
+
+    @api.model
+    def _whatsapp_sender(self, number=None):
+        """The WhatsApp sender of our `number`, else the default sender.
+        None when no installed provider carries WhatsApp."""
+        return None
 
     def get_messages(self, limit=100, offset=0):
         """Return messages for the chat thread widget, ordered oldest first."""

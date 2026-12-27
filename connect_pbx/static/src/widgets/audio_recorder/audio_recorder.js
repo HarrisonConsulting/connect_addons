@@ -22,11 +22,11 @@ const MAX_WAV_BYTES = 5 * 1024 * 1024
  * Audio recorder field widget for connect.audio.recording_file.
  *
  * Captures microphone via MediaRecorder, decodes to PCM via AudioContext,
- * encodes to 16-bit mono 16kHz WAV (Twilio-playable), and writes a base64
+ * encodes to 16-bit mono 16kHz WAV (carrier-playable), and writes a base64
  * blob to the bound Binary field.
  *
- * Why WAV: Twilio <Play> only supports MP3, WAV (PCM), AIFF, GSM, and µ-law.
- * Browser MediaRecorder defaults to WebM/Opus which Twilio cannot play.
+ * Why WAV: carrier Play verbs support MP3, WAV (PCM), AIFF, GSM, and µ-law.
+ * Browser MediaRecorder defaults to WebM/Opus which carriers cannot play.
  */
 export class AudioRecorderField extends Component {
     static template = "connect_pbx.AudioRecorderField"

@@ -12,7 +12,7 @@ Flow:
 
 Keeps the user from stealth-breaking a live call flow: archiving something
 still referenced by a running campaign would silently route the campaign
-through a null audio (Twilio <Say> fallback or worse). The wizard makes
+through a null audio (spoken fallback or worse). The wizard makes
 the operator confront each reference explicitly.
 """
 

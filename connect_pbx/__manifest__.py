@@ -2,7 +2,7 @@
 
 {
     'name': 'Connect PBX',
-    'version': '19.0.2.0.0',
+    'version': '19.0.2.1.0',
     'author': 'Oduist, Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
     'license': 'Other proprietary',
@@ -14,13 +14,13 @@ library and its TTS abstraction, voices and cached utterances, voicemail
 boxes and stages, call parking, message conversations, business-hours
 schedule rules, and the in-app documentation browser.
 
-The provider module underneath supplies routing — numbers, callflows,
-extensions, TwiML. This module owns everything a call SAYS and everything
-it leaves behind, the prompts of every queue and campaign included, and
-attaches those to the provider's routing records through inherited
-extensions rather than by editing them.
+Provider modules supply routing — numbers, callflows, extensions. This
+module owns everything a call SAYS and everything it leaves behind, the
+prompts of every queue and campaign included. A bridge module per provider
+attaches those to the provider's routing records and carries call park
+over the provider.
     """,
-    'depends': ['connect', 'connect_twilio'],
+    'depends': ['connect'],
     'data': [
         # Security
         'security/admin.xml',
@@ -42,9 +42,7 @@ extensions rather than by editing them.
         'views/voicemail.xml',
         'views/park_slot.xml',
         'views/schedule.xml',
-        'views/callflow.xml',
         'views/settings.xml',
-        'views/twiml.xml',
         'views/user.xml',
         'views/documentation.xml',
         # Wizard

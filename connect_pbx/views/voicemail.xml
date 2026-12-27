@@ -166,10 +166,9 @@
                             </group>
                         </page>
                         <page string="Carrier" name="carrier" groups="base.group_no_one"
-                              invisible="not voicemail_sid and not callflow_id">
-                            <group>
+                              invisible="not voicemail_sid">
+                            <group name="carrier">
                                 <field name="voicemail_sid" invisible="not voicemail_sid"/>
-                                <field name="callflow_id" invisible="not callflow_id"/>
                             </group>
                         </page>
                         <page string="Error" name="error" invisible="not has_error">

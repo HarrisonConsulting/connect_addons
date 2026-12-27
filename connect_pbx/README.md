@@ -10,7 +10,7 @@ Everything a call says and keeps: the audio library and text-to-speech voices, v
 
 Layer: **Device**. Installs by itself when its dependencies are installed.
 
-Depends on `connect`, `connect_twilio`.
+Depends on `connect`. `connect_pbx_twilio` attaches it to Twilio routing and installs by itself when `connect_twilio` is present.
 
 ## Provider code and capabilities
 

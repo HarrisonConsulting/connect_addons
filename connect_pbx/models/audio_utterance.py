@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 class AudioUtterance(models.Model):
     """Provider-blind cache row: one rendered binary per (audio, voice, text).
 
-    Twilio TTS rows have file=NULL because <Say> is rendered live by Twilio.
+    Live TTS rows have file=NULL because the carrier speaks them during the call.
     Callers branch on `if utterance.file: response.play(url) else response.say(rendered_text)`.
     """
     _name = 'connect.audio.utterance'
@@ -37,17 +37,17 @@ class AudioUtterance(models.Model):
         help='Rendered audio bytes. Null for source=twilio_tts (live <Say>).')
     filename = fields.Char(
         help='File name for the rendered payload. For external_url utterances '
-             'this field holds the full normalised URL that Twilio fetches.')
+             'this field holds the full normalised URL the carrier fetches.')
     mimetype = fields.Char(default='audio/mpeg',
         help='MIME type of the rendered payload, served verbatim by the '
-             'signed-URL controller. Must be a Twilio-playable type.')
+             'signed-URL controller. Must be a carrier-playable type.')
     source_used = fields.Char(help='Audit: which renderer produced this utterance.')
     generated_on = fields.Datetime(default=fields.Datetime.now, readonly=True,
         help='When the speech was generated.')
     served_on = fields.Datetime(readonly=True,
-        help='When this utterance was most recently fetched by Twilio from '
+        help='When this utterance was most recently fetched by the carrier from '
              'the signed-URL endpoint. Best-effort (a cache hit on the '
-             'Twilio side may play without fetching again), but a reliable '
+             'carrier may play without fetching again), but a reliable '
              'lower bound on last-played time.')
     served_count = fields.Integer(default=0, readonly=True,
         help='Number of times the signed-URL endpoint has served this '
@@ -86,7 +86,7 @@ class AudioUtterance(models.Model):
 
         Called from the signed-URL controller on each serve. Failure must
         never break the serve, so the caller wraps this in try/except.
-        Uses SQL to avoid firing recomputes on every Twilio fetch — the
+        Uses SQL to avoid firing recomputes on every carrier fetch — the
         served_on / served_count columns aren't part of any compute graph.
         """
         self.ensure_one()
@@ -124,11 +124,11 @@ class AudioUtterance(models.Model):
         return f'/web/content/{self._name}/{self.id}/file/{self.filename or ""}'
 
     def get_public_path(self):
-        """Public, signed path for Twilio's media servers.
+        """Public, signed path for the carrier's media servers.
 
-        Twilio fetches <Play> URLs anonymously — no Odoo session, no cookies.
+        A carrier fetches Play URLs anonymously — no Odoo session, no cookies.
         We sign with an HMAC of (id, create_date) so the URL is unguessable
-        AND stable across regenerations. Stability matters because Twilio's
+        AND stable across regenerations. Stability matters because the carrier's
         media edge can fetch the URL mid-call after a queue_job regenerates
         the utterance; signing over write_date would invalidate the URL an
         edge is currently pulling, causing 403 mid-call. Replay risk from
@@ -142,19 +142,19 @@ class AudioUtterance(models.Model):
         self.ensure_one()
         secret = self.env['ir.config_parameter'].sudo().get_param('database.secret') or ''
         # create_date is immutable — regens bump write_date but the token
-        # stays stable, so Twilio's in-flight fetch doesn't 403 mid-call.
+        # stays stable, so the carrier's in-flight fetch doesn't 403 mid-call.
         ts = (self.create_date or fields.Datetime.now()).isoformat()
         msg = f'{self.id}:{ts}'.encode('utf-8')
         return hmac.new(secret.encode('utf-8'), msg, hashlib.sha256).hexdigest()
 
     def get_url(self):
-        """Absolute URL for Twilio <Play>. Uses the signed public path."""
+        """Absolute URL for a carrier's Play verb. Uses the signed public path."""
         self.ensure_one()
         api_url = (self.env['connect.settings'].sudo().get_param('api_url') or '').rstrip('/')
         if not api_url:
             raise ValidationError(
                 _('connect.settings.api_url is empty; cannot build a public '
-                'audio URL for Twilio <Play>. Configure the API URL first.'))
+                'audio URL for the carrier to play. Configure the API URL first.'))
         return f'{api_url}{self.get_public_path()}'
 
     @api.depends('file', 'filename')

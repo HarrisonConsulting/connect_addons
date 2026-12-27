@@ -11,6 +11,7 @@ import os
 from unittest.mock import patch
 
 from odoo.exceptions import ValidationError
+from odoo.modules.module import get_module_path
 from odoo.tests import TransactionCase, tagged
 
 THEM = '+13125550190'
@@ -179,7 +180,7 @@ class TestConversationLines(TransactionCase):
 
     def _migration(self):
         path = os.path.join(
-            os.path.dirname(os.path.dirname(__file__)),
+            get_module_path('connect_pbx'),
             'migrations', '19.0.1.0.10', 'end-migrate.py')
         spec = importlib.util.spec_from_file_location('connect_pbx_end_migrate_10', path)
         module = importlib.util.module_from_spec(spec)

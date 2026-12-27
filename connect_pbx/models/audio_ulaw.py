@@ -2,7 +2,7 @@
 """μ-law (G.711) transcoder for browser-uploaded recordings.
 
 Why:
-  Twilio <Play> plays the WAV we serve. If we hand it 44.1 kHz stereo PCM16,
+  A carrier's Play verb plays the WAV we serve. If we hand it 44.1 kHz stereo PCM16,
   the PSTN edge resamples it on every call — lossy, adds first-byte latency.
   Transcoding once at upload time to 8 kHz mono μ-law matches the PSTN format
   end-to-end and halves the file size.
@@ -28,10 +28,10 @@ _WAVE_PCM = 1
 _WAVE_MULAW = 7
 
 TARGET_SAMPLE_RATE = 8000
-# Canonical Twilio-friendly mimetype for RIFF-wrapped μ-law output. The old
-# 'audio/x-wav' was accepted by Twilio but not the documented canonical; we
+# Canonical carrier-friendly mimetype for RIFF-wrapped μ-law output. The old
+# 'audio/x-wav' was accepted by carriers but not the documented canonical; we
 # emit 'audio/wav' now and keep 'audio/x-wav'/'audio/wave' as accepted input
-# aliases (see connect.audio.TWILIO_PLAYABLE_MIMETYPES).
+# aliases (see connect.audio.PLAYABLE_MIMETYPES).
 TARGET_MIMETYPE = 'audio/wav'
 
 

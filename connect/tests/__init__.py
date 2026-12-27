@@ -96,3 +96,4 @@ from .campaign import (
 )
 from . import test_queue_ownership
 from . import test_concurrency_retry
+from . import test_routing_mixins

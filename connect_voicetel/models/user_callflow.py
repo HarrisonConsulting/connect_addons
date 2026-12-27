@@ -13,14 +13,12 @@ class UserCallflowCall(models.Model):
 
 class UserCallflow(models.Model):
     _name = 'connect.voicetel.user_callflow'
+    _inherit = ['connect.user.callflow.mixin']
     _description = 'VoiceTel User Callflow'
 
-    user = fields.Many2one('connect.user', required=True, ondelete='cascade')
-    prio = fields.Integer(required=True, default=1)
-    callflow_type = fields.Char(string='Type', required=True)
     # connect.user.voicetel_render() calls getattr(user, method): only the
     # module's own channel renderers may be named here.
     method = fields.Selection([
         ('voicetel_render_sip', 'SIP phone'),
         ('voicetel_render_voicemail', 'Voicemail'),
-    ], required=True)
+    ], required=True, help='Channel renderer the step calls.')

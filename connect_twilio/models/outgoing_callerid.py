@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 import logging
-import re
-from odoo import _, fields, models, api
+from odoo import fields, models, api
 from odoo.models import Constraint
 from odoo.exceptions import ValidationError
 from .twilio_api import account_sid, callback_url, region, request, require_admin, require_us1, valid_sid, verified_callbacks
@@ -11,61 +10,18 @@ logger = logging.getLogger(__name__)
 
 class OutgoingCallerID(models.Model):
     _name = 'connect.twilio.outgoing_callerid'
+    _inherit = ['connect.callerid.mixin']
     _description = 'Twilio Outgoing CallerId'
     _order = 'number'
     _rec_names_search = ['number', 'friendly_name']
 
-    name = fields.Char(compute='_get_name', help='Caller ID label built from its name and number.')
-    friendly_name = fields.Char(required=True, help='Name shown for this caller ID.')
-    number = fields.Char(required=True, help='Number presented to the people called.')
-    callerid_type = fields.Selection(
-        [('outgoing_callerid', 'CallerID'), ('number', 'DID Number')],
-        required=True, default='outgoing_callerid',
-        help='Whether this is a verified caller ID or one of our Twilio numbers.')
-    is_default = fields.Boolean(string='Default',
-        help='Use this caller ID when a user has none of their own.')
     callerid_users = fields.One2many(
         comodel_name='connect.user',
         inverse_name='twilio_outgoing_callerid', string='callerId Users',
         help='Users who call out with this caller ID.')
-    sid = fields.Char(readonly=True, help='Identifier Twilio gave the caller ID.')
     twilio_account_sid = fields.Char(readonly=True, copy=False, help='Twilio account the caller ID belongs to.')
-    status = fields.Char(readonly=True, help='Verification status Twilio reported.')
-    validation_code = fields.Char(readonly=True, help='Code to enter on the verification call Twilio places.')
 
     _number_uniq = Constraint('UNIQUE(number)', 'This number is already used!')
-
-    def _get_name(self):
-        for rec in self:
-            rec.name = '{} "{}"'.format(rec.number, rec.friendly_name)
-
-    @api.constrains('number')
-    def _check_number(self):
-        # Iterate: a constraint receives a (possibly multi-record)
-        # recordset, so self.number would raise "Expected singleton" on a
-        # batch create. The single regex also covers the +-prefix check.
-        for rec in self:
-            if rec.number and not re.match(r'^\+[0-9]+$', rec.number):
-                raise ValidationError(
-                    _('Number must be in E.164 form: a + followed by digits only.'))
-
-    @api.constrains('is_default')
-    def _reset_default(self):
-        if self.env.context.get('skip_reset_default'):
-            return
-        # Only clear the other records when this one is BECOMING the
-        # default.
-        for rec in self:
-            if rec.is_default:
-                self.with_context(skip_reset_default=True).search(
-                    [('id', '!=', rec.id)]).write({'is_default': False})
-
-    @api.constrains('is_default')
-    def _check_default(self):
-        for rec in self:
-            if rec.is_default:
-                if rec.callerid_type == 'outgoing_callerid' and rec.status != 'validated':
-                    raise ValidationError(_('Validate the number first!'))
 
     def sync_outgoing_callerid(self, callerid_type):
         if callerid_type not in ('outgoing_callerid', 'number'):
@@ -159,15 +115,6 @@ class OutgoingCallerID(models.Model):
             raise ValidationError('Check the caller ID in Twilio before retrying.')
         self.write({'sid': False, 'twilio_account_sid': False, 'status': 'not validated', 'validation_code': False})
         return True
-
-    @api.model_create_multi
-    def create(self, vals_list):
-        if self.env.context.get('skip_validation'):
-            return super().create(vals_list)
-        for vals in vals_list:
-            if vals.get('callerid_type') == 'outgoing_callerid':
-                vals['status'] = 'not validated'
-        return super().create(vals_list)
 
     @api.constrains('friendly_name')
     def _change_number_friendly_name(self):

@@ -11,42 +11,14 @@ logger = logging.getLogger(__name__)
 
 class CallFlow(models.Model):
     _name = 'connect.twilio.callflow'
+    _inherit = ['connect.callflow.mixin']
     _description = 'Twilio Call Flow'
     _order = 'name asc'
 
-    name = fields.Char(required=True, help='Name the call flow is listed under.')
     exten = fields.Many2one('connect.twilio.exten', ondelete='set null', readonly=True,
         help='Extension that reaches this call flow.')
-    exten_number = fields.Char(related='exten.number', store=True)
-    language = fields.Selection(
-        selection=lambda self: self._get_language_selection(),
-        default='en-US',
-        required=True,
-        string='Language',
-        help='Language the prompts are spoken in.',
-    )
-    voice = fields.Char(required=True, default='Woman', help='Twilio voice that speaks the prompts.')
-    gather_input = fields.Boolean(help='Ask the caller to press keys or speak to choose where the call goes.')
-    gather_input_type = fields.Selection(string='Input Type',
-        selection=[
-            ('dtmf', 'DTMF'),
-            ('speech', 'Speech'),
-            ('dtmf speech', 'DTMF + speech'),
-        ],
-        required=True, default='dtmf',
-        help='Whether the caller chooses by pressing keys, by speaking, or either.')
-    gather_timeout = fields.Integer(string='Timeout', default=5,
-        help='Seconds to wait for the caller to choose.')
-    gather_hints = fields.Char('Hints', default='This is a phrase I expect to hear, department name or extension number',
-        help='Words the caller is expected to say, to help speech recognition.')
-    prompt_message = fields.Text('Prompt Message',
-        default='Welcome to our company! Please enter the extension number of person '
-                'you wish to dial or wait 5 seconds till I start connecting your call',
-        help='Message played to the caller before the choice.')
-    invalid_input_message = fields.Text(default='We received wrong input. Please try again!',
-        help="Message played when the caller's choice is not recognised.")
-    gather_digits = fields.Integer(required=True, default=1,
-        help='How many keys the caller presses to make a choice.')
+    exten_number = fields.Char(related='exten.number', store=True,
+        help='Number of the extension that reaches this call flow.')
     choices = fields.One2many('connect.twilio.callflow_choice', 'callflow',
         help='Keys or words the caller can use, and where each one goes.')
     ring_contact_manager = fields.Boolean('Ring contact manager first',
@@ -56,59 +28,8 @@ class CallFlow(models.Model):
     ring_contact_manager_prompt = fields.Text(
         'Manager prompt', default='Please wait while I connect you to your account manager.',
         help='Message played before the account manager is rung.')
-    ring_users = fields.Many2many('connect.user', help='Users rung when the caller makes no choice.')
-    record_calls = fields.Boolean(help='Record calls that pass through this call flow.')
-    voicemail_prompt = fields.Text(
-        help='Message played before recording callflow voicemail. '
-             'Callflow voicemail takes precedence over user voicemail inside '
-             'callflows; direct user routing keeps user voicemail behavior.')
-    voicemail_enabled = fields.Boolean(
-        help='Enable callflow voicemail after no callflow action handles the '
-             'caller. Requires a voicemail prompt.')
     gather_action_url = fields.Char(compute='_get_gather_action_url',
         help="Address Twilio sends the caller's choice to.")
-
-    def create_extension(self):
-        self.ensure_one()
-        return self.env['connect.twilio.exten'].create_extension(self, self._name)
-
-    @api.model
-    def _get_language_selection(self):
-        """Languages supported by Twilio Say (Polly).
-
-        Codes are BCP-47 and are passed verbatim to Twilio Say. Duplicated
-        by design in connect_freeswitch and
-        connect_telnyx callflows and in core connect.user — keep all four
-        lists in sync when editing.
-        """
-        return [
-            ('ca-ES', 'Catalan (Spain)'),
-            ('cs-CZ', 'Czech'),
-            ('da-DK', 'Danish'),
-            ('de-DE', 'German'),
-            ('en-GB', 'English (UK)'),
-            ('en-US', 'English (US)'),
-            ('es-ES', 'Spanish (Spain)'),
-            ('es-MX', 'Spanish (Mexico)'),
-            ('fi-FI', 'Finnish'),
-            ('fr-FR', 'French'),
-            ('hu-HU', 'Hungarian'),
-            ('is-IS', 'Icelandic'),
-            ('it-IT', 'Italian'),
-            ('nl-BE', 'Dutch (Belgium)'),
-            ('nl-NL', 'Dutch (Netherlands)'),
-            ('pl-PL', 'Polish'),
-            ('pt-BR', 'Portuguese (Brazil)'),
-            ('pt-PT', 'Portuguese (Portugal)'),
-            ('ro-RO', 'Romanian'),
-            ('ru-RU', 'Russian'),
-            ('sk-SK', 'Slovak'),
-            ('sv-SE', 'Swedish'),
-            ('tr-TR', 'Turkish'),
-            ('uk-UA', 'Ukrainian'),
-            ('vi-VN', 'Vietnamese'),
-            ('zh-CN', 'Chinese (Mandarin)'),
-        ]
 
     def _get_gather_action_url(self):
         api_url = self.env['connect.settings'].get_param('api_url')
@@ -116,26 +37,6 @@ class CallFlow(models.Model):
         for rec in self:
             rec.gather_action_url = urljoin(api_url,
                 'twilio/webhook/callflow/{}/gather#e={}'.format(rec.id, edge))
-
-    @api.private
-    @api.model
-    def gather_action(self, flow_id, request):
-        callflow = self.browse(flow_id)
-        choice = callflow.choices.filtered(
-            lambda x: x.choice_digits == request.get('Digits') or
-                (x.speech and request.get('SpeechResult') and x.speech in
-                request.get('SpeechResult', '')))
-        if not choice:
-            logger.warning('No matching IVR choice in Twilio call flow %s', callflow.id)
-            return callflow.render(request=request, params={'invalid_input': True})
-        return choice[0].exten.render(request=request)
-
-    def _get_gather_hints(self):
-        self.ensure_one()
-        hints = (self.gather_hints or '').strip()
-        if hints and 'speech' in (self.gather_input_type or ''):
-            return hints
-        return None
 
     @api.constrains('ring_contact_manager', 'ring_contact_manager_timeout')
     def _check_manager_timeout(self):
@@ -268,23 +169,6 @@ class CallFlow(models.Model):
                 response.hangup()
         debug(self, 'Rendered Twilio call flow %s' % self.id)
         return response
-
-    def get_prompt_message(self, response):
-        debug(self, 'Playing prompt for call flow %s' % self.id)
-        response.say(self.prompt_message, language=self.language, voice=self.voice)
-
-    def get_gather_invalid_input_message(self, response):
-        response.say(self.invalid_input_message, language=self.language, voice=self.voice)
-
-    def get_voicemail_prompt_message(self, response):
-        response.say(self.voicemail_prompt, language=self.language, voice=self.voice)
-
-    def _has_voicemail_prompt(self):
-        """Whether this callflow has something to play before the beep."""
-        return bool(self.voicemail_prompt)
-
-    def _on_voicemail(self, request):
-        """Hook called as the caller is sent to this callflow's voicemail."""
 
     @api.private
     @api.model

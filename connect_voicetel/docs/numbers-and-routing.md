@@ -2,7 +2,7 @@
 
 ## Numbers
 
-**Connect ▸ VoiceTel ▸ Numbers** lists the phone numbers of the VoiceML
+**Connect ▸ Configuration ▸ Telephony ▸ Numbers ▸ VoiceTel** lists the phone numbers of the VoiceML
 account, imported by the account sync. Each number has a **Destination**:
 
 | Destination | Behaviour |
@@ -21,7 +21,7 @@ with a notification.
 
 ## Extensions
 
-**Connect ▸ VoiceTel ▸ Extensions** maps short numbers to destinations
+**Connect ▸ Configuration ▸ Telephony ▸ Extensions ▸ VoiceTel** maps short numbers to destinations
 (**User**, **Call Flow** or **VoiceML** app). A destination has exactly one
 extension; a number already in use is refused with the name of the extension
 holding it.
@@ -32,7 +32,7 @@ to extension 101. Click-to-call to a short number works the same way.
 
 ## Outgoing caller IDs
 
-**Connect ▸ VoiceTel ▸ Outgoing Caller IDs** holds:
+**Connect ▸ Configuration ▸ Telephony ▸ Caller IDs ▸ VoiceTel** holds:
 
 - **DID Number** entries, synced from the account's own numbers (always
   usable);

@@ -1,6 +1,6 @@
 # Voice dialing permissions
 
-Use **Connect → Twilio → Voice dialing permissions** with a US1 account.
+Use **Connect → Configuration → Providers → Twilio → Voice dialing permissions** with a US1 account.
 Only Connect administrators can review and change the account. This form
 controls [Voice geographic permissions](https://www.twilio.com/docs/voice/api/dialing-permissions-resources).
 SMS destination permissions are separate.

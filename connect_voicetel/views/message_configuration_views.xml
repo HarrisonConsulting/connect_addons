@@ -39,9 +39,9 @@
     </record>
 
     <menuitem id="menu_voicetel_message_configuration"
-              name="Message Configuration"
-              parent="menu_connect_voicetel"
+              name="VoiceTel"
+              parent="connect.menu_connect_message_configuration"
               action="action_voicetel_message_configuration"
               groups="connect.group_admin"
-              sequence="80"/>
+              sequence="210"/>
 </odoo>

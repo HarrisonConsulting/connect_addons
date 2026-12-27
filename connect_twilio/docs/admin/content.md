@@ -1,6 +1,6 @@
 # Content templates
 
-Use **Connect → Twilio → Messages → Content Templates**. One Twilio Content
+Use **Connect → Configuration → Providers → Twilio → Messages → Content Templates**. One Twilio Content
 SID can hold several representations of the same message. Twilio selects
 a representation supported by the delivery channel.
 

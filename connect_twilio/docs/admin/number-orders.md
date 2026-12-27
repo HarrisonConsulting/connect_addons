@@ -1,6 +1,6 @@
 # Number orders
 
-Open **Connect → Twilio → Number orders** as a Connect administrator on
+Open **Connect → Configuration → Providers → Twilio → Number orders** as a Connect administrator on
 US1. Each order changes one number or address. Under **Twilio Settings → Routing**,
 address changes, purchases and releases have separate switches. They start disabled and reset on an account or region change.
 You can search and review while they are off.

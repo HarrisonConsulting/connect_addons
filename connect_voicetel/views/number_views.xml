@@ -57,8 +57,8 @@
     </record>
 
     <menuitem id="menu_voicetel_numbers"
-              name="Numbers"
-              parent="menu_connect_voicetel"
+              name="VoiceTel"
+              parent="connect.menu_connect_numbers"
               action="action_voicetel_number"
-              sequence="10"/>
+              sequence="210"/>
 </odoo>

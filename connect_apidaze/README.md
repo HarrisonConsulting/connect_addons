@@ -18,7 +18,7 @@ Depends on `connect`.
 
 ## Setup in Odoo
 
-Open **Connect > Configuration > APIdaze > Applications** and run **Set up calling**. It saves the API key, reads your numbers and turns calling on last. Approve each person's phone under **Endpoints**.
+Open **Connect > Configuration > Providers > APIdaze > Applications** and run **Set up calling**. It saves the API key, reads your numbers and turns calling on last. Approve each person's phone under **Endpoints**.
 
 ## Webhooks
 

@@ -3,7 +3,7 @@
     <!-- VoiceTel provider header under Connect > Configuration (provider band 200-299). -->
     <menuitem id="menu_connect_voicetel"
               name="VoiceTel"
-              parent="connect.menu_connect_settings"
+              parent="connect.menu_connect_providers"
               sequence="210"/>
 
     <!-- VoiceTel messages are read in Connect > Messages; the raw message log

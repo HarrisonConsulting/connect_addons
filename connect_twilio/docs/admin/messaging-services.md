@@ -64,7 +64,7 @@ Connect never sends a second message through another region.
 
 ## Connect an existing service
 
-1. Open **Connect → Twilio → Configuration → Settings → Messaging Services**.
+1. Open **Connect → Configuration → Providers → Twilio → Configuration → Settings → Messaging Services**.
 2. Select **List Services** to see names, MG identifiers and the account's
    short codes. Filter by part of a name (at least three characters) or by
    a PN, SC, AI or XE sender SID to find its service. Use **Find Short Codes**

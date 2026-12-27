@@ -42,7 +42,7 @@ same schedule.
 
 ### 3. Phone number
 
-On **Connect → FreeSWITCH → Numbers**, open a DID and enable **Use
+On **Connect → Configuration → Telephony → Numbers → FreeSWITCH**, open a DID and enable **Use
 Working Schedule**. The regular destination fields become the route
 during working hours; the **After-hours Routing** group (user, callflow
 or queue) takes over outside of them. **Prompt Language** selects the

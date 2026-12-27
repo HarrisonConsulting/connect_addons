@@ -1,6 +1,6 @@
 # Account rates
 
-Open **Connect → Twilio → Account rates** as a Connect administrator.
+Open **Connect → Configuration → Providers → Twilio → Account rates** as a Connect administrator.
 The lookup requires a configured US1 account. It is read-only in Twilio.
 
 1. Choose [Voice](https://www.twilio.com/docs/voice/pricing),

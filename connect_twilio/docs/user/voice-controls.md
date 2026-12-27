@@ -51,7 +51,7 @@ The call history keeps the original conversation and start time when a
 colleague joins. A later connection does not restart the call clock.
 
 On a call routed through a conference, open **Conference** from the call
-card or use **Twilio → Conferences** while connected. The conference is
+card or use **Configuration → Providers → Twilio → Conferences** while connected. The conference is
 visible to you only while you are a participant. The call stays in your
 usual history according to your access rights.
 

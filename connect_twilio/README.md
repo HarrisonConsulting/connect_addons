@@ -18,7 +18,7 @@ Depends on `connect`.
 
 ## Setup in Odoo
 
-Enter the account under **Connect > Configuration > Twilio > Settings**, sync numbers, then point each number at a user, call flow or extension.
+Enter the account under **Connect > Configuration > Providers > Twilio > Settings**, sync numbers, then point each number at a user, call flow or extension.
 
 ## Webhooks
 

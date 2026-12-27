@@ -137,7 +137,7 @@ sudo ufw allow 5080/tcp
 
 ### Settings
 
-Navigate to **Connect > FreeSWITCH > Configuration > Settings**.
+Navigate to **Connect > Configuration > Providers > FreeSWITCH > Settings**.
 
 | Field | Description |
 |-------|-------------|
@@ -187,7 +187,7 @@ know which side to fix:
 
 ### Endpoints
 
-Navigate to **Connect > FreeSWITCH > Endpoints** to configure user devices.
+Navigate to **Connect > Configuration > Providers > FreeSWITCH > Endpoints** to configure user devices.
 
 Each PBX user needs at least one endpoint to make and receive calls.
 
@@ -203,7 +203,7 @@ Each PBX user needs at least one endpoint to make and receive calls.
 
 ### SIP Gateways
 
-Navigate to **Connect > FreeSWITCH > Configuration > SIP Gateways** to configure PSTN trunks.
+Navigate to **Connect > Configuration > Providers > FreeSWITCH > SIP Gateways** to configure PSTN trunks.
 
 A gateway connects FreeSWITCH to an external SIP provider for making/receiving calls to/from the public phone network.
 
@@ -223,7 +223,7 @@ A gateway connects FreeSWITCH to an external SIP provider for making/receiving c
 
 ### Outgoing Routes
 
-Navigate to **Connect > FreeSWITCH > Configuration > Outgoing Routes** to configure call routing rules.
+Navigate to **Connect > Configuration > Providers > FreeSWITCH > Outgoing Routes** to configure call routing rules.
 
 Routes determine how outbound calls are sent through SIP gateways.
 
@@ -254,7 +254,7 @@ this order:
 1. The caller's **Outgoing Caller ID** (per-user, set on the Connect User
    form).
 2. The **system-wide default** Caller ID — the entry under
-   **Connect > FreeSWITCH > Outgoing Caller IDs** flagged **Default** — used when the user
+   **Connect > Configuration > Telephony > Caller IDs > FreeSWITCH** flagged **Default** — used when the user
    has no per-user number assigned.
 3. The user's **extension number**, when neither of the above is configured.
 
@@ -428,7 +428,7 @@ The queue uses its own timeout setting independently of direct user voicemail.
 
 ## XML Templates
 
-Navigate to **Connect > FreeSWITCH > Configuration > XML Templates** to view and customize the FreeSWITCH XML configuration templates.
+Navigate to **Connect > Configuration > Providers > FreeSWITCH > XML Templates** to view and customize the FreeSWITCH XML configuration templates.
 
 Odoo generates FreeSWITCH XML dynamically using Jinja2 templates. Each template produces a specific piece of configuration — user directory entries, dialplan extensions, gateway definitions, etc. The system ships with sensible defaults, but administrators can customize any template to modify the generated XML.
 
@@ -541,7 +541,7 @@ The expected registration gap after the Odoo save is a few seconds.
 
 1. Obtain (or generate and set) the new trunk password in the
    provider's portal.
-2. In Odoo open **Connect → FreeSWITCH → Configuration → SIP Gateways**, open the trunk
+2. In Odoo open **Connect → Configuration → Providers → FreeSWITCH → SIP Gateways**, open the trunk
    gateway and paste the new value into **Password** (the field is
    visible to Connect admins only), then **Save**. The save schedules a
    post-commit `sofia profile external restart reloadxml`, so the new
@@ -601,7 +601,7 @@ If a SIP phone can make outgoing calls but does not ring for incoming calls:
 Inbound DID matching tolerates an optional leading `+`: a number stored as
 `+41215121140` matches a trunk that delivers `41215121140`, and vice-versa.
 You do **not** need to match the trunk's exact E.164/national format when
-entering the DID under **Connect > FreeSWITCH > Numbers**.
+entering the DID under **Connect > Configuration > Telephony > Numbers > FreeSWITCH**.
 
 If an inbound call still drops with a 404, the delivered digits themselves do
 not match. Check the `destination_number` the trunk actually sends (Odoo debug
@@ -630,6 +630,6 @@ not normalized and require the stored number to match the delivered digits.
 
 ### Gateway registration failures
 
-- Verify gateway credentials in **Connect > FreeSWITCH > Configuration > SIP Gateways**
+- Verify gateway credentials in **Connect > Configuration > Providers > FreeSWITCH > SIP Gateways**
 - Check SIP trunk provider firewall rules
 - Review registration status: `docker exec -it freeswitch fs_cli -x "sofia status"`

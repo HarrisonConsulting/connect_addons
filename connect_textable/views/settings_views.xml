@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
     <!-- Standalone Textable settings form on the shared connect.settings
-         singleton, opened from Connect > Configuration > Textable. -->
+         singleton, opened from Connect > Configuration > Providers > Textable. -->
     <record id="connect_settings_form_textable" model="ir.ui.view">
         <field name="name">connect.settings.form.textable</field>
         <field name="model">connect.settings</field>

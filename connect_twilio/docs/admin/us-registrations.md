@@ -1,6 +1,6 @@
 # US messaging registrations
 
-Open **Connect → Twilio → Messages → US messaging registrations** with
+Open **Connect → Configuration → Providers → Twilio → Messages → US messaging registrations** with
 Connect Admin access. Use the US1 account that owns the application.
 Check eligibility, current fees, authority to act and applicable onboarding
 instructions with Twilio before submitting. Account permissions, carrier

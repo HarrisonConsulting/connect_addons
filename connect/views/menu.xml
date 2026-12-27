@@ -25,6 +25,32 @@
               name="Telephony"
               parent="menu_connect_settings"
               sequence="20"/>
+    <!-- One menu per routing concept; each provider lists its records under it. -->
+    <menuitem id="menu_connect_numbers"
+              name="Numbers"
+              parent="connect_voice_menu"
+              sequence="10"/>
+    <menuitem id="menu_connect_callflows"
+              name="Call Flows"
+              parent="connect_voice_menu"
+              sequence="20"/>
+    <menuitem id="menu_connect_extens"
+              name="Extensions"
+              parent="connect_voice_menu"
+              sequence="30"/>
+    <menuitem id="menu_connect_callerids"
+              name="Caller IDs"
+              parent="connect_voice_menu"
+              sequence="40"/>
+    <menuitem id="menu_connect_message_configuration"
+              name="Messaging Configuration"
+              parent="connect_voice_menu"
+              sequence="50"/>
+    <!-- One header per provider, for its account records. -->
+    <menuitem id="menu_connect_providers"
+              name="Providers"
+              parent="menu_connect_settings"
+              sequence="200"/>
     <!-- Kept as an anchor for messaging modules. connect_pbx puts the
          top-level Messages entry (the conversations interface) beside it; a
          header with nothing under it is not shown. -->

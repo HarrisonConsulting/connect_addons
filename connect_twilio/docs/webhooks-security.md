@@ -45,7 +45,7 @@ fail verification. Both message endpoints accept delivery status events.
 
 ## Signature validation
 
-Open **Twilio → Settings → Webhooks**. Keep **Verify Twilio Requests**
+Open **Configuration → Providers → Twilio → Settings → Webhooks**. Keep **Verify Twilio Requests**
 enabled. Connect checks the configured account and verifies
 `X-Twilio-Signature` with the Twilio Python SDK. The signed URL includes
 the original query string over HTTPS. The form body is checked separately.

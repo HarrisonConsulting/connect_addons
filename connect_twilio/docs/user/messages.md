@@ -1,6 +1,6 @@
 # Sending and checking messages
 
-Open **Connect → Twilio → Messages** to review your messages. A file can
+Open **Connect → Configuration → Providers → Twilio → Messages** to review your messages. A file can
 be downloaded from **Attachments** when you can read both the message and
 its linked document in an active company. Each file has its own status.
 A pending download does not change delivery. A blocked or failed file may

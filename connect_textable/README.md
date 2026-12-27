@@ -1,6 +1,6 @@
 # Set up Textable
 
-Open **Connect → Configuration → Textable → Settings → Set up a number**, or
+Open **Connect → Configuration → Providers → Textable → Settings → Set up a number**, or
 **Set up Textable** on a number. It takes an active Odoo system administrator
 with access to the number's company. One step shows at a time, with the
 progress bar on top, Back and Continue at the bottom, and a short progress

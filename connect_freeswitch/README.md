@@ -18,7 +18,7 @@ Depends on `connect`, `web`.
 
 ## Setup in Odoo
 
-Open **Connect > Configuration > FreeSWITCH > Settings**, enter the server address and webhook token, add a SIP gateway and outgoing route, then give users extensions and endpoints.
+Open **Connect > Configuration > Providers > FreeSWITCH > Settings**, enter the server address and webhook token, add a SIP gateway and outgoing route, then give users extensions and endpoints.
 
 ## Webhooks
 

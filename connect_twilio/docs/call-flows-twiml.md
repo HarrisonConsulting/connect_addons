@@ -5,7 +5,7 @@ menus rendered as TwiML `<Gather>`) and **TwiML Apps** (arbitrary voice logic).
 
 ## Call Flows (IVR)
 
-Manage under **Connect ▸ Twilio ▸ Call Flows** (`connect.twilio.callflow`).
+Manage under **Connect ▸ Configuration ▸ Telephony ▸ Call Flows ▸ Twilio** (`connect.twilio.callflow`).
 
 A call flow plays a prompt and gathers a caller response (DTMF and/or speech),
 then routes to an extension based on the choice.
@@ -68,7 +68,7 @@ Configure webhook verification before publication. Linking is read-only
 in Twilio. Restrict TwiPy editing to trusted administrators. Saving checks
 the Python syntax and does not run the script.
 
-1. Under **Twilio → Settings → TwiML Apps**, use **List Applications**.
+1. Under **Configuration → Providers → Twilio → Settings → TwiML Apps**, use **List Applications**.
    The report shows up to 200 applications. Narrow the results by exact
    name or paste an Application SID into **Link or Open**.
 2. Linking an existing AP identifier only creates a local reference.

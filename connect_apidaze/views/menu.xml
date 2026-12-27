@@ -3,7 +3,7 @@
     <!-- APIdaze provider header under Connect > Configuration (provider band 200-299). -->
     <menuitem id="menu_connect_apidaze"
               name="APIdaze"
-              parent="connect.menu_connect_settings"
+              parent="connect.menu_connect_providers"
               groups="base.group_system"
               sequence="220"/>
 
@@ -22,18 +22,18 @@
               sequence="20"/>
 
     <menuitem id="menu_connect_apidaze_number"
-              name="Numbers"
-              parent="menu_connect_apidaze"
+              name="APIdaze"
+              parent="connect.menu_connect_numbers"
               action="action_connect_apidaze_number"
               groups="base.group_system"
-              sequence="25"/>
+              sequence="220"/>
 
     <menuitem id="menu_connect_apidaze_callflow"
-              name="Callflows"
-              parent="menu_connect_apidaze"
+              name="APIdaze"
+              parent="connect.menu_connect_callflows"
               action="action_connect_apidaze_callflow"
               groups="base.group_system"
-              sequence="27"/>
+              sequence="220"/>
 
     <menuitem id="menu_connect_apidaze_intent"
               name="Call Intents"

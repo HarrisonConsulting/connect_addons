@@ -12,4 +12,4 @@ class ConnectUser(models.Model):
         'connect.textable.number', 'connect_textable_number_user_rel',
         'user_id', 'number_id', string='Textable Numbers', readonly=True,
         help='Textable numbers this user may send from. Assign them on the '
-             'number (Connect > Configuration > Textable > Numbers).')
+             'number (Connect > Configuration > Providers > Textable > Numbers).')

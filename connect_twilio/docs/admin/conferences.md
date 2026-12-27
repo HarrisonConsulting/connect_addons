@@ -13,8 +13,8 @@ received late keeps its original start time when the core supports it.
 1. Configure the Account SID, Auth Token, public HTTPS address and signed
    requests. The account must be able to add participants. Keep the
    account and verification settings in place throughout a call.
-2. Open **Twilio → Settings → Conferences** and select **Enable conferences**.
-3. For incoming calls, open **Twilio → Numbers**, choose **User** as the
+2. Open **Configuration → Providers → Twilio → Settings → Conferences** and select **Enable conferences**.
+3. For incoming calls, open **Configuration → Telephony → Numbers → Twilio**, choose **User** as the
    destination, select an operator and check **Use a conference**. This
    flag alone makes no remote number changes. The route rings one enabled
    Twilio browser or SIP phone in priority order.
@@ -37,7 +37,7 @@ Keep a second operator with a Twilio user extension available for a transfer tes
 
 Enable **Allow supervisor participation** only for authorized use and
 follow your organization's notice procedure. A Connect administrator
-needs a configured Twilio phone. Open **Twilio → Conferences**, select an
+needs a configured Twilio phone. Open **Configuration → Providers → Twilio → Conferences**, select an
 active two-party conversation and choose a mode. Answer on your own phone.
 
 | Mode | Who hears the supervisor |

@@ -1,6 +1,6 @@
 # Usage reports
 
-Open **Connect → Twilio → Usage reports** as a Connect administrator.
+Open **Connect → Configuration → Providers → Twilio → Usage reports** as a Connect administrator.
 Choose the US1 account in Twilio Settings first. The report reads
 [Twilio Usage Records](https://www.twilio.com/docs/usage/api/usage-record).
 Refreshing has no effect on delivery, routing, charge collection or billing.

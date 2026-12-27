@@ -1,6 +1,6 @@
 # Messaging consent
 
-Open **Connect → Twilio → Messages → Messaging consent** as a Connect
+Open **Connect → Configuration → Providers → Twilio → Messages → Messaging consent** as a Connect
 administrator. The register is shared by companies using the same account
 and region. Operators see the sending restriction on their own receipts.
 

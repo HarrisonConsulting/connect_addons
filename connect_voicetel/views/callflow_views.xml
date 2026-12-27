@@ -92,8 +92,8 @@
     </record>
 
     <menuitem id="menu_voicetel_callflows"
-              name="Call Flows"
-              parent="menu_connect_voicetel"
+              name="VoiceTel"
+              parent="connect.menu_connect_callflows"
               action="action_voicetel_callflow"
-              sequence="30"/>
+              sequence="210"/>
 </odoo>

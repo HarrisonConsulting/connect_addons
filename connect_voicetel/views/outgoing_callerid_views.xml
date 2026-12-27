@@ -51,8 +51,8 @@
     </record>
 
     <menuitem id="menu_voicetel_callerids"
-              name="Outgoing Caller IDs"
-              parent="menu_connect_voicetel"
+              name="VoiceTel"
+              parent="connect.menu_connect_callerids"
               action="action_voicetel_callerid"
-              sequence="40"/>
+              sequence="210"/>
 </odoo>

@@ -1,6 +1,6 @@
 # Bulk Export
 
-Use **Twilio → Log exports** for account-wide [Twilio activity files](https://www.twilio.com/docs/usage/bulkexport)
+Use **Configuration → Providers → Twilio → Log exports** for account-wide [Twilio activity files](https://www.twilio.com/docs/usage/bulkexport)
 in US1. Only a Connect administrator can use this screen. Each file
 covers a UTC day across the account. It can contain private text, phone
 numbers and data from several companies. Use a permitted subaccount if

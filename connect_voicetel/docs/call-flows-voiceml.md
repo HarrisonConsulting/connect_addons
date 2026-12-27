@@ -2,7 +2,7 @@
 
 ## Call flows
 
-**Connect ▸ VoiceTel ▸ Call Flows** builds IVR menus and ring groups without
+**Connect ▸ Configuration ▸ Telephony ▸ Call Flows ▸ VoiceTel** builds IVR menus and ring groups without
 writing markup.
 
 | Section | Fields |

@@ -7,7 +7,7 @@ an individual number. Check registration requirements and the selected
 address before purchase. For a US port wait for completion and confirmed
 ownership before linking. Review incoming handlers separately after linking.
 
-Manage inbound DIDs under **Connect ▸ Twilio ▸ Numbers**
+Manage inbound DIDs under **Connect ▸ Configuration ▸ Telephony ▸ Numbers ▸ Twilio**
 (`connect.twilio.number`).
 
 | Field | Description |
@@ -25,7 +25,7 @@ Manage inbound DIDs under **Connect ▸ Twilio ▸ Numbers**
 *A Twilio number — set **Destination** to User, Call Flow, Queue or TwiML to route
 inbound calls.*
 
-Use **Twilio → Settings → Import** to preview numbers and DID caller IDs,
+Use **Configuration → Providers → Twilio → Settings → Import** to preview numbers and DID caller IDs,
 then apply the local changes. Saving a destination updates the Odoo dial
 plan. If the number already points to `/twilio/webhook/number`, the next
 inbound call uses the new destination. Otherwise [compare and publish the
@@ -34,7 +34,7 @@ individually.
 
 ## Extensions
 
-Manage internal extension routing under **Connect ▸ Twilio ▸ Extensions**
+Manage internal extension routing under **Connect ▸ Configuration ▸ Telephony ▸ Extensions ▸ Twilio**
 (`connect.twilio.exten`).
 
 - **Number** — the extension digits, unique within Twilio. There is no enforced
@@ -67,7 +67,7 @@ flows and TwiML apps) that creates or edits the extension.
 ## Outgoing caller IDs
 
 Manage the numbers your users present on outbound external calls under
-**Connect ▸ Twilio ▸ Outgoing Caller IDs** (`connect.twilio.outgoing_callerid`).
+**Connect ▸ Configuration ▸ Telephony ▸ Caller IDs ▸ Twilio** (`connect.twilio.outgoing_callerid`).
 
 | Field | Description |
 |-------|-------------|

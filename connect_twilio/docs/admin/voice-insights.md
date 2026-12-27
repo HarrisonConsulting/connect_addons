@@ -1,6 +1,6 @@
 # Voice Insights
 
-Open **Connect → Twilio → Voice Insights → Settings and quality** as a
+Open **Connect → Configuration → Providers → Twilio → Voice Insights → Settings and quality** as a
 Connect administrator. Connect uses the configured US1 account. All four
 local switches start off. Changing the account or region resets the switches.
 Reading a call card never sends a request to Twilio.

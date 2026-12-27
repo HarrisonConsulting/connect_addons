@@ -76,8 +76,8 @@
     </record>
 
     <menuitem id="menu_freeswitch_numbers"
-              name="Numbers"
-              parent="menu_freeswitch_root"
+              name="FreeSWITCH"
+              parent="connect.menu_connect_numbers"
               action="action_freeswitch_number"
-              sequence="20"/>
+              sequence="230"/>
 </odoo>

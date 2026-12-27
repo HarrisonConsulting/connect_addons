@@ -148,7 +148,7 @@ Odoo in the next step. Starting with made-up or empty values produces expected
 
 1. Install `connect` and `connect_freeswitch` in the customer's Odoo —
    see [Installation](../../Core/admin/installation.md#installing-the-modules).
-2. Open **Connect → FreeSWITCH → Configuration → Settings** and fill in
+2. Open **Connect → Configuration → Providers → FreeSWITCH → Settings** and fill in
    (field-by-field reference:
    [Odoo Configuration](freeswitch-setup.md#odoo-configuration)):
 
@@ -195,7 +195,7 @@ Odoo in the next step. Starting with made-up or empty values produces expected
 
 Full reference: [Firewall Service](firewall.md). Onboarding order:
 
-1. In **Connect → FreeSWITCH → Configuration → Settings**, page
+1. In **Connect → Configuration → Providers → FreeSWITCH → Settings**, page
    **Firewall**:
     * toggle **Firewall Enabled** on;
     * set **Firewall Service URL** to `https://fs.customer.example.com`
@@ -206,7 +206,7 @@ Full reference: [Firewall Service](firewall.md). Onboarding order:
     * leave the generated **Firewall Service Token** unchanged; the value
       already deployed as `AGENT_TOKEN` is the same protected Odoo setting;
     * keep the default port lists (`5060,5061,5080,5081`) and timeouts.
-2. **Connect → FreeSWITCH → Firewall → Whitelist**: add the trunk
+2. **Connect → Configuration → Providers → FreeSWITCH → Firewall → Whitelist**: add the trunk
    provider's signaling IPs and the customer's office NAT exits. Saving
    syncs to the service immediately.
 
@@ -217,7 +217,7 @@ Full reference: [Firewall Service](firewall.md). Onboarding order:
         the [SIP Gateway](freeswitch-setup.md#sip-gateways) record
         (sofia ACL).
 
-3. **Connect → FreeSWITCH → Firewall → Agent Status** must show the
+3. **Connect → Configuration → Providers → FreeSWITCH → Firewall → Agent Status** must show the
    agent *online* within one heartbeat interval (60 s). If not:
    [firewall troubleshooting](firewall.md#troubleshooting).
 
@@ -256,7 +256,7 @@ the sofia `external` profile automatically — no manual reload step.
    provider modules co-installed, set each user's **Originate Provider**
    to FreeSWITCH so click-to-call uses this host.
 2. For every user create at least one endpoint under
-   **Connect → FreeSWITCH → Endpoints** — the SIP/Verto password is
+   **Connect → Configuration → Providers → FreeSWITCH → Endpoints** — the SIP/Verto password is
    auto-generated; copy it from the form for desk phones
    ([Endpoints](freeswitch-setup.md#endpoints)).
 

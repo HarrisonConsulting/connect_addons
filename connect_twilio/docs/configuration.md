@@ -76,7 +76,7 @@ separately. Browser phones still require an API key pair.
 
 ### Import into Odoo
 
-1. Open **Twilio → Settings → Import** and select numbers with their DID
+1. Open **Configuration → Providers → Twilio → Settings → Import** and select numbers with their DID
    caller IDs, external verified caller IDs, WhatsApp senders, templates
    or all four. Click **Preview import**. The report appears below the
    controls. **Review sender import** on a WhatsApp sender opens the same
@@ -131,7 +131,7 @@ does not send a stop request when it cannot identify the recording safely.
 
 ## Voice controls and answering machine detection
 
-Open **Twilio → Settings → Twilio API → Calls**. Automatic reconciliation
+Open **Configuration → Providers → Twilio → Settings → Twilio API → Calls**. Automatic reconciliation
 and answering machine detection are off by default. Keep request verification
 enabled and configure the selected webhook credentials. REST
 access via an API key alone cannot verify incoming requests.

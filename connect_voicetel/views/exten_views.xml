@@ -41,8 +41,8 @@
     </record>
 
     <menuitem id="menu_voicetel_extens"
-              name="Extensions"
-              parent="menu_connect_voicetel"
+              name="VoiceTel"
+              parent="connect.menu_connect_extens"
               action="action_voicetel_exten"
-              sequence="20"/>
+              sequence="210"/>
 </odoo>

@@ -89,8 +89,8 @@
     </record>
 
     <menuitem id="menu_freeswitch_callflows"
-              name="Call Flows"
-              parent="menu_freeswitch_root"
+              name="FreeSWITCH"
+              parent="connect.menu_connect_callflows"
               action="action_freeswitch_callflow"
-              sequence="40"/>
+              sequence="230"/>
 </odoo>

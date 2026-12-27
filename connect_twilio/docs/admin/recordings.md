@@ -1,7 +1,7 @@
 
 # Twilio recordings
 
-In **Twilio → Settings → Recordings**, choose both tracks, inbound to Twilio or
+In **Configuration → Providers → Twilio → Settings → Recordings**, choose both tracks, inbound to Twilio or
 outbound from Twilio for click-to-call and manual REST capture. A single side
 uses mono. Both sides default to dual channels unless mixed. Dial plans,
 voicemail and conferences choose their own recording options. Observe the

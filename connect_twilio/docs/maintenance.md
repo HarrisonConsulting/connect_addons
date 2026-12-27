@@ -99,7 +99,7 @@ the audio back from the bucket.
 ## Recover call status
 
 Use **Refresh from Twilio** on an existing call. If the call is missing
-and you do not know its SID, open **Twilio → Settings → Voice tools** as
+and you do not know its SID, open **Configuration → Providers → Twilio → Settings → Voice tools** as
 administrator. Filter by caller, destination, status, parent Call SID,
 or start and end dates. Dates include both days in UTC. Enter the same
 date twice for a single day or leave one bound open.
@@ -135,7 +135,7 @@ different SID.
   private details, open the original event in Twilio.
 - Under **Alerts**, enter a Monitor Alert SID beginning with NO. The
   alert must belong to this leg and account. The deprecated per-call
-  notification list and detail require **Twilio → Settings → Voice tools
+  notification list and detail require **Configuration → Providers → Twilio → Settings → Voice tools
   → Legacy Call Notifications** and may be unavailable on some accounts.
 - For an active browser phone, enable **Voice SDK notes** and reload the
   operator's phone. Start a subscription on the channel, send a private

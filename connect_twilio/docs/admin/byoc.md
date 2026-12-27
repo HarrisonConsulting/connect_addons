@@ -2,7 +2,7 @@
 
 Bring Your Own Carrier connects a PSTN carrier to Twilio. Plan the SIP
 routes with your carrier before publishing any change. Connect uses a
-US1 account and verified webhook credentials. Open **Connect → Twilio →
+US1 account and verified webhook credentials. Open **Connect → Configuration → Providers → Twilio →
 BYOC carrier routes** as a Connect administrator.
 
 ## Inspect or import

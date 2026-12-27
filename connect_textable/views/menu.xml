@@ -2,9 +2,9 @@
 <odoo>
     <menuitem id="menu_connect_textable"
               name="Textable"
-              parent="connect.menu_connect_settings"
+              parent="connect.menu_connect_providers"
               groups="connect.group_admin,base.group_system"
-              sequence="60"/>
+              sequence="240"/>
 
     <menuitem id="menu_connect_textable_settings"
               name="Settings"

@@ -24,11 +24,17 @@ from odoo.exceptions import UserError
 #       the hold program core built for `decision`, adapted to the carrier
 #   redirect_leg(task, purpose, program) -> bool
 #       moves the caller's leg out of the room onto `program`
+#   park_call(slot, leg_ref)
+#       moves leg `leg_ref` into room slot.conference_name with the slot's
+#       hold program
+#   retrieve_call(slot, connect_user, caller_id)
+#       rings `connect_user` into the room of `slot`
 CARRIER_ACTIONS = (
     'hold_loop', 'offer_leg', 'cancel_leg', 'bridge_winner', 'drop_loser',
     'redirect_leg', 'leg_state',
     'supervise_listen', 'supervise_whisper', 'supervise_barge', 'unsupervise',
     'originate_callback', 'campaign_originate',
+    'park_call', 'retrieve_call',
 )
 
 # What a carrier's programs and transport carry:

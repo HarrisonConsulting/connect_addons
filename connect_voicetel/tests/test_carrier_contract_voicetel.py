@@ -21,6 +21,7 @@ PROVABLE = frozenset((
 # What VoiceTel does not implement, and so never offers.
 MISSING = frozenset((
     'supervise_whisper', 'originate_callback', 'campaign_originate',
+    'park_call', 'retrieve_call',
     'amd', 'chat', 'campaign_gather',
 ))
 

@@ -118,6 +118,28 @@ class TestCallerConference(TransactionCase):
                       '/BusyStrings.mp3</Play>', wait)
         self.assertNotIn('<Pause', wait)
 
+    def test_wait_app_plays_inline_and_every_poll_asks_the_queue(self):
+        app = self.env['connect.twilio.twiml'].sudo().with_context(
+            twilio_local_draft=True).create({
+                'name': 'CC Wait App',
+                'twiml': '<?xml version="1.0" encoding="UTF-8"?><Response>'
+                         '<Say>Please keep holding.</Say><Redirect/></Response>',
+            })
+        self.queue.wait_app = app
+        request = {'CallSid': 'CA_cc_wait_app', 'From': '+15551113335'}
+        self.queue.render(request)
+        Queue = type(self.env['connect.queue'])
+        with patch.object(Queue, '_hold_decision', autospec=True,
+                          return_value='hold') as decide:
+            first = self.queue.render_wait_app(self.queue.id, request)
+            second = self.queue.render_wait_app(self.queue.id, request)
+        self.assertEqual(decide.call_count, 2)
+        for wait in (first, second):
+            self.assertIn('<Say>Please keep holding.</Say>', wait)
+            # A bare Redirect re-requests this waitUrl document.
+            self.assertRegex(wait, r'<Redirect\s*/>')
+            self.assertNotIn(app.voice_url or 'twiml/', wait)
+
     # ------------------------------------------------------------------
     # conference_name: established once, reused by the agent leg
     # ------------------------------------------------------------------

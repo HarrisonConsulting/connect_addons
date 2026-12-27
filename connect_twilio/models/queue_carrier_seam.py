@@ -2,6 +2,7 @@
 """Twilio's implementation of the queue and campaign carrier seam."""
 
 import logging
+from dataclasses import dataclass
 from urllib.parse import urljoin
 from xml.etree import ElementTree as ET
 
@@ -29,6 +30,14 @@ TWILIO_CONFERENCE_EVENTS = {
     'participant-join': 'participant_joined',
     'participant-leave': 'participant_left',
 }
+
+
+@dataclass(frozen=True)
+class TwimlMarkup:
+    """TwiML written by hand, such as a Client Wait App's, played inline in
+    the document being rendered. Its bare ``<Redirect/>`` asks for that
+    document again."""
+    markup: str
 
 
 # Twilio AnsweredBy to the neutral answerer.
@@ -116,9 +125,9 @@ class ConnectCarrier(models.AbstractModel):
         """The webhook a neutral event name reaches on Twilio.
 
         `hold:<id>` is queue <id>'s conference waitUrl, `callback_choice:<id>`
-        the callback offer's answer, `voicemail` files a recorded message on
-        the caller's call and `twiml_app:<id>` runs TwiML application <id>.
-        Every other name is a route under the queue webhook surface.
+        the callback offer's answer and `voicemail` files a recorded message
+        on the caller's call. Every other name is a route under the queue
+        webhook surface.
         """
         queue = self.env['connect.queue']
         name, _sep, arg = event.partition(':')
@@ -129,8 +138,6 @@ class ConnectCarrier(models.AbstractModel):
         if name == 'voicemail':
             api_url = self.env['connect.settings'].sudo().get_param('api_url') or ''
             return urljoin(api_url, 'twilio/webhook/vm_recordingstatus')
-        if name == 'twiml_app' and arg:
-            return self.env['connect.twilio.twiml'].sudo().browse(int(arg)).voice_url
         return queue._bridge_url(event)
 
     @api.model
@@ -188,6 +195,9 @@ class ConnectCarrier(models.AbstractModel):
             _el(target, 'Leave')
         elif isinstance(verb, neutral.Hangup):
             _el(target, 'Hangup')
+        elif isinstance(verb, TwimlMarkup):
+            root = ET.fromstring(verb.markup.encode())
+            target.extend(list(root) if root.tag == 'Response' else [root])
         else:
             raise ValueError('Twilio cannot render %r' % (verb,))
 
@@ -212,11 +222,16 @@ class ConnectCarrier(models.AbstractModel):
 
     @api.model
     def _carrier_hold_loop_twilio(self, task, decision, program, params):
-        """The queue's hold program, or its Client Wait App for a caller
-        who keeps holding in the task's own room."""
+        """The queue's hold program, or its Client Wait App inline for a
+        caller who keeps holding in the task's own room.
+
+        The app plays inside the waitUrl document, so its closing bare
+        ``<Redirect/>`` asks the queue again and the queue goes on deciding
+        overflow and the callback offer.
+        """
         queue = task.queue_id.sudo()
         if decision == 'hold' and queue.wait_app and not task.is_bridge:
-            return (neutral.Redirect(event='twiml_app:%d' % queue.wait_app.id),)
+            return (TwimlMarkup(queue.wait_app.render(dict(params or {}))),)
         return program
 
     @api.model

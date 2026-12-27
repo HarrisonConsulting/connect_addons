@@ -12,13 +12,13 @@ and twilio_tts audio is file-less (<Say>, no network/utterance file).
 """
 
 from datetime import timedelta
-from unittest.mock import patch
 
 from twilio.twiml.voice_response import VoiceResponse
 
 from odoo import fields
 from odoo.tests import TransactionCase, tagged
 
+from odoo.addons.connect.tools import carrier as neutral
 from odoo.addons.connect_twilio.controllers.queue_webhooks import (
     QueueWebhookController,
 )
@@ -34,6 +34,11 @@ class TestAudioPrompts(TransactionCase):
             'name': 'AP Q', 'task_channel': 'voice',
         })
         cls.Task = cls.env['connect.task'].sudo()
+
+    def _markup(self, program):
+        body, _mimetype = self.env['connect.carrier'].carrier_render(
+            'twilio', program)
+        return body
 
     # ------------------------------------------------------------------
     # B1 — entry greeting renders on entry, BEFORE the <Dial><Conference>
@@ -72,7 +77,7 @@ class TestAudioPrompts(TransactionCase):
             'entered_at': fields.Datetime.now(),
         })
         self.assertTrue(t1)  # keep ordering anchor referenced
-        xml = self.queue._wait_hold_twiml(t2, announce_position=True)
+        xml = self._markup(self.queue.on_hold('twilio', t2))
         # {position} substituted in code; seeded default text used.
         self.assertIn('You are number 2 in the queue.', xml)
 
@@ -81,7 +86,7 @@ class TestAudioPrompts(TransactionCase):
             'queue_id': self.queue.id, 'caller_sid': 'CA_ap_pos_one',
             'entered_at': fields.Datetime.now(),
         })
-        xml = self.queue._wait_hold_twiml(t1, announce_position=True)
+        xml = self._markup(self.queue.on_hold('twilio', t1))
         self.assertIn('You are next in line.', xml)
         self.assertNotIn('You are number', xml)
 
@@ -89,9 +94,9 @@ class TestAudioPrompts(TransactionCase):
     # Literal fallback — an empty audio field never drops the prompt
     # ------------------------------------------------------------------
     def test_null_audio_falls_back_to_literal(self):
-        empty = self.env['connect.audio']
-        xml = self.queue._audio_verb_xml(empty, None, 'LITERAL HERE')
-        self.assertEqual(xml, '<Say>LITERAL HERE</Say>')
+        verb = self.queue._prompt_verb('overflow_audio_id', 'LITERAL HERE', None, None)
+        self.assertIsInstance(verb, neutral.Say)
+        self.assertEqual(verb.text, 'LITERAL HERE')
 
     def test_play_prompt_literal_when_no_audio_no_seed(self):
         response = VoiceResponse()
@@ -150,11 +155,8 @@ class TestAudioPrompts(TransactionCase):
             'queue_id': queue.id, 'caller_sid': 'CA_ap_of',
             'caller_number': '+15551110009',
         })
-        with patch.object(type(self.Task), '_deliver_callback_pin',
-                          return_value=None):
-            out = queue._handle_queue_overflow(task)
-        # The branch now mints a PIN and promises the PIN-rejoin
-        # flow (seeded audio_callback_pin_saved), not the never-made
-        # "You will receive a callback".
+        out = self._markup(queue._redirect_program(task, 'overflow'))
+        # The callback overflow promises the PIN-rejoin flow (seeded
+        # audio_callback_pin_saved), not "You will receive a callback".
         self.assertIn('position in the queue has been saved', out)
         self.assertNotIn('You will receive a callback', out)

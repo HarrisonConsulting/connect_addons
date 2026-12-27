@@ -76,9 +76,6 @@ VOICETEL_PROVEN = frozenset((
 
 PROVING_PARAM = 'connect_voicetel.carrier_proving'
 
-# How long a holding caller hears silence before the queue is asked again.
-HOLD_PAUSE_SECONDS = 20
-
 RE_E164 = re.compile(r'^\+[1-9][0-9]{6,14}$')
 
 
@@ -326,11 +323,6 @@ class ConnectCarrier(models.AbstractModel):
             [('is_default', '=', True)], limit=1).number or False
 
     @api.model
-    def _voicetel_prompts(self, queue, *kinds, ctx=None):
-        return tuple(verb for verb in (
-            queue._queue_prompt(kind, ctx) for kind in kinds) if verb)
-
-    @api.model
     def _voicetel_agent_markup(self, task):
         """The document an offered agent's leg runs: join the task's room.
 
@@ -376,41 +368,14 @@ class ConnectCarrier(models.AbstractModel):
     # ------------------------------------------------------------------
 
     @api.model
-    def _carrier_hold_loop_voicetel(self, task, decision, params):
-        """The program the room's waitUrl plays to a holding caller.
-
-        A caller who keeps holding hears their place, then the queue's hold
-        recording or a pause, and the waitUrl is asked again so the queue
-        can re-decide. A caller being moved out hears a short pause while
-        the move lands.
-        """
-        queue = task.queue_id.sudo()
-        again = neutral.Redirect(event='hold:%d' % queue.id)
-        if decision != 'hold':
-            return (neutral.Pause(5), again)
-        program = []
-        if task.entered_at:
-            position = self.env['connect.task'].sudo().search_count([
-                ('queue_id', '=', queue.id),
-                ('state', '=', 'pending'),
-                ('entered_at', '<', task.entered_at),
-            ]) + 1
-            if position > 1:
-                program += self._voicetel_prompts(
-                    queue, 'position', ctx={'position': position, 'task': task})
-            else:
-                program += self._voicetel_prompts(queue, 'next_in_line')
-        music = queue._prompt_audio('wait_music_audio_id')
-        url = None
-        if music:
-            try:
-                url = music.get_play_url(record=task)
-            except Exception:
-                _logger.exception(
-                    '[queue] event=wait_music_audio_failed queue_id=%s', queue.id)
-        program.append(neutral.Play(url) if url else neutral.Pause(HOLD_PAUSE_SECONDS))
-        program.append(again)
-        return tuple(program)
+    def _carrier_hold_loop_voicetel(self, task, decision, program, params):
+        """The queue's hold program, asking the queue's hold loop again
+        where it asks for the same document again."""
+        again = neutral.Redirect(event='hold:%d' % task.queue_id.id)
+        return tuple(
+            again if isinstance(verb, neutral.Redirect) and verb.event is None
+            else verb
+            for verb in program)
 
     @api.model
     def _carrier_offer_leg_voicetel(self, reservation):
@@ -517,35 +482,8 @@ class ConnectCarrier(models.AbstractModel):
         return VOICETEL_OUTCOMES.get(self._voicetel_client().calls.get(leg_ref).status)
 
     @api.model
-    def _voicetel_redirect_program(self, task, purpose):
-        queue = task.queue_id.sudo()
-        if purpose == 'overflow':
-            if queue.overflow_action == 'voicemail':
-                return self._voicetel_prompts(queue, 'overflow_voicemail') + (
-                    neutral.Record(event='voicemail', max_seconds=120),
-                    neutral.Hangup())
-            if queue.overflow_action == 'callback':
-                return self._voicetel_prompts(
-                    queue, 'overflow_callback', 'callback_pin_saved',
-                    ctx={'task': task}) + (neutral.Hangup(),)
-            return self._voicetel_prompts(
-                queue, 'overflow_hangup', ctx={'task': task}) + (neutral.Hangup(),)
-        raise ValueError('VoiceTel has no %s treatment' % purpose)
-
-    @api.model
-    def _carrier_redirect_leg_voicetel(self, task, purpose):
-        """Move the caller's leg out of the room to the `purpose` treatment.
-
-        A callback offer is not made on VoiceTel: a callback needs a call
-        placed back to the caller, which VoiceTel does not offer yet, so the
-        caller keeps holding.
-        """
-        if purpose == 'callback_offer':
-            _logger.info(
-                '[queue] event=callback_offer_skipped task_id=%s '
-                'reason=voicetel_has_no_callback', task.id)
-            return False
-        program = self._voicetel_redirect_program(task, purpose)
+    def _carrier_redirect_leg_voicetel(self, task, purpose, program):
+        """Move the caller's leg out of the room onto `program`."""
         if not task.caller_sid:
             _logger.warning(
                 '[webhooks] event=caller_redirect_no_sid task_id=%s', task.id)

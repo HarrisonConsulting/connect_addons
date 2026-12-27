@@ -170,7 +170,7 @@ class TestHuntCap(TransactionCase):
         })
         task.sudo().write({'state': 'pending'})
         with patch.object(
-                type(self.queue), '_handle_queue_overflow') as overflow:
+                type(self.queue), '_redirect_program') as overflow:
             dispatched = self.env['connect.dispatcher'].dispatch_task(task)
         self.assertFalse(dispatched)
         overflow.assert_not_called()

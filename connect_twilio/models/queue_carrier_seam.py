@@ -2,6 +2,7 @@
 """Twilio's implementation of the queue and campaign carrier seam."""
 
 import logging
+from urllib.parse import urljoin
 from xml.etree import ElementTree as ET
 
 from odoo import api, models
@@ -112,13 +113,24 @@ class ConnectCarrier(models.AbstractModel):
 
     @api.model
     def _twilio_event_url(self, event):
-        """The webhook a neutral event name reaches on Twilio. `hold:<id>` is
-        queue <id>'s conference waitUrl; every other name is a route under
-        the queue webhook surface."""
+        """The webhook a neutral event name reaches on Twilio.
+
+        `hold:<id>` is queue <id>'s conference waitUrl, `callback_choice:<id>`
+        the callback offer's answer, `voicemail` files a recorded message on
+        the caller's call and `twiml_app:<id>` runs TwiML application <id>.
+        Every other name is a route under the queue webhook surface.
+        """
         queue = self.env['connect.queue']
         name, _sep, arg = event.partition(':')
         if name == 'hold' and arg:
             return queue._bridge_url('%s/render_wait_app' % arg)
+        if name == 'callback_choice':
+            return queue._bridge_url('request_callback')
+        if name == 'voicemail':
+            api_url = self.env['connect.settings'].sudo().get_param('api_url') or ''
+            return urljoin(api_url, 'twilio/webhook/vm_recordingstatus')
+        if name == 'twiml_app' and arg:
+            return self.env['connect.twilio.twiml'].sudo().browse(int(arg)).voice_url
         return queue._bridge_url(event)
 
     @api.model
@@ -199,8 +211,13 @@ class ConnectCarrier(models.AbstractModel):
                 'campaign_gather')
 
     @api.model
-    def _carrier_hold_loop_twilio(self, task, decision, params):
-        return task.queue_id.sudo()._hold_twiml(task, decision, params)
+    def _carrier_hold_loop_twilio(self, task, decision, program, params):
+        """The queue's hold program, or its Client Wait App for a caller
+        who keeps holding in the task's own room."""
+        queue = task.queue_id.sudo()
+        if decision == 'hold' and queue.wait_app and not task.is_bridge:
+            return (neutral.Redirect(event='twiml_app:%d' % queue.wait_app.id),)
+        return program
 
     @api.model
     def _carrier_offer_leg_twilio(self, reservation):
@@ -264,16 +281,10 @@ class ConnectCarrier(models.AbstractModel):
         return TWILIO_OUTCOMES.get(client.calls(leg_ref).fetch().status)
 
     @api.model
-    def _carrier_redirect_leg_twilio(self, task, purpose):
-        """Move the caller's leg out of the room to the `purpose` treatment."""
-        queue = task.queue_id
-        if purpose == 'overflow':
-            twiml = queue._handle_queue_overflow(task)
-        elif purpose == 'callback_offer':
-            twiml = queue._render_callback_offer_twiml(task)
-        else:
-            raise ValueError('Unknown redirect purpose: %s' % purpose)
-        return queue._push_twiml_to_call(task.caller_sid, twiml, task)
+    def _carrier_redirect_leg_twilio(self, task, purpose, program):
+        """Move the caller's leg out of the room onto `program`."""
+        body, _mimetype = self.carrier_render('twilio', program)
+        return task.queue_id.sudo()._push_twiml_to_call(task.caller_sid, body, task)
 
     @api.model
     def _carrier_supervise_listen_twilio(self, task, supervisor):

@@ -21,6 +21,7 @@ _logger = logging.getLogger(__name__)
 
 GOLDEN_DIR = os.path.join(os.path.dirname(__file__), 'golden')
 API_URL = 'https://parity.example/'
+HOLD_MUSIC = 'https://com.twilio.music.classical.s3.amazonaws.com/BusyStrings.mp3'
 
 
 @tagged('post_install', '-at_install')
@@ -30,6 +31,8 @@ class TestQueueParityTwiml(TransactionCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.env['ir.config_parameter'].set_param('connect.api_url', API_URL)
+        cls.env['ir.config_parameter'].set_param(
+            'connect.default_hold_music_url', HOLD_MUSIC)
         cls.Audio = cls.env['connect.audio'].sudo()
         cls.queue = cls.env['connect.queue'].create({
             'name': 'Parity Q', 'task_channel': 'voice',
@@ -81,6 +84,12 @@ class TestQueueParityTwiml(TransactionCase):
             markup = markup.replace(' '.join(task.callback_pin), '{pin_spoken}')
         return markup
 
+    def _redirect_markup(self, task, purpose):
+        """The markup the caller's leg is moved onto for `purpose`."""
+        body, _mimetype = self.env['connect.carrier'].carrier_render(
+            'twilio', self.queue._redirect_program(task, purpose))
+        return body
+
     def assertGolden(self, name, markup, task=None):
         actual = self._normalise(markup, task).rstrip('\n') + '\n'
         path = os.path.join(GOLDEN_DIR, name + '.xml')
@@ -123,7 +132,7 @@ class TestQueueParityTwiml(TransactionCase):
             'Parity offer', 'Press 1 for a callback.')
         task = self._task('CA_parity_offer')
         self.assertGolden(
-            'callback_offer', self.queue._render_callback_offer_twiml(task), task)
+            'callback_offer', self._redirect_markup(task, 'callback_offer'), task)
 
     # ------------------------------------------------------------------
     # overflow
@@ -132,21 +141,19 @@ class TestQueueParityTwiml(TransactionCase):
         self.queue.overflow_action = 'voicemail'
         task = self._task('CA_parity_vm')
         self.assertGolden(
-            'overflow_voicemail', self.queue._handle_queue_overflow(task), task)
+            'overflow_voicemail', self._redirect_markup(task, 'overflow'), task)
 
     def test_overflow_hangup(self):
         self.queue.overflow_action = 'hangup'
         task = self._task('CA_parity_hangup')
         self.assertGolden(
-            'overflow_hangup', self.queue._handle_queue_overflow(task), task)
+            'overflow_hangup', self._redirect_markup(task, 'overflow'), task)
 
     def test_overflow_callback(self):
         self.queue.overflow_action = 'callback'
         task = self._task('CA_parity_cb')
-        with patch.object(type(self.Task), '_deliver_callback_pin',
-                          return_value=True):
-            twiml = self.queue._handle_queue_overflow(task)
-        self.assertGolden('overflow_callback', twiml, task)
+        self.assertGolden(
+            'overflow_callback', self._redirect_markup(task, 'overflow'), task)
 
     # ------------------------------------------------------------------
     # agent leg

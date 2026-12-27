@@ -106,47 +106,27 @@ class QueueWebhookController(Controller):
 
     @route('/twilio/webhook/queue/request_callback', methods=['POST'], type='http', auth='public', csrf=False)
     def queue_request_callback(self, **kw):
-        """Called when caller presses option to request callback.
-
-        connect.task is the single source of truth.
-        """
+        """The callback offer's answer: the queue decides, and its program
+        is the reply."""
         if not self.check_signature(kw):
             return '<Response><Say>Invalid Twilio request!</Say></Response>'
 
-        caller_number = kw.get('From')
         env = self._webhook_env()
         try:
-            task = env['connect.task'].accept_callback_offer(
-                kw.get('CallSid'), caller_number)
+            event = self._event(env, kw, kind='gather_result')
+            task = env['connect.task']._task_for_event(event)
             if not task:
                 # Don't leak full PSTN number — log a redacted hash digest.
                 logger.warning(
                     'No queue task found for callback request from %s',
-                    sanitize_payload({'caller_number': caller_number}).get(
+                    sanitize_payload({'caller_number': kw.get('From')}).get(
                         'caller_number'))
                 return self._global_prompt_response(
                     env, 'audio_sys_no_queue_entry',
                     'Sorry, we could not find your queue entry.', hangup=True)
-            from twilio.twiml.voice_response import VoiceResponse
-            voice = VoiceResponse()
-            if task.queue_id.callback_mode == 'pin_rejoin':
-                self._play_prompt(
-                    voice, task.queue_id._prompt_audio('callback_pin_saved_audio_id'), task,
-                    'Your position in the queue has been saved. We will send '
-                    'you a message with your P. I. N. Call back and enter your '
-                    'P. I. N. to rejoin at your saved position. Thank you.',
-                    env=env,
-                    seed='audio_callback_pin_saved')
-            else:
-                # direct_connect mode
-                self._play_prompt(
-                    voice, task.queue_id._prompt_audio('callback_saved_audio_id'), task,
-                    'Your position in the queue has been saved. We will call '
-                    'you back when an agent is available. Thank you.',
-                    env=env,
-                    seed='audio_callback_saved')
-            voice.hangup()
-            return str(voice)
+            queue = task.queue_id.sudo()
+            return queue._twilio_markup(
+                queue.on_callback_choice('twilio', task, event.digits))
         except Exception as exc:
             # A concurrency conflict on the callback writes must be replayed
             # by service.model.retrying, not converted into a "sorry, there
@@ -219,7 +199,8 @@ class QueueWebhookController(Controller):
             task = env['connect.task'].sudo().browse(entry_id).exists()
             if not task:
                 return '<Response><Hangup/></Response>'
-            return task.queue_id.on_hold('twilio', task, kw)
+            queue = task.queue_id.sudo()
+            return queue._twilio_markup(queue.on_hold('twilio', task, kw))
         except Exception as exc:
             reraise_if_concurrency_retry(exc)
             logger.exception('bridge_wait failed entry_id=%s', entry_id)

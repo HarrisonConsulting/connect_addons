@@ -17,6 +17,7 @@ from odoo import fields
 from odoo.exceptions import UserError
 from odoo.tests import HttpCase, TransactionCase, tagged
 
+from odoo.addons.connect.tools import carrier as neutral
 from odoo.addons.connect_voicetel.models.carrier import PROVING_PARAM
 from odoo.addons.connect_voicetel.models.queue_number import QUEUE_REFUSED
 from odoo.addons.connect_voicetel.tools import signed_url
@@ -246,14 +247,19 @@ class TestVoiceTelQueue(VoiceTelQueueCase):
         self.assertIn('<Record maxLength="120" finishOnKey="#" playBeep="true" '
                       'recordingStatusCallback="https://odoo.example.com/voicetel/'
                       'webhook/vm_recordingstatus"', document)
-        self.assertTrue(document.endswith('<Hangup /></Response>'))
+        self.assertTrue(document.endswith(
+            'recordingStatusCallbackMethod="POST" /></Response>'))
 
     def test_callback_offer_is_not_made_on_voicetel(self):
+        """VoiceTel places no call back to the caller, so the queue keeps
+        the caller holding instead of offering a callback."""
         self.open_proving()
         self.inbound('CAoffer')
         task = self.env['connect.task'].sudo().search([('caller_sid', '=', 'CAoffer')])
-        self.assertFalse(self.Carrier._carrier_call(
-            'redirect_leg', 'voicetel', task, 'callback_offer'))
+        with patch.object(type(self.queue), '_hold_decision',
+                          return_value='callback_offer'):
+            program = self.queue.on_hold('voicetel', task)
+        self.assertEqual(program[-1], neutral.Redirect(event='hold:%d' % self.queue.id))
         self.client.calls.update.assert_not_called()
 
     def test_supervisor_listens_muted_and_barges_audible(self):

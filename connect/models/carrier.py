@@ -9,12 +9,21 @@ methods core calls; a carrier lists them in `_carrier_features_<provider>`.
 What a carrier can do is read from both and then narrowed by
 `_carrier_capabilities_narrow`, the way the softphone seam on connect.channel
 works.
+
+Core builds every call program once (connect.queue.admit, _hold_program and
+_redirect_program) from the verbs in connect.tools.carrier. A carrier renders
+a program, and an action may adapt one, for instance by sending a re-ask to
+its own address, but never builds its own copy.
 """
 
 from odoo import api, models
 from odoo.exceptions import UserError
 
-# Methods core calls on a carrier.
+# Methods core calls on a carrier, as `_carrier_<action>_<provider>`:
+#   hold_loop(task, decision, program, params) -> program
+#       the hold program core built for `decision`, adapted to the carrier
+#   redirect_leg(task, purpose, program) -> bool
+#       moves the caller's leg out of the room onto `program`
 CARRIER_ACTIONS = (
     'hold_loop', 'offer_leg', 'cancel_leg', 'bridge_winner', 'drop_loser',
     'redirect_leg', 'leg_state',

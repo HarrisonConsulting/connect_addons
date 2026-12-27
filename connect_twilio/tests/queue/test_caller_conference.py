@@ -96,6 +96,8 @@ class TestCallerConference(TransactionCase):
     # waitUrl loop: conference-legal verbs only
     # ------------------------------------------------------------------
     def test_wait_loop_is_conference_legal(self):
+        self.env['ir.config_parameter'].sudo().set_param(
+            'connect.default_hold_music_url', 'https://hold.example/music.mp3')
         request = {'CallSid': 'CA_cc_wait', 'From': '+15551113333'}
         self.queue.render(request)
         wait = self.queue.render_wait_app(self.queue.id, request)
@@ -322,9 +324,7 @@ class TestCallerConference(TransactionCase):
         })
         request = {'CallSid': 'CA_cc_offer', 'From': '+15551119999'}
         QueueCls = type(queue)
-        with patch.object(QueueCls, '_render_callback_offer_twiml',
-                          return_value='<Response/>'), \
-             patch.object(QueueCls, '_push_twiml_to_call') as push:
+        with patch.object(QueueCls, '_push_twiml_to_call') as push:
             queue.on_hold('twilio', task, request)
             # The guard flag flipped, so the offer fired exactly once.
             task.invalidate_recordset(['callback_offer_eligible'])

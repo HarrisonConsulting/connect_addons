@@ -38,6 +38,9 @@ QUEUE_PROMPTS = {
         'you a message with your P. I. N. Call back and enter '
         'your P. I. N. to rejoin at your saved position. '
         'Goodbye.'),
+    'callback_saved': (
+        'Your position in the queue has been saved. We will call '
+        'you back when an agent is available. Thank you.'),
     'callback_offer': (
         'Estimated wait exceeds our threshold. '
         'Press 1 to receive a callback when an agent is '

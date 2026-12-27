@@ -79,6 +79,8 @@ class Dial:
 
 @dataclass(frozen=True)
 class Redirect:
+    """Ask for the next document: at the `event` webhook, or, when `event`
+    is None, the same document again."""
     event: str = None
 
 

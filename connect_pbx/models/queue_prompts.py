@@ -7,10 +7,24 @@ import logging
 from odoo import fields, models
 
 from odoo.addons.connect.tools import carrier as neutral
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 
 from .audio_referrer_mixin import SELECTABLE_AUDIO_STATES, URL_PLAYABLE_AUDIO_SOURCES
 
 _logger = logging.getLogger(__name__)
+
+
+class _ProgramVerbs:
+    """What connect.audio.play_on plays, collected as program verbs."""
+
+    def __init__(self):
+        self.verbs = []
+
+    def play(self, url):
+        self.verbs.append(neutral.Play(url))
+
+    def say(self, text, voice=None):
+        self.verbs.append(neutral.Say(text, voice=voice))
 
 # The queue prompt kinds a recording can replace: (queue field, seed).
 PROMPT_AUDIO = {
@@ -188,3 +202,22 @@ class ConnectQueue(models.Model):
                 '[queue] event=caller_prompt_render_failed queue_id=%s '
                 'audio_id=%s', self.id, audio.id)
         return verb
+
+    def _prompt_verb(self, field_name, literal, seed, task):
+        """The queue's `field_name` audio, else the prompt seeded as `seed`,
+        played or spoken for `task`; `literal` spoken in the system voice
+        when there is neither or it cannot be rendered."""
+        audio = self._prompt_audio(field_name, seed)
+        if audio:
+            try:
+                played = _ProgramVerbs()
+                audio.sudo().play_on(played, record=task)
+                if played.verbs:
+                    return played.verbs[0]
+            except Exception as exc:
+                reraise_if_concurrency_retry(exc)
+                _logger.exception(
+                    '[queue] event=caller_prompt_failed queue_id=%s '
+                    'audio_id=%s', self.id, audio.id)
+        return neutral.Say(
+            literal, voice=self.env['connect.settings'].get_system_voice())

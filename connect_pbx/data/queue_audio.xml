@@ -170,7 +170,7 @@
         stays False:
           - {position} (audio_queue_position) is a SYNTHETIC token with no
             connect.task field, substituted in code via str.format
-            (models/queue.py::_position_verb_xml). Setting is_dynamic=True here
+            (connect.queue._queue_prompt). Setting is_dynamic=True here
             would trip the connect.audio unknown-token validator.
     -->
 

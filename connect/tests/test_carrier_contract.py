@@ -62,6 +62,10 @@ class TestCarrierContract(CarrierContractCase):
         def action(cap):
             def run(carrier, *args):
                 self.calls.append((cap,) + args)
+                if cap == 'hold_loop':
+                    return args[2]
+                if cap == 'redirect_leg':
+                    return True
                 return cap
             return run
         methods.update({
@@ -84,7 +88,12 @@ class TestCarrierContract(CarrierContractCase):
         return {'leg': leg_ref, 'status': 'done'}
 
     def test_offered_capability_runs(self):
-        self.assertEqual(self.Carrier._carrier_call('hold_loop', 'contract'), 'hold_loop')
+        program = (neutral.Pause(5), neutral.Redirect())
+        task = self.env['connect.task']
+        self.assertEqual(
+            self.Carrier._carrier_call('hold_loop', 'contract', task, 'hold', program, {}),
+            program)
+        self.assertEqual(self.calls, [('hold_loop', task, 'hold', program, {})])
 
     def test_narrowed_capability_refused(self):
         caps = self.Carrier.carrier_capabilities('contract')
@@ -108,12 +117,15 @@ class TestCarrierContract(CarrierContractCase):
                 'state': 'pending',
                 'entered_at': fields.Datetime.now() - timedelta(seconds=60)})
         with patch.object(type(task), '_carrier_provider', lambda self: 'contract'):
-            self.assertEqual(queue.on_hold('contract', task), 'hold_loop')
+            hold = queue.on_hold('contract', task)
+        self.assertEqual(hold, (neutral.Pause(5), neutral.Redirect()))
         self.assertEqual(task.state, 'timed_out')
         self.assertEqual(
             [call[0] for call in self.calls], ['redirect_leg', 'hold_loop'])
         self.assertEqual(self.calls[0][2], 'overflow')
+        self.assertEqual(self.calls[0][3], queue._redirect_program(task, 'overflow'))
         self.assertEqual(self.calls[1][2], 'overflow')
+        self.assertEqual(self.calls[1][3], hold)
 
     def test_redirected_caller_with_a_live_leg_keeps_holding(self):
         """Leaving the room right after the queue moved the caller out is not

@@ -17,6 +17,8 @@ from odoo import api, fields, models
 from odoo.addons.connect.tools import carrier as neutral
 from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 
+from .queue import QUEUE_PROMPTS
+
 _logger = logging.getLogger(__name__)
 
 HOLDING = ('pending', 'offered')
@@ -284,24 +286,8 @@ class ConnectTask(models.Model):
             'Task %s overflow handled: action=%s, wait=%ss',
             self.id, queue.overflow_action, queue.max_wait_time)
         return self.env['connect.carrier']._carrier_call(
-            'redirect_leg', self._carrier_provider(), self, 'overflow')
-
-    @api.private
-    @api.model
-    def accept_callback_offer(self, leg_ref, caller_number=None):
-        """The holding caller on `leg_ref` took the callback offer.
-
-        Returns the task, or an empty recordset when no holding task is on
-        that leg.
-        """
-        task = self.sudo().search([
-            ('caller_sid', '=', leg_ref),
-            ('state', 'in', HOLDING),
-        ], limit=1) if leg_ref else self.sudo()
-        if task:
-            task.request_callback(caller_number)
-            _logger.info('Callback requested for task %s', task.id)
-        return task
+            'redirect_leg', self._carrier_provider(), self, 'overflow',
+            queue.sudo()._redirect_program(self, 'overflow'))
 
     @api.private
     @api.model
@@ -395,20 +381,166 @@ class ConnectQueue(models.Model):
 
         Each time the carrier asks how the hold goes on, the queue decides
         whether the caller overflows, is offered a callback once, or keeps
-        holding; the carrier moves the leg for the first two and renders the
-        hold for all three.
+        holding. The carrier moves the leg onto the queue's program for the
+        first two and adapts the hold program for all three.
         """
         self.ensure_one()
-        decision = self._hold_decision(task)
         Carrier = self.env['connect.carrier']
+        decision = self._hold_decision(task)
+        if (decision == 'callback_offer'
+                and not Carrier.carrier_capabilities(provider).get('originate_callback')):
+            _logger.info(
+                '[queue] event=callback_offer_skipped task_id=%s queue_id=%s '
+                'provider=%s', task.id, self.id, provider)
+            decision = 'hold'
         if decision == 'overflow':
             task._overflow()
         elif decision == 'callback_offer':
             # Clear the flag before moving the caller, so the next hold
             # request does not offer again.
             task.sudo().write({'callback_offer_eligible': False})
-            Carrier._carrier_call('redirect_leg', provider, task, 'callback_offer')
-        return Carrier._carrier_call('hold_loop', provider, task, decision, params or {})
+            Carrier._carrier_call(
+                'redirect_leg', provider, task, 'callback_offer',
+                self._redirect_program(task, 'callback_offer'))
+        return Carrier._carrier_call(
+            'hold_loop', provider, task, decision,
+            self._hold_program(task, decision), params or {})
+
+    def _hold_program(self, task, decision):
+        """The program a caller holding in the room hears once the queue
+        decided `decision`; it ends by asking for the same document again.
+
+        A caller being moved out hears a short pause while the move lands.
+        A rejoined caller holds in the bridge room on the bridge hold audio.
+        """
+        self.ensure_one()
+        if task.is_bridge:
+            if decision == 'overflow':
+                return (neutral.Pause(5),)
+            url = self._audio_url(
+                self._prompt_audio('bridge_hold_audio_id'), task)
+            if url:
+                return (neutral.Play(url), neutral.Redirect())
+            return (neutral.Pause(60), neutral.Redirect())
+        if decision != 'hold':
+            return (neutral.Pause(5), neutral.Redirect())
+        program = []
+        if task.entered_at:
+            position = self.env['connect.task'].sudo().search_count([
+                ('queue_id', '=', self.id),
+                ('state', '=', 'pending'),
+                ('entered_at', '<', task.entered_at),
+            ]) + 1
+            if position > 1:
+                program.append(self._queue_prompt(
+                    'position', {'position': position, 'task': task}))
+            else:
+                program.append(self._queue_prompt('next_in_line'))
+        url = self._wait_music_url(task)
+        program.append(neutral.Play(url) if url else neutral.Pause(20))
+        program.append(neutral.Redirect())
+        return tuple(verb for verb in program if verb)
+
+    def _wait_music_url(self, task):
+        """The wait music a holding caller hears: the queue's own, else the
+        default hold music, else None for silence."""
+        self.ensure_one()
+        url = self._audio_url(self._prompt_audio('wait_music_audio_id'), task)
+        if url:
+            return url
+        return self.env['connect.settings'].sudo().get_param(
+            'default_hold_music_url') or None
+
+    def _audio_url(self, audio, task):
+        """The play URL of `audio` for `task`, or None when it has none or
+        cannot be rendered."""
+        if not audio:
+            return None
+        try:
+            return audio.get_play_url(record=task) or None
+        except Exception as exc:
+            reraise_if_concurrency_retry(exc)
+            _logger.exception(
+                '[queue] event=hold_audio_failed queue_id=%s audio_id=%s',
+                self.id, audio.id)
+            return None
+
+    def _redirect_program(self, task, purpose):
+        """The program a caller moved out of the room runs for `purpose`:
+        'overflow' (the queue's overflow treatment) or 'callback_offer'
+        (press 1 for a callback, else back into the room)."""
+        self.ensure_one()
+        if purpose == 'overflow':
+            if self.overflow_action == 'voicemail':
+                return (
+                    self._prompt_verb(
+                        'overflow_audio_id', QUEUE_PROMPTS['overflow_voicemail'],
+                        None, task),
+                    neutral.Record(event='voicemail', max_seconds=120),
+                )
+            if self.overflow_action == 'callback':
+                return (
+                    self._prompt_verb(
+                        'overflow_audio_id', QUEUE_PROMPTS['overflow_callback'],
+                        None, task),
+                    self._prompt_verb(
+                        'overflow_callback_audio_id',
+                        QUEUE_PROMPTS['callback_pin_saved'],
+                        'audio_callback_pin_saved', task),
+                    neutral.Hangup(),
+                )
+            return (
+                self._prompt_verb(
+                    'overflow_audio_id', QUEUE_PROMPTS['overflow_hangup'],
+                    None, task),
+                neutral.Hangup(),
+            )
+        if purpose == 'callback_offer':
+            return (
+                neutral.Gather(
+                    event='callback_choice:%d' % self.id, digits=1, timeout=5,
+                    prompts=(self._prompt_verb(
+                        'callback_offer_audio_id',
+                        QUEUE_PROMPTS['callback_offer'], None, task),)),
+                neutral.Park(
+                    room=task._ensure_conference_name(),
+                    wait_event='hold:%d' % self.id, end_on_exit=True),
+            )
+        raise ValueError('Unknown redirect purpose: %s' % purpose)
+
+    def _prompt_verb(self, field_name, literal, seed, task):
+        """The verb that speaks a prompt: the queue's `field_name` audio,
+        else the prompt seeded as `seed`, else `literal`. Without an audio
+        library the literal is spoken."""
+        return neutral.Say(literal)
+
+    @api.private
+    def on_callback_choice(self, provider, task, digits):
+        """The program after the caller moved out by the callback offer
+        pressed `digits`.
+
+        '1' takes the callback: the PIN is minted and delivered on a call
+        placed back to the caller, who hears the confirmation and is hung
+        up on. Anything else returns the caller to the room.
+        """
+        self.ensure_one()
+        if (digits or '').strip() != '1':
+            return (neutral.Park(
+                room=task._ensure_conference_name(),
+                wait_event='hold:%d' % self.id, end_on_exit=True),)
+        task.request_callback()
+        _logger.info(
+            '[queue] event=callback_requested task_id=%s queue_id=%s '
+            'provider=%s', task.id, self.id, provider)
+        if self.callback_mode == 'pin_rejoin':
+            confirm = self._prompt_verb(
+                'callback_pin_saved_audio_id', QUEUE_PROMPTS['callback_pin_saved'],
+                'audio_callback_pin_saved', task)
+        else:
+            confirm = self._prompt_verb(
+                'callback_saved_audio_id', QUEUE_PROMPTS['callback_saved'],
+                'audio_callback_saved', task)
+        return (confirm, neutral.Hangup())
 
     def _hold_decision(self, task):
         """'overflow', 'callback_offer' or 'hold' for `task` right now."""

@@ -598,7 +598,7 @@ class ConnectTask(models.Model):
     def request_callback(self, caller_number=None):
         """The caller opted into callback-in-queue: mint the PIN, then
         deliver it. Single live entry point for BOTH the callback-offer
-        IVR (accept_callback_offer) and the `callback` overflow action
+        IVR (connect.queue.on_callback_choice) and the `callback` overflow action
         (_overflow)."""
         self.ensure_one()
         self._mint_callback_pin(caller_number)

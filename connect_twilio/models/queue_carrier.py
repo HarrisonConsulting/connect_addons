@@ -1,24 +1,21 @@
 # -*- coding: utf-8 -*-
-"""The Twilio side of the queue: conference parking, the hold loop, overflow
-and callback markup, and the REST calls that move a caller's leg."""
+"""The Twilio side of the queue: the conference waitUrl, the markup of the
+queue's programs, and the REST calls that move a caller's leg."""
 
 import json
 import logging
 from urllib.parse import urljoin
 
 from odoo import api, fields, models
-from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.queue.log_utils import sanitize_payload
-from odoo.addons.connect.models.queue.queue import DEFAULT_OVERFLOW_MESSAGE
+from odoo.addons.connect.tools import carrier as neutral
 from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 
 from .twiml import pretty_xml
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_WAIT_MUSIC = 'https://com.twilio.music.classical.s3.amazonaws.com/BusyStrings.mp3'
 
 
 class Queue(models.Model):
@@ -134,10 +131,8 @@ class Queue(models.Model):
         q = self.sudo().browse(q_id)
         task = q._get_or_create_inbound_task(request)
         if not task:
-            return pretty_xml(
-                '<?xml version="1.0" encoding="UTF-8"?>'
-                '<Response><Pause length="10"/></Response>')
-        return q.on_hold('twilio', task, request)
+            return self._twilio_markup((neutral.Pause(10),))
+        return self._twilio_markup(q.on_hold('twilio', task, request))
 
     def _get_or_create_inbound_task(self, request):
         """The task of the inbound caller on Twilio leg `request['CallSid']`."""
@@ -158,69 +153,6 @@ class Queue(models.Model):
         api_url = self.env['connect.settings'].sudo().get_param('api_url') or ''
         return urljoin(
             api_url, 'twilio/webhook/queue/task_conference_status')
-
-    def _hold_twiml(self, task, decision, request=None):
-        """The hold markup for `task` once the queue decided `decision`.
-
-        A rejoined caller holds in the bridge room; everyone else in the
-        task's room on the conference waitUrl, which honours only
-        ``<Say>``/``<Play>``/``<Pause>``/``<Redirect>``. A caller being moved
-        out (overflow, callback offer) gets the plain loop while the move
-        lands; a custom wait app replaces the loop for a caller who keeps
-        holding.
-        """
-        self.ensure_one()
-        if task.is_bridge:
-            return self._bridge_hold_twiml(task, decision)
-        if decision != 'hold':
-            return self._wait_hold_twiml(task)
-        if self.wait_app:
-            return self.wait_app.render(request or {})
-        return self._wait_hold_twiml(task, announce_position=True)
-
-    def _bridge_hold_twiml(self, task, decision):
-        """Hold markup in a rejoined caller's bridge room: the hold audio
-        once, then ``<Redirect/>`` so Twilio asks again and the queue can
-        re-decide."""
-        self.ensure_one()
-        if decision == 'overflow':
-            return ('<?xml version="1.0" encoding="UTF-8"?>'
-                    '<Response><Pause length="5"/></Response>')
-        audio = self._prompt_audio('bridge_hold_audio_id')
-        url = audio.get_play_url(record=task) if audio else None
-        if url:
-            return (f'<?xml version="1.0" encoding="UTF-8"?>'
-                    f'<Response><Play>{url}</Play>'
-                    f'<Redirect/></Response>')
-        return ('<?xml version="1.0" encoding="UTF-8"?>'
-                '<Response><Pause length="60"/><Redirect/></Response>')
-
-    def _wait_hold_twiml(self, task, announce_position=False):
-        """In-conference hold loop — conference-waitUrl-legal verbs only.
-
-        Optionally announces queue position, plays the hold music, then
-        ``<Redirect/>``s so Twilio re-requests the waitUrl (the re-poll loop
-        that re-evaluates max-wait overflow each iteration).
-        """
-        self.ensure_one()
-        parts = ['<?xml version="1.0" encoding="UTF-8"?>', '<Response>']
-        if announce_position and task.entered_at:
-            position = self.env['connect.task'].sudo().search_count([
-                ('queue_id', '=', self.id),
-                ('state', '=', 'pending'),
-                ('entered_at', '<', task.entered_at),
-            ]) + 1
-            # Position 1 keeps the "You are next in line." literal in code;
-            # position > 1 renders via the operator-managed position_audio_id
-            # ({position} substituted in code — see _position_verb_xml).
-            if position > 1:
-                parts.append(self._position_verb_xml(task, position))
-            else:
-                parts.append('<Say>You are next in line.</Say>')
-        parts.append(f'<Play>{self._get_wait_music_url(record=task)}</Play>')
-        parts.append('<Redirect/>')
-        parts.append('</Response>')
-        return pretty_xml(''.join(parts))
 
     def _push_twiml_to_call(self, caller_sid, twiml, task=None):
         """REST-redirect a live call leg to new TwiML (interrupts ``<Dial>``).
@@ -257,135 +189,12 @@ class Queue(models.Model):
                 caller_sid, self.id)
             return False
 
-    def _render_callback_offer_twiml(self, task):
-        """IVR branch when a callback workflow rule has fired.
-
-        Plays the queue's callback_offer_audio_id (if configured), gathers
-        a 1-key choice, and routes the caller into the request_callback
-        handler. The choice is one-shot (caller stays or accepts; we do
-        not re-offer mid-wait).
-
-        This TwiML runs on the caller leg AFTER it has been REST-redirected
-        OUT of the conference (a conference waitUrl cannot host a ``<Gather>``).
-        On no input the caller is RE-JOINED into the same per-task conference
-        so they resume holding for an agent.
-        """
-        from twilio.twiml.voice_response import VoiceResponse
-        self.ensure_one()
-        api_url = self.env['connect.settings'].sudo().get_param('api_url')
-        callback_url = urljoin(
-            api_url, 'twilio/webhook/queue/request_callback')
-        response = VoiceResponse()
-        gather = response.gather(
-            num_digits=1, action=callback_url, method='POST', timeout=5)
-        try:
-            self._prompt_audio('callback_offer_audio_id').play_on(gather, record=task)
-        except Exception:
-            logger.exception(
-                '[phase4] event=callback_offer_audio_failed '
-                'task_id=%s queue_id=%s', task.id, self.id)
-            gather.say(
-                'Estimated wait exceeds our threshold. '
-                'Press 1 to receive a callback when an agent is '
-                'available, or stay on the line.')
-        # No DTMF within the timeout → return the caller to the conference
-        # hold (re-join the SAME per-task room). participant-join clears the
-        # caller_redirected_at guard set when we redirected them out.
-        conference_name = task._ensure_conference_name()
-        dial = response.dial()
-        dial.conference(
-            conference_name,
-            start_conference_on_enter=False,
-            end_conference_on_exit=True,
-            beep=False,
-            wait_url=self.wait_url,
-            wait_method='POST',
-            status_callback=self._conf_status_url(),
-            status_callback_event='start end join leave',
-            status_callback_method='POST',
-        )
-        return pretty_xml(str(response))
-
-    def _audio_verb_xml(self, audio, record, literal, fmt=None):
-        """Return a single ``<Play>``/``<Say>`` verb (raw XML string) for a
-        caller prompt, with an always-present literal ``<Say>`` fallback.
-
-        Mirrors dispatcher._render_whisper_xml: a pre-rendered file/URL audio
-        becomes ``<Play>url</Play>``; a twilio_tts audio becomes
-        ``<Say>text</Say>``. ``fmt`` (a dict) applies str.format to the audio's
-        static_text for SYNTHETIC tokens that are not connect.task field paths
-        (e.g. {position}) — those audios must be is_dynamic=False so the
-        connect.audio token validator does not reject them. When ``fmt`` is
-        None and the audio is_dynamic, the native {field.path} template is
-        resolved against ``record``. Never raises.
-        """
-        from xml.sax.saxutils import escape as _xml_escape
-        if audio:
-            try:
-                # File/URL-backed audio (record/attachment/external_url) →
-                # <Play>. twilio_tts has no media URL → fall through to <Say>.
-                url = (audio.get_play_url(record=record)
-                       if audio.source != 'twilio_tts' else None)
-                if url:
-                    return f'<Play>{url}</Play>'
-                if fmt is not None:
-                    text = (audio.static_text or '').format(**fmt)
-                elif audio.is_dynamic:
-                    text = audio._resolve_template(record)
-                else:
-                    text = audio.static_text or ''
-                if text:
-                    return f'<Say>{_xml_escape(text)}</Say>'
-            except Exception:
-                logger.exception(
-                    '[queue] event=caller_prompt_render_failed queue_id=%s '
-                    'audio_id=%s', self.id, audio.id)
-        return f'<Say>{_xml_escape(literal)}</Say>'
-
-    def _position_verb_xml(self, task, position):
-        """Position-announcement verb XML for position > 1. {position} is a
-        SYNTHETIC token (no connect.task field), so it is substituted via
-        str.format here. Position 1 is handled by the caller as a literal."""
-        self.ensure_one()
-        literal = f'You are number {position} in the queue.'
-        audio = self._prompt_audio('position_audio_id', 'audio_queue_position')
-        return self._audio_verb_xml(
-            audio, task, literal, fmt={'position': position})
-
-    def _get_wait_music_url(self, record=None):
-        self.ensure_one()
-        wait_music = self._prompt_audio('wait_music_audio_id')
-        if wait_music:
-            try:
-                play_url = wait_music.get_play_url(record=record)
-                if play_url:
-                    return play_url
-            except ValidationError:
-                logger.exception(
-                    '[queue] event=wait_music_audio_failed queue_id=%s audio_id=%s',
-                    self.id, wait_music.id)
-        return DEFAULT_WAIT_MUSIC
-
-    def _play_overflow_audio(self, response, holder, fallback_text):
-        self.ensure_one()
-        overflow_audio = self._prompt_audio('overflow_audio_id')
-        if overflow_audio:
-            try:
-                overflow_audio.play_on(response, record=holder)
-                return
-            except ValidationError:
-                logger.exception(
-                    '[queue] event=overflow_audio_failed queue_id=%s audio_id=%s task_id=%s',
-                    self.id, overflow_audio.id, holder.id)
-        response.say(fallback_text, voice=self.env['connect.settings'].get_system_voice())
-
     def _play_queue_prompt(self, response, audio, record, literal,
                            seed=None):
         """Render a caller prompt onto a VoiceResponse/Gather via connect.audio
         with an always-present literal say-fallback. ``audio`` may be an empty
         per-queue field; when empty and ``seed`` is given, the seeded
-        global record is tried before the literal. Mirrors the established
-        _play_overflow_audio idiom. Never raises."""
+        global record is tried before the literal. Never raises."""
         self.ensure_one()
         rec = audio
         if not rec and seed:
@@ -406,54 +215,6 @@ class Queue(models.Model):
                     'seed=%s', self.id, seed)
         response.say(
             literal, voice=self.env['connect.settings'].get_system_voice())
-
-    def _handle_queue_overflow(self, holder):
-        """The markup of the queue's overflow treatment for task `holder`.
-
-        connect.task._overflow has already applied the treatment to the task.
-        """
-        from twilio.twiml.voice_response import VoiceResponse
-        self.ensure_one()
-        response = VoiceResponse()
-
-        if self.overflow_action == 'voicemail':
-            self._play_overflow_audio(
-                response, holder,
-                'Please leave a message after the tone.')
-            # Without a recordingStatusCallback the recording lands in
-            # Twilio storage and is never ingested (A-06). Reuse the CE
-            # voicemail route (mirroring connect/models/callflow.py): it
-            # resolves the caller leg's connect.channel by CallSid and
-            # files the recording on its connect.call — voicemail kanban,
-            # storage transfer, notification email — no duplicate
-            # ingestion path here.
-            api_url = self.env['connect.settings'].sudo().get_param(
-                'api_url')
-            vm_status_url = urljoin(
-                api_url, 'twilio/webhook/vm_recordingstatus')
-            response.record(
-                max_length=120, finish_on_key='#', play_beep=True,
-                recording_status_callback=vm_status_url,
-                recording_status_callback_method='POST')
-        elif self.overflow_action == 'callback':
-            self._play_overflow_audio(
-                response, holder,
-                'All agents are unavailable right now.')
-            # The caller holds a PIN minted by connect.task._overflow and
-            # rejoins at the saved position by redeeming it.
-            self._play_queue_prompt(
-                response, self._prompt_audio('overflow_callback_audio_id'), holder,
-                'Your position in the queue has been saved. We will send '
-                'you a message with your P. I. N. Call back and enter '
-                'your P. I. N. to rejoin at your saved position. '
-                'Goodbye.',
-                seed='audio_callback_pin_saved')
-            response.hangup()
-        else:  # hangup
-            self._play_overflow_audio(
-                response, holder, DEFAULT_OVERFLOW_MESSAGE)
-            response.hangup()
-        return str(response)
 
     @api.private
     def render(self, request=None, params=None):

@@ -111,8 +111,20 @@ class ParkSlot(models.Model):
             except Exception as e:
                 logger.warning('park_slot init: could not sync slots: %s', e)
 
-    @api.model
     def _carrier_provider(self):
+        """The carrier holding this slot's call: the carrier of the call's
+        tool, else the only installed carrier that parks calls, else the
+        Telephony Provider setting."""
+        self.ensure_one()
+        Carrier = self.env['connect.carrier']
+        providers = Carrier.carrier_providers()
+        tool = self.call and self.call.sudo()._widget_tool()
+        if tool and tool.adapter in providers:
+            return tool.adapter
+        parking = [provider for provider in providers
+                   if Carrier.carrier_capabilities(provider).get('park_call')]
+        if len(parking) == 1:
+            return parking[0]
         return self.env['connect.settings'].sudo().get_param('rest_provider')
 
     def _hold_music_url(self):
@@ -166,7 +178,7 @@ class ParkSlot(models.Model):
             })
             try:
                 self.env['connect.carrier']._carrier_call(
-                    'park_call', self._carrier_provider(), slot, other_channel.sid)
+                    'park_call', slot._carrier_provider(), slot, other_channel.sid)
             except Exception:
                 # Nothing moved, so the slot must not claim a caller.
                 slot._clear_slot()
@@ -199,7 +211,7 @@ class ParkSlot(models.Model):
 
         try:
             self.env['connect.carrier']._carrier_call(
-                'retrieve_call', self._carrier_provider(), slot, current_user, None)
+                'retrieve_call', slot._carrier_provider(), slot, current_user, None)
             call_id = slot.call.id
             slot.write({
                 'call': False,
@@ -256,7 +268,6 @@ class ParkSlot(models.Model):
         if not timed_out:
             return
 
-        provider = self._carrier_provider()
         for slot in timed_out:
             logger.info('check_park_timeouts: Slot %s timed out (parked by %s, call %s)',
                         slot.name, slot.parked_by.login if slot.parked_by else 'unknown',
@@ -265,7 +276,8 @@ class ParkSlot(models.Model):
             if parker and parker.connect_user:
                 try:
                     self.env['connect.carrier']._carrier_call(
-                        'retrieve_call', provider, slot, parker.connect_user, None,
+                        'retrieve_call', slot._carrier_provider(), slot,
+                        parker.connect_user, None,
                         announce=f'Parked call on slot {slot.name} has timed out.')
                     logger.info('check_park_timeouts: Ring-back sent to %s for slot %s',
                                 parker.login, slot.name)

@@ -271,3 +271,26 @@ class TestCheckParkTimeouts(TwilioParkCase):
         # Slot should be cleared
         self.assertFalse(slot.call)
         self.assertFalse(slot.caller_channel_sid)
+
+
+@tagged('post_install', '-at_install')
+class TestParkCarrier(ConnectTestCase):
+    """A slot parks on the carrier holding its call, whatever the
+    Telephony Provider setting says."""
+
+    def _slot(self, call):
+        return self._ensure_park_slot(7, call=call.id)
+
+    def test_twilio_leg_with_no_provider_setting(self):
+        self.env['ir.config_parameter'].sudo().set_param('connect.rest_provider', '')
+        call = self._create_test_call(direction='incoming', status='in-progress')
+        self.assertEqual(self._slot(call)._carrier_provider(), 'twilio')
+
+    def test_twilio_tool_wins_over_provider_setting(self):
+        call = self._create_test_call(direction='incoming', status='in-progress')
+        call.tool_id = self.env['connect.tool'].create(
+            {'name': 'Twilio line', 'adapter': 'twilio'})
+        slot = self._slot(call)
+        with patch.object(type(self.env['connect.settings']), 'get_param',
+                          return_value='voicetel'):
+            self.assertEqual(slot._carrier_provider(), 'twilio')

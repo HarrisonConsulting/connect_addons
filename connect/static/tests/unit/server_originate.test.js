@@ -68,9 +68,9 @@ test("a bridge line takes the neutral transport, whatever the registry holds", a
 
 test("a browser line still comes from the registry", async () => {
     const {phone} = await mount({}, [{
-        key: "twilio",
+        key: "loopback",
         tool_id: 7,
-        provider: "twilio",
+        provider: "loopback",
         media: "browser",
         capabilities: ALL_CAPABILITIES,
         token_data: {token: "t"},
@@ -480,9 +480,9 @@ test("the service has nowhere to route for someone with no phone, and does not m
 
 test("a browser line is unchanged: no words, and its wire stays To and Called", async () => {
     const {phone, requests} = await mount({}, [{
-        key: "twilio",
+        key: "loopback",
         tool_id: 7,
-        provider: "twilio",
+        provider: "loopback",
         media: "browser",
         capabilities: ALL_CAPABILITIES,
         token_data: {token: "t"},
@@ -502,9 +502,9 @@ test("a browser line is unchanged: no words, and its wire stays To and Called", 
 
 test("the keypad's unload path still ends a browser call", async () => {
     const {phone} = await mount({}, [{
-        key: "twilio",
+        key: "loopback",
         tool_id: 7,
-        provider: "twilio",
+        provider: "loopback",
         media: "browser",
         capabilities: ALL_CAPABILITIES,
         token_data: {token: "t"},

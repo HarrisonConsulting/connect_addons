@@ -27,7 +27,7 @@ function makeLine(key, label) {
         key,
         tool_id: 1,
         label,
-        provider: key === "desk" ? "twilio" : NEUTRAL,
+        provider: key === "desk" ? "loopback" : NEUTRAL,
         media: "browser",
         capabilities: {},
         token_data: {token: `${key}-token`},

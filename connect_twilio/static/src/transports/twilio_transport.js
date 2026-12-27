@@ -101,19 +101,15 @@ export class TwilioCall extends TelephonyCall {
  * TwilioTransport — ITelephonyTransport implementation over the Twilio Voice
  * SDK (Twilio.Device). This is a faithful, mechanical wrapper: every event
  * name, error object, and call sequence Device/Call ever produced is passed
- * through unchanged. All reconnect/backoff decisions stay in phone_line.js
- * exactly as before this extraction — this class does not make any of those
- * decisions, it only translates the Twilio SDK's shape into the
+ * through unchanged. All reconnect/backoff decisions stay in phone_line.js:
+ * this class only translates the Twilio SDK's shape into the
  * ITelephonyTransport shape, and names what its error codes mean.
- *
- * Precedent: connect/static/src/components/phone/phone/phone.js
- * initUserAgent() (pre-extraction) — this is that logic, moved verbatim.
  */
 export class TwilioTransport extends TelephonyTransport {
     static choosesAudioDevices = true
 
     static async loadDependencies() {
-        await loadJS('/connect/static/src/lib/twilio.min.js')
+        await loadJS('/connect_twilio/static/src/lib/twilio.min.js')
     }
 
     /** 31009 and 31005 are the SDK's codes for a dead signalling connection. */
@@ -137,8 +133,8 @@ export class TwilioTransport extends TelephonyTransport {
     /**
      * Synchronous by design (not declared async): `new Twilio.Device()`
      * throws synchronously on bad config, and phone_line.js's call site relies on
-     * a plain try/catch (no await) to catch that, exactly as it did before
-     * this extraction. See the note on TelephonyTransport#init().
+     * a plain try/catch (no await) to catch that. See the note on
+     * TelephonyTransport#init().
      */
     init(connData) {
         this._device = new Twilio.Device(connData.token, {

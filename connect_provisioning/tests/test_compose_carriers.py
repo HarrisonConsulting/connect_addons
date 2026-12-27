@@ -277,11 +277,11 @@ class TestApidazePlans(CarrierCase):
         self.assertIn(self.user, row.user_ids)
 
     def test_an_agent_line_says_to_install_the_voice_agent_module(self):
-        if not self._installed('modelnexus_ai_core'):
-            self.skipTest('modelnexus_ai_core is not installed, so no AI agent can be chosen.')
-        agent = self.env['mnx.agent'].create({'name': 'Compose front desk'})
+        agent = self.env['res.partner'].create({'name': 'Compose front desk'})
+        self.patch(type(self.env['connect.provisioning.request']), '_selection_agent_ref',
+                   lambda model: [('res.partner', 'Agent')])
         root, assign = self._bought_plan(assignee_kind='agent', assignee_user_id=False,
-                                  assignee_agent_ref='mnx.agent,%d' % agent.id)
+                                  assignee_agent_ref='res.partner,%d' % agent.id)
         self.assertEqual(assign.payload_frozen['agent_id'], agent.id)
         contains = Environment.__contains__
         with patch.object(Environment, '__contains__',

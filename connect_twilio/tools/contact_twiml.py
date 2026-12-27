@@ -9,7 +9,7 @@ import dataclasses
 
 from lxml import etree
 
-from .contact_contract import normalize_destination
+from odoo.addons.connect.tools.contact_contract import normalize_destination
 
 _PARSER = etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=False)
 _INTERNAL_NOUNS = frozenset({'client', 'conference', 'queue', 'application'})

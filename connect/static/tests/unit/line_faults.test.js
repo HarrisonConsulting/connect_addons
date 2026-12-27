@@ -28,10 +28,10 @@ const UNCONFIRMED = "We could not confirm this call. It may still ring. Do not r
 const TRANSPORTS = registry.category("connect.telephony_transports")
 
 const browserLine = (extra = {}) => ({
-    key: "twilio",
+    key: "loopback",
     tool_id: 7,
     label: "Desk",
-    provider: "twilio",
+    provider: "loopback",
     media: "browser",
     capabilities: {},
     caller_ids: [],
@@ -155,13 +155,13 @@ test("a click with a bridge line selected goes through the panel, on that line",
 })
 
 test("a click with a client line selected behind a bridge line dials in this browser", async () => {
-    remember("twilio")
+    remember("loopback")
     const dials = watchBrowserDials()
     const {phone, requests} = await mount([
         bridgeLine(),
         browserLine({token_data: {token: "t", first_callflow: "client"}}),
     ])
-    expect(phone.activeLine.key).toBe("twilio")
+    expect(phone.activeLine.key).toBe("loopback")
     const direct = clickToCall(phone)
     await waitUntil(() => dials.length === 1)
     expect(direct).toEqual([])
@@ -183,7 +183,7 @@ test("a click with a line other than the first selected goes through the panel",
 })
 
 test("the server path carries the tool of the first line, when there are two", async () => {
-    remember("twilio")
+    remember("loopback")
     const {phone, requests} = await mount([browserLine(), bridgeLine()])
     const direct = clickToCall(phone)
     expect(direct.length).toBe(1)
@@ -195,7 +195,7 @@ test("the server path carries the tool of the first line, when there are two", a
 })
 
 test("the click reads the selection when it happens, not at mount", async () => {
-    remember("twilio")
+    remember("loopback")
     const {phone, requests} = await mount([browserLine(), bridgeLine()])
     expect(clickToCall(phone).length).toBe(1)
     phone.selectLine("bridge:1")
@@ -451,8 +451,8 @@ test("the person changes line themselves, and the choice is theirs", async () =>
     await animationFrame()
     await click(".o_phone_line_chip:first")
     await animationFrame()
-    expect(phone.activeLine.key).toBe("twilio")
-    expect(browser.localStorage.getItem(STORAGE_KEY)).toBe("twilio")
+    expect(phone.activeLine.key).toBe("loopback")
+    expect(browser.localStorage.getItem(STORAGE_KEY)).toBe("loopback")
     expect(bannerText()).toInclude("The plan's server did not answer.")
     await phone.prepareCall({phone: NUMBER})
     await waitUntil(() => dials.length === 1)
@@ -460,7 +460,7 @@ test("the person changes line themselves, and the choice is theirs", async () =>
 
 test("a line that failed to mint and is not chosen leaves the chosen one alone", async () => {
     const {phone} = await mount([browserLine(), failedLine()])
-    expect(phone.activeLine.key).toBe("twilio")
+    expect(phone.activeLine.key).toBe("loopback")
     expect(phone.state.connectionStatus).toBe("ready")
     expect(".o_phone_line_chip.active.o_phone_line_down").toHaveCount(0)
     expect(".o_phone_line_chip.o_phone_line_down").toHaveCount(1)
@@ -515,7 +515,7 @@ test("a mint error on a line that still works reaches the panel", async () => {
 test("a remembered line that has gone is said once the panel shows", async () => {
     remember("gone")
     const {phone} = await mount([browserLine(), bridgeLine()])
-    expect(phone.activeLine.key).toBe("twilio")
+    expect(phone.activeLine.key).toBe("loopback")
     expect(phone.state.lastOperationError).toInclude("Desk")
     expect(browser.localStorage.getItem(STORAGE_KEY)).toBe("gone")
 })
@@ -678,7 +678,7 @@ test("an error on a line not selected is said by the banner, and the phone stays
     expect(".o_phone_line_chip:first").toHaveClass("o_phone_line_down")
     expect(document.querySelector(".o_phone_line_chip").title).toInclude("line two broke")
 
-    phone.selectLine("twilio")
+    phone.selectLine("loopback")
     await animationFrame()
     expect(phone.state.connectionStatus).toBe("ready")
     expect(bannerText()).toInclude("line two broke")
@@ -758,7 +758,7 @@ test("a click over a call nobody can confirm refuses, on a line the server would
     await animationFrame()
     await phone._onClickEndCall()
     await settleEnd()
-    phone.selectLine("twilio")
+    phone.selectLine("loopback")
     phone.state.lastOperationError = false
     expect(clickToCall(phone)).toEqual([])
     await waitUntil(() => phone.state.lastOperationError)
@@ -772,7 +772,7 @@ test("a click during a call on another line places nothing, and says so", async 
     const call = await redialOnBridge(phone, requests)
     publish(phone, call.ref, "in_call")
     await animationFrame()
-    expect(phone.state.selectedLineKey).toBe("twilio")
+    expect(phone.state.selectedLineKey).toBe("loopback")
     expect(clickToCall(phone, "+15550198")).toEqual([])
     await waitUntil(() => phone.state.lastOperationError)
     expect(phone.state.lastOperationError).toInclude("already")
@@ -801,7 +801,7 @@ test("once nothing stands in the way, the click goes to the server again", async
     await settleEnd()
     publish(phone, call.ref, "ended")
     await animationFrame()
-    phone.selectLine("twilio")
+    phone.selectLine("loopback")
     const calls = clickToCall(phone)
     expect(calls.length).toBe(1)
     expect(calls[0][3].context).toEqual({connect_tool_id: 7})
@@ -912,7 +912,7 @@ test("a line coming back during a call leaves the person on the call", async () 
     expect(phone._presenceDesired).toBe("on_call")
     window.dispatchEvent(new Event("offline"))
     window.dispatchEvent(new Event("online"))
-    await waitUntil(() => phone.lines[0].registered && phone.state.lineStatuses.twilio.status === "ready")
+    await waitUntil(() => phone.lines[0].registered && phone.state.lineStatuses.loopback.status === "ready")
     await animationFrame()
     expect(phone._presenceDesired).toBe("on_call")
     expect(phone.session).toBe(call)
@@ -969,7 +969,7 @@ test("one line ready and one signing in: the phone is ready, whichever line is c
     expect(bannerText()).toInclude("The other line is ready.")
     expect(retryButton()).toBe(null)
 
-    phone.selectLine("twilio")
+    phone.selectLine("loopback")
     await animationFrame()
     expect(phone.state.connectionStatus).toBe("ready")
     expect(bannerText()).toInclude("VoiceTel: signing in")
@@ -1117,7 +1117,7 @@ test("a line that is signing in is refused a dial, by name, and the other line i
     expect(phone.state.lastOperationError).toInclude("VoiceTel is still signing in")
     expect(phone.state.selectedLineKey).toBe("never")
     expect(phone.lines[0].transport).toBe(twilioTransport)
-    expect(phone.state.lineStatuses.twilio.status).toBe("ready")
+    expect(phone.state.lineStatuses.loopback.status).toBe("ready")
 })
 
 test("a line that is down is refused a dial with its reason, and a ready line dials", async () => {
@@ -1132,14 +1132,14 @@ test("a line that is down is refused a dial with its reason, and a ready line di
     expect(phone.state.inCall).toBe(false)
     expect(phone.state.lastOperationError).toInclude("Sales plan is not connected (the provider refused the sign-in)")
 
-    phone.selectLine("twilio")
+    phone.selectLine("loopback")
     await phone.prepareCall({phone: NUMBER})
     await waitUntil(() => dials.length === 1)
 })
 
 test("a click with the first line chosen and down goes through the panel, which refuses it in words", async () => {
     patchWithCleanup(console, {error() {}})
-    remember("twilio")
+    remember("loopback")
     const {phone, requests} = await mount([browserLine(), bridgeLine()])
     phone.lines[0].transport._emit("error", {name: "x", message: "line one broke"})
     await animationFrame()

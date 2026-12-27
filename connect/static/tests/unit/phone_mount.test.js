@@ -23,10 +23,10 @@ defineMailModels()
 
 const NEUTRAL = "neutral_provider"
 const TOKEN_LINE = {
-    key: "twilio",
+    key: "loopback",
     tool_id: 7,
     label: "Desk",
-    provider: "twilio",
+    provider: "loopback",
     media: "browser",
     token_data: {token: "first-token"},
 }
@@ -86,7 +86,7 @@ test("the provider comes from the line record, not its token", async () => {
     registerNeutral()
     const phone = await mountLines([{
         ...NEUTRAL_LINE,
-        token_data: {token: "t", provider: "twilio"},
+        token_data: {token: "t", provider: "loopback"},
     }])
     expect(phone.provider).toBe(NEUTRAL)
     expect(phone.transport.constructor).toBe(
@@ -130,7 +130,7 @@ test("two lines each refresh and reconnect under their own tool", async () => {
     const mints = watchMints()
     const phone = await mountLines([{...TOKEN_LINE, mint_tool_id: 7}, {...NEUTRAL_LINE, mint_tool_id: 8}])
     await animationFrame()
-    expect(phone.lines.map((line) => line.key)).toEqual(["twilio", NEUTRAL])
+    expect(phone.lines.map((line) => line.key)).toEqual(["loopback", NEUTRAL])
     await phone.lines[1].updateToken()
     await phone.lines[0].updateToken()
     await phone.lines[1].reconnect()

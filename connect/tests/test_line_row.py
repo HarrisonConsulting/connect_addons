@@ -24,14 +24,14 @@ class TestLineRow(HttpCase):
 
     def setUp(self):
         super().setUp()
-        patch_line_options(self)
+        patch_line_options(self, 'loopback')
         ConnectUser = self.env['connect.user'].with_context(
             no_clear_cache=True, no_twilio_create=True)
         connect_user = ConnectUser.search([('user', '=', self.admin.id)], limit=1)
         connect_user = connect_user or ConnectUser.create({'user': self.admin.id})
         self.env['connect.user.tool'].search([('user_id', '=', connect_user.id)]).unlink()
         Tool = self.env['connect.tool']
-        self.desk = Tool.create({'name': 'Desk', 'adapter': 'twilio'})
+        self.desk = Tool.create({'name': 'Desk', 'adapter': 'loopback'})
         self.sales = Tool.create({'name': 'Sales plan', 'adapter': 'other_voice'})
         for tool, sequence in ((self.desk, 10), (self.sales, 20)):
             self.env['connect.user.tool'].create({

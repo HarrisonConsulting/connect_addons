@@ -270,7 +270,7 @@ export class PortalSoftphone extends Component {
             return;
         }
         try {
-            await loadJS("/connect/static/src/lib/twilio.min.js");
+            await loadJS("/connect_twilio/static/src/lib/twilio.min.js");
         } catch (e) {
             this._fail("Could not load the telephony library.");
             return;

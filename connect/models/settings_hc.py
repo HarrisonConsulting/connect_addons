@@ -68,11 +68,11 @@ class Settings(models.Model):
     )
     rest_api_host = fields.Char(
         string='REST API Host',
-        help='Hostname of a Twilio-API-compatible provider. Leave empty to use Twilio.',
+        help='Hostname of the provider\'s REST API. Leave empty for the provider\'s default.',
     )
     sip_domain_suffix = fields.Char(
         string='SIP Domain Suffix',
-        help='Suffix for SIP domain hostnames. Leave empty for Twilio.',
+        help='Suffix for SIP domain hostnames. Leave empty for the provider\'s default.',
     )
     default_hold_music_url = fields.Char(
         string='Default Hold Music URL',

@@ -183,6 +183,9 @@ class TestCustomerCallPortal(HttpCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.content, _VOICEMAIL_AUDIO)
         self.assertEqual(response.headers.get('Content-Type'), 'audio/wav')
+        self.assertIn(
+            f'call_{self.customer_voicemail.id}_voicemail.wav',
+            response.headers.get('Content-Disposition'))
 
     def test_global_setting_disables_home_pages_and_media(self):
         self.settings.customer_portal_calls_enabled = False

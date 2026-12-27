@@ -113,7 +113,7 @@ async function check(name) {
     const onUnhandled = (error) => unhandled.push(error);
     process.on('unhandledRejection', onUnhandled);
     try {
-        for (const name of ['connect/static/src/lib/twilio.js', 'connect/static/src/lib/twilio.min.js',
+        for (const name of ['connect_twilio/static/src/lib/twilio.js', 'connect_twilio/static/src/lib/twilio.min.js',
                            'connect_website/static/src/snippets/s_connect_button/twilio.min.js']) await check(name);
         await tick();
         assert.deepEqual(unhandled, [], 'SDK output cleanup must own every rejected promise');

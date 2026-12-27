@@ -85,8 +85,7 @@ export class PhoneLine {
 
     /**
      * Extension point: providers register their transport class into the
-     * "connect.telephony_transports" registry (see twilio_transport.js's
-     * own registry.category(...).add(...) call) —
+     * "connect.telephony_transports" registry —
      * nothing here, or anywhere else in this file, needs to change to add a
      * further provider. A provider module that isn't installed simply never
      * registers, and is never imported by this file either. A bridge line has no

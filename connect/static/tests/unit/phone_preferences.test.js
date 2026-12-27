@@ -135,7 +135,7 @@ test("a preference belongs to the line on the panel", async () => {
     registerLoopbackProvider(SECOND)
     after(() => registry.category("connect.telephony_transports").remove(SECOND))
     const phone = await mountLines([
-        {key: "twilio", provider: "twilio", media: "browser", capabilities: {}, token_data: {token: "a"}},
+        {key: "loopback", provider: "loopback", media: "browser", capabilities: {}, token_data: {token: "a"}},
         {key: SECOND, provider: SECOND, media: "browser", capabilities: {}, token_data: {token: "b", phone_ring_volume: 25}},
     ])
     expect(phone.phone_ring_volume).toBe(70)

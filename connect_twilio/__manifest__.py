@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Twilio',
-    'version': '19.0.3.0.3',
+    'version': '19.0.3.0.4',
     'author': 'Oduist, Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
     'category': 'Phone',
@@ -61,13 +61,18 @@
     'assets': {
         'web.assets_backend': [
             # The softphone and its ConnectPhoneService are bundled by connect;
-            # this module bundles only the helpers, widgets and services below.
+            # this module bundles the Twilio transport, helpers, widgets and
+            # services below.
+            'connect_twilio/static/src/transports/twilio_transport.js',
             'connect_twilio/static/src/js/utils.js',
             'connect_twilio/static/src/widgets/phone_field/*',
             'connect_twilio/static/src/widgets/live_voice/*',
             'connect_twilio/static/src/services/actions/*',
             'connect_twilio/static/src/services/errors/*',
             'connect_twilio/static/src/services/mail/*',
+        ],
+        'web.assets_tests': [
+            'connect_twilio/static/tests/helpers/loopback_twilio.js',
         ],
         'web.assets_unit_tests': [
             'connect_twilio/static/tests/unit/**/*.js',

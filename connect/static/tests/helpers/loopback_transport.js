@@ -12,16 +12,11 @@
  * used to be written short enough to finish before the errors arrived, and why
  * the longer ones were red no matter what they proved.
  *
- * Registered under the real provider key from web.assets_tests, so it exists
- * only in a test bundle and every tour that mounts the phone gets a transport
- * that reaches registered state with no network at all.
+ * Registered under the neutral key LOOPBACK_PROVIDER, from test bundles only,
+ * so a line of that provider reaches registered state with no network at all.
  */
 
 import { registry } from "@web/core/registry"
-// The real transport registers under the same key, so it has to load first or
-// the unit bundle aborts when its own registry add runs after the forced one
-// below.
-import "@connect/components/phone/phone/transports/twilio_transport"
 import {
     TelephonyCall,
     TelephonyTransport,
@@ -104,7 +99,9 @@ export class LoopbackTransport extends TelephonyTransport {
     setIncomingAudio() {}
 }
 
-registry.category("connect.telephony_transports").add("twilio", LoopbackTransport, {
+export const LOOPBACK_PROVIDER = "loopback"
+
+registry.category("connect.telephony_transports").add(LOOPBACK_PROVIDER, LoopbackTransport, {
     force: true,
 })
 

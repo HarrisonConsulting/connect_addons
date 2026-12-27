@@ -277,15 +277,10 @@ class Partner(models.Model):
         }
 
     def _get_connect_messages_count(self):
+        """The count on the Texts button is the number of messages it opens."""
         for rec in self:
-            if rec.is_company:
-                rec.connect_messages_count = self.env['connect.message'].sudo().search_count(
-                    ['|', ('partner', '=', rec.id), ('partner.parent_id', '=', rec.id)]
-                )
-            else:
-                rec.connect_messages_count = self.env['connect.message'].sudo().search_count(
-                    [('partner', '=', rec.id)]
-                )
+            rec.connect_messages_count = self.env['connect.message'].sudo().search_count(
+                ['|', ('partner', '=', rec.id), ('partner.parent_id', '=', rec.id)])
 
     def _phone_format(self, number=None, country=None, company=None, force_format='E164', **kwargs):
         fname = kwargs.get('fname', False)

@@ -5,8 +5,6 @@
  */
 import { registry } from "@web/core/registry";
 import { rpc } from "@web/core/network/rpc";
-// The Twilio line's transport, in this bundle, never leaves the browser.
-import "@connect/../tests/helpers/loopback_transport";
 
 const NUMBER = "+12025550102";
 const PANEL = ".o_root_connect_phone:not(.o_hide):not(.o_collapsed)";

@@ -103,6 +103,19 @@ class TestTextsButton(TransactionCase):
         self.assertEqual(len(found), self.partner.connect_messages_count)
         self.assertEqual(action['name'], 'Texts')
 
+    def test_child_contact_conversation_counts_on_the_company(self):
+        company = self.env['res.partner'].create(
+            {'name': 'Texts Company', 'is_company': True})
+        child = self.env['res.partner'].create(
+            {'name': 'Texts Child', 'parent_id': company.id, 'phone': '+15550004444'})
+        self.env['connect.conversation'].get_or_create(
+            'sms', '+15550001111', '+15550004444', partner=child)
+        self.assertEqual(company.connect_messages_count, 1)
+        action = company.action_connect_conversations()
+        self.assertEqual(
+            self.env['connect.conversation'].search_count(action['domain']),
+            company.connect_messages_count)
+
 
 @tagged('post_install', '-at_install')
 class TestMessagesTour(HttpCase):

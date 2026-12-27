@@ -10,21 +10,17 @@ from .twilio_api import message_fallback
 
 class Number(models.Model):
     _name = 'connect.twilio.number'
+    _inherit = ['connect.number.mixin']
     _description = 'Twilio Phone Number'
     _rec_name = 'phone_number'
     _order = 'phone_number'
 
-    phone_number = fields.Char(required=True)
-    friendly_name = fields.Char()
     destination = fields.Selection(selection=[
         ('user', 'User'),
         ('callflow', 'CallFlow'),
         ('twiml', 'TwiML'),
     ], ondelete='set null')
     callflow = fields.Many2one('connect.twilio.callflow', ondelete='set null')
-    user = fields.Many2one('connect.user', ondelete='set null')
-    is_ignored = fields.Boolean('Ignored')
-    sid = fields.Char()
     twilio_account_sid = fields.Char(readonly=True, copy=False)
     voice_url = fields.Char(
         compute='_get_twilio_urls', compute_sudo=True

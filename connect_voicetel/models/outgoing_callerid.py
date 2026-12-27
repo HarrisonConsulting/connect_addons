@@ -1,11 +1,9 @@
 # -*- coding: utf-8 -*-
 import logging
-import re
 from voiceml.exceptions import ApiError
 
-from odoo import fields, models, api, release
-if release.version_info[0] >= 19:
-    from odoo.models import Constraint
+from odoo import fields, models, api
+from odoo.models import Constraint
 from odoo.exceptions import ValidationError
 from odoo.addons.connect.models.settings import debug
 from .settings import format_connect_response
@@ -15,60 +13,17 @@ logger = logging.getLogger(__name__)
 
 class OutgoingCallerID(models.Model):
     _name = 'connect.voicetel.outgoing_callerid'
+    _inherit = ['connect.callerid.mixin']
     _description = 'VoiceTel Outgoing CallerId'
     _order = 'number'
     _rec_names_search = ['number', 'friendly_name']
 
-    name = fields.Char(compute='_get_name')
-    friendly_name = fields.Char(required=True)
-    number = fields.Char(required=True)
-    callerid_type = fields.Selection(
-        [('outgoing_callerid', 'CallerID'), ('number', 'DID Number')],
-        required=True, default='outgoing_callerid')
-    is_default = fields.Boolean(string='Default')
     callerid_users = fields.One2many(
         comodel_name='connect.user',
-        inverse_name='voicetel_outgoing_callerid', string='callerId Users')
-    sid = fields.Char(readonly=True)
-    status = fields.Char(readonly=True)
-    validation_code = fields.Char(readonly=True)
+        inverse_name='voicetel_outgoing_callerid', string='callerId Users',
+        help='Users who call out with this caller ID.')
 
-    if release.version_info[0] >= 19:
-        _number_uniq = Constraint('UNIQUE(number)', 'This number is already used!')
-    else:
-        _sql_constraints = [('number_uniq', 'UNIQUE(number)', 'This number is already used!')]
-
-    def _get_name(self):
-        for rec in self:
-            rec.name = '{} "{}"'.format(rec.number, rec.friendly_name)
-
-    @api.constrains('number')
-    def _check_number(self):
-        # Iterate: a constraint receives a (possibly multi-record)
-        # recordset, so self.number would raise "Expected singleton" on a
-        # batch create. The single regex also covers the +-prefix check.
-        for rec in self:
-            if rec.number and not re.match(r'^\+[0-9]+$', rec.number):
-                raise ValidationError(
-                    'Number must be in E.164 form: a + followed by digits only.')
-
-    @api.constrains('is_default')
-    def _reset_default(self):
-        if self.env.context.get('skip_reset_default'):
-            return
-        # Only clear the other records when this one is BECOMING the
-        # default.
-        for rec in self:
-            if rec.is_default:
-                self.with_context(skip_reset_default=True).search(
-                    [('id', '!=', rec.id)]).write({'is_default': False})
-
-    @api.constrains('is_default')
-    def _check_default(self):
-        for rec in self:
-            if rec.is_default:
-                if rec.callerid_type == 'outgoing_callerid' and rec.status != 'validated':
-                    raise ValidationError('Validate the number first!')
+    _number_uniq = Constraint('UNIQUE(number)', 'This number is already used!')
 
     @api.private
     def sync_outgoing_callerid(self, callerid_type, client=None):
@@ -197,15 +152,6 @@ class OutgoingCallerID(models.Model):
             else:
                 logger.error('Validate request error: %s', e)
                 raise ValidationError('Validate request error: {}'.format(format_connect_response(e)))
-
-    @api.model_create_multi
-    def create(self, vals_list):
-        if self.env.context.get('skip_validation'):
-            return super().create(vals_list)
-        for vals in vals_list:
-            if vals.get('callerid_type') == 'outgoing_callerid':
-                vals['status'] = 'not validated'
-        return super().create(vals_list)
 
     @api.constrains('friendly_name')
     def _change_number_friendly_name(self):

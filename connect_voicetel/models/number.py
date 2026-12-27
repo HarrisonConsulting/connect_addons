@@ -12,12 +12,11 @@ logger = logging.getLogger(__name__)
 
 class Number(models.Model):
     _name = 'connect.voicetel.number'
+    _inherit = ['connect.number.mixin']
     _description = 'VoiceTel Phone Number'
     _rec_name = 'phone_number'
     _order = 'phone_number'
 
-    phone_number = fields.Char(required=True)
-    friendly_name = fields.Char()
     destination = fields.Selection(selection=[
         ('user', 'User'),
         ('callflow', 'CallFlow'),
@@ -26,9 +25,6 @@ class Number(models.Model):
     ], ondelete='set null', help='Who answers a call to this number. A voice agent answers only '
                                  'while the voice agent module is installed.')
     callflow = fields.Many2one('connect.voicetel.callflow', ondelete='set null')
-    user = fields.Many2one('connect.user', ondelete='set null')
-    is_ignored = fields.Boolean('Ignored')
-    sid = fields.Char()
     voice_url = fields.Char(
         compute='_get_voicetel_urls', compute_sudo=True
     )

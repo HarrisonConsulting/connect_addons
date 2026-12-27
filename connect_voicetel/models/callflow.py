@@ -10,114 +10,24 @@ logger = logging.getLogger(__name__)
 
 class CallFlow(models.Model):
     _name = 'connect.voicetel.callflow'
+    _inherit = ['connect.callflow.mixin']
     _description = 'VoiceTel Call Flow'
     _order = 'name asc'
 
-    name = fields.Char(required=True)
-    exten = fields.Many2one('connect.voicetel.exten', ondelete='set null', readonly=True)
-    exten_number = fields.Char(related='exten.number', store=True)
-    language = fields.Selection(
-        selection=lambda self: self._get_language_selection(),
-        default='en-US',
-        required=True,
-        string='Language',
-    )
-    voice = fields.Char(required=True, default='Woman')
-    gather_input = fields.Boolean()
-    gather_input_type = fields.Selection(string='Input Type',
-        selection=[
-            ('dtmf', 'DTMF'),
-            ('speech', 'Speech'),
-            ('dtmf speech', 'DTMF + speech'),
-        ],
-        required=True, default='dtmf')
-    gather_timeout = fields.Integer(string='Timeout', default=5)
-    gather_hints = fields.Char('Hints', default='This is a phrase I expect to hear, department name or extension number')
-    prompt_message = fields.Text('Prompt Message',
-        default='Welcome to our company! Please enter the extension number of person '
-                'you wish to dial or wait 5 seconds till I start connecting your call')
-    invalid_input_message = fields.Text(default='We received wrong input. Please try again!')
-    gather_digits = fields.Integer(required=True, default=1)
-    choices = fields.One2many('connect.voicetel.callflow_choice', 'callflow')
-    ring_users = fields.Many2many('connect.user')
-    record_calls = fields.Boolean()
-    voicemail_prompt = fields.Text(
-        help='Message played before recording callflow voicemail. '
-             'Callflow voicemail takes precedence over user voicemail inside '
-             'callflows; direct user routing keeps user voicemail behavior.')
-    voicemail_enabled = fields.Boolean(
-        help='Enable callflow voicemail after no callflow action handles the '
-             'caller. Requires a voicemail prompt.')
-    gather_action_url = fields.Char(compute='_get_gather_action_url')
-
-    def create_extension(self):
-        self.ensure_one()
-        return self.env['connect.voicetel.exten'].create_extension(self, self._name)
-
-    @api.model
-    def _get_language_selection(self):
-        """Languages offered for <Say>.
-
-        Codes are BCP-47 and are passed verbatim to the VoiceML Say verb.
-        Duplicated by design (ADR-031/ADR-037/ADR-066) in the connect_twilio,
-        connect_freeswitch and connect_telnyx callflows and in core
-        connect.user -- keep all five lists in sync when editing.
-        """
-        return [
-            ('ca-ES', 'Catalan (Spain)'),
-            ('cs-CZ', 'Czech'),
-            ('da-DK', 'Danish'),
-            ('de-DE', 'German'),
-            ('en-GB', 'English (UK)'),
-            ('en-US', 'English (US)'),
-            ('es-ES', 'Spanish (Spain)'),
-            ('es-MX', 'Spanish (Mexico)'),
-            ('fi-FI', 'Finnish'),
-            ('fr-FR', 'French'),
-            ('hu-HU', 'Hungarian'),
-            ('is-IS', 'Icelandic'),
-            ('it-IT', 'Italian'),
-            ('nl-BE', 'Dutch (Belgium)'),
-            ('nl-NL', 'Dutch (Netherlands)'),
-            ('pl-PL', 'Polish'),
-            ('pt-BR', 'Portuguese (Brazil)'),
-            ('pt-PT', 'Portuguese (Portugal)'),
-            ('ro-RO', 'Romanian'),
-            ('ru-RU', 'Russian'),
-            ('sk-SK', 'Slovak'),
-            ('sv-SE', 'Swedish'),
-            ('tr-TR', 'Turkish'),
-            ('uk-UA', 'Ukrainian'),
-            ('vi-VN', 'Vietnamese'),
-            ('zh-CN', 'Chinese (Mandarin)'),
-        ]
+    exten = fields.Many2one('connect.voicetel.exten', ondelete='set null', readonly=True,
+        help='Extension that reaches this call flow.')
+    exten_number = fields.Char(related='exten.number', store=True,
+        help='Number of the extension that reaches this call flow.')
+    choices = fields.One2many('connect.voicetel.callflow_choice', 'callflow',
+        help='Keys or words the caller can use, and where each one goes.')
+    gather_action_url = fields.Char(compute='_get_gather_action_url',
+        help="Address VoiceTel sends the caller's choice to.")
 
     def _get_gather_action_url(self):
         settings = self.env['connect.settings'].sudo()
         for rec in self:
             rec.gather_action_url = settings.voicetel_webhook_url(
                 'voicetel/webhook/callflow/{}/gather'.format(rec.id))
-
-    @api.model
-    @api.private
-    def gather_action(self, flow_id, request):
-        callflow = self.browse(flow_id)
-        choice = callflow.choices.filtered(
-            lambda x: x.choice_digits == request.get('Digits') or
-                (x.speech and request.get('SpeechResult') and x.speech in
-                request.get('SpeechResult', '')))
-        if not choice:
-            logger.warning('Gather choice digits: %s, speech: %s not found in Call Flow %s',
-                request.get('Digits'), request.get('SpeechResult'), callflow.name)
-            return callflow.render(request=request, params={'invalid_input': True})
-        return choice[0].exten.render(request=request)
-
-    def _get_gather_hints(self):
-        self.ensure_one()
-        hints = (self.gather_hints or '').strip()
-        if hints and 'speech' in (self.gather_input_type or ''):
-            return hints
-        return None
 
     @api.private
     def render(self, request=None, params=None):
@@ -195,16 +105,6 @@ class CallFlow(models.Model):
                 response.hangup()
         debug(self, pretty_xml(str(response)))
         return response
-
-    def get_prompt_message(self, response):
-        debug(self, 'Saying prompt message for Call Flow {}'.format(self.name))
-        response.say(self.prompt_message, language=self.language, voice=self.voice)
-
-    def get_gather_invalid_input_message(self, response):
-        response.say(self.invalid_input_message, language=self.language, voice=self.voice)
-
-    def get_voicemail_prompt_message(self, response):
-        response.say(self.voicemail_prompt, language=self.language, voice=self.voice)
 
     @api.model
     @api.private

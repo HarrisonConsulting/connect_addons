@@ -576,6 +576,16 @@ class TestTextableSend(TextableSendCase):
         self.assertEqual(caught.exception.textable_code, 'sender_not_assigned')
         self.assertEqual(fake.calls, [])
 
+    def test_one_contact_decision_per_send_and_per_retry(self):
+        Decision = self.env['connect.contact.decision'].sudo()
+        before = Decision.search([])
+        first = self._send(CONTACT, 'Decided once', FakeTextable(400))
+        sent = Decision.search([]) - before
+        self.assertRecordValues(sent, [{'origin_key': 'textable', 'channel': 'sms'}])
+        self._retry(first, FakeTextable(200))
+        self.assertRecordValues(
+            Decision.search([]) - before - sent, [{'origin_key': 'textable', 'channel': 'sms'}])
+
     def test_core_retry_is_hidden_on_textable_messages(self):
         arch = self.env['connect.message'].get_view(view_type='form')['arch']
         self.assertIn('action_textable_retry', arch)

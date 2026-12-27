@@ -31,7 +31,7 @@ function makeLine(key, label, extra = {}) {
         key,
         tool_id: 1,
         label,
-        provider: key === "desk" ? "twilio" : NEUTRAL,
+        provider: key === "desk" ? "loopback" : NEUTRAL,
         media: "browser",
         capabilities: {},
         token_data: {token: `${key}-token`},
@@ -118,7 +118,7 @@ test("one line has no row, no To label and no height of its own, and never reads
     expect(".o_phone_line_how_block").toHaveCount(0)
     expect(".o_phone_multi_line").toHaveCount(0)
     expect(phone.phoneHeight).toBe(486)
-    expect(phone.activeLine.key).toBe("twilio")
+    expect(phone.activeLine.key).toBe("loopback")
 })
 
 test("two lines raise the drag limit, and the class that raises the height", async () => {
@@ -379,7 +379,7 @@ test("call control names the provider of the line the call is on", async () => {
     const held = new LoopbackCall({From: "+15550100", Partner: "false", CallSid: "CAheld"})
     phone.lines[0]._calls.add(held)
     phone.heldSession = held
-    expect(phone._callControlPayload("CAheld").provider).toBe("twilio")
+    expect(phone._callControlPayload("CAheld").provider).toBe("loopback")
     expect(phone._callControlPayload("CAunknown").provider).toBe(NEUTRAL)
 })
 

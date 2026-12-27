@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 """Freeze: what a person with zero or one line has today.
 
-Written against the phone before lines existed, and not edited since. If one of
-these has to change, one-line users have been changed.
+If one of these has to change, one-line users have been changed.
 """
 
 from uuid import uuid4
@@ -37,7 +36,7 @@ class TestSingleLineFreeze(HttpCase):
 
         @api.model
         def _get_phone_provider(model):
-            return 'twilio'
+            return 'loopback'
 
         ConnectUser = type(self.env['connect.user'])
         self.patch(ConnectUser, 'get_client_token', get_client_token)

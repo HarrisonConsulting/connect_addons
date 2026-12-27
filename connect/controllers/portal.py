@@ -179,7 +179,7 @@ class ConnectCustomerPortal(CustomerPortal):
         return self._serve_customer_audio(
             recording._download_recording_audio,
             mimetype,
-            f'call_{call.id}_recording.mp3',
+            self._audio_filename(f'call_{call.id}_recording', mimetype),
         )
 
     @http.route(
@@ -190,12 +190,25 @@ class ConnectCustomerPortal(CustomerPortal):
         call = self._get_customer_call(call_id)
         if not (call.voicemail_attachment_id or call.voicemail_url):
             raise NotFound()
-        mimetype = call.voicemail_attachment_id.mimetype or 'audio/mpeg'
+        mimetype = (
+            call.voicemail_attachment_id.mimetype
+            or mimetypes.guess_type(call.voicemail_url or '')[0]
+            or 'audio/wav'
+        )
         return self._serve_customer_audio(
             call._download_voicemail_audio,
             mimetype,
-            f'call_{call.id}_voicemail.mp3',
+            self._audio_filename(f'call_{call.id}_voicemail', mimetype),
         )
+
+    def _audio_filename(self, stem, mimetype):
+        """The download name whose extension says what the bytes are."""
+        extension = {
+            'audio/wav': '.wav',
+            'audio/x-wav': '.wav',
+            'audio/mpeg': '.mp3',
+        }.get(mimetype) or mimetypes.guess_extension(mimetype) or '.wav'
+        return stem + extension
 
     def _serve_customer_audio(self, downloader, mimetype, filename):
         """Materialize provider/storage audio and return bytes without a URL."""

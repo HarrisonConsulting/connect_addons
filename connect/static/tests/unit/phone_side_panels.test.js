@@ -11,7 +11,6 @@ import {onRpc} from "@web/../tests/web_test_helpers"
 import {registry} from "@web/core/registry"
 import {Component, xml} from "@odoo/owl"
 import {defineMailModels} from "@mail/../tests/mail_test_helpers"
-import {TwilioCall} from "@connect/components/phone/phone/transports/twilio_transport"
 import {LoopbackCall, LoopbackTransport} from "@connect/../tests/helpers/loopback_transport"
 import {ALL_CAPABILITIES, mountLines} from "@connect/../tests/unit/helpers/single_line_phone"
 
@@ -75,18 +74,6 @@ test("a registered panel is given the call as a plain object", async () => {
 
 test("a call without media answers null streams", () => {
     expect(new LoopbackCall().getMediaStreams()).toEqual({local: null, remote: null})
-})
-
-test("the Twilio call hands over the SDK's local and remote streams", () => {
-    const local = {id: "local"}
-    const remote = {id: "remote"}
-    const sdkCall = {
-        on() {},
-        getLocalStream: () => local,
-        getRemoteStream: () => remote,
-    }
-    expect(new TwilioCall(sdkCall).getMediaStreams()).toEqual({local, remote})
-    expect(new TwilioCall({on() {}}).getMediaStreams()).toEqual({local: null, remote: null})
 })
 
 test("switching answered calls replaces the previous panel", async () => {

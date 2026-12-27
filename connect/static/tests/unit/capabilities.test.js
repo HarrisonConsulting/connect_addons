@@ -12,7 +12,6 @@ import {onRpc, patchWithCleanup} from "@web/../tests/web_test_helpers"
 import {registry} from "@web/core/registry"
 import {defineMailModels} from "@mail/../tests/mail_test_helpers"
 import {TelephonyTransport} from "@connect/components/phone/phone/transports/telephony_transport"
-import {TwilioTransport} from "@connect/components/phone/phone/transports/twilio_transport"
 import {LoopbackCall, LoopbackTransport} from "@connect/../tests/helpers/loopback_transport"
 import {ALL_CAPABILITIES, mountLines} from "@connect/../tests/unit/helpers/single_line_phone"
 
@@ -186,18 +185,8 @@ test("the base transport classifies by neutral names and knows no carrier's code
     expect(classify({})).toBe("other")
 })
 
-test("Twilio's dead-connection codes are Twilio's", () => {
-    const classify = (error) => TwilioTransport.classifyError(error)
-    expect(classify({code: 31009})).toBe("transport")
-    expect(classify({code: 31005})).toBe("transport")
-    expect(classify({code: 31000})).toBe("other")
-    expect(classify({name: "AccessTokenInvalid"})).toBe("auth")
-    expect(classify({name: "NotSupportedError"})).toBe("unsupported")
-})
-
-test("both transports default to browser media", () => {
+test("the base transport defaults to browser media", () => {
     expect(TelephonyTransport.needsBrowserMedia).toBe(true)
-    expect(TwilioTransport.needsBrowserMedia).toBe(true)
 })
 
 class DeadTransport extends LoopbackTransport {

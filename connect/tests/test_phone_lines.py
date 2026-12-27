@@ -18,11 +18,12 @@ ADAPTERS = ['sip', 'twilio', 'other_voice', 'textable']
 OPTIONS = ['twilio', 'other_voice']
 
 
-def patch_line_options(case):
-    """Make ADAPTERS valid on a tool and OPTIONS the phone providers, for one test."""
+def patch_line_options(case, *extra):
+    """Make ADAPTERS valid on a tool and OPTIONS the phone providers, for one
+    test, with the keys in ``extra`` added to both."""
     fields_and_keys = (
-        (case.env['connect.tool']._fields['adapter'], ADAPTERS),
-        (case.env['connect.user']._fields['originate_provider'], OPTIONS),
+        (case.env['connect.tool']._fields['adapter'], ADAPTERS + list(extra)),
+        (case.env['connect.user']._fields['originate_provider'], OPTIONS + list(extra)),
     )
     for field, keys in fields_and_keys:
         pairs = [(key, key) for key in keys]

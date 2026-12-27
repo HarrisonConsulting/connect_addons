@@ -73,8 +73,8 @@ test("a phone builds one line, and its getters read that line", async () => {
     const [line] = phone.lines
     expect(line.transport).toBeInstanceOf(LoopbackTransport)
     expect(phone.transport).toBe(line.transport)
-    expect(phone.provider).toBe("twilio")
-    expect(line.provider).toBe("twilio")
+    expect(phone.provider).toBe("loopback")
+    expect(line.provider).toBe("loopback")
     expect(phone.session).toBe(null)
     expect(phone.sipRegistered).toBe(true)
 })
@@ -159,7 +159,7 @@ test("an incoming call lands on the line it rang on, and ends there", async () =
     await animationFrame()
     expect(second.session).toBe(null)
     expect(phone.session).toBe(null)
-    expect(phone.provider).toBe("twilio")
+    expect(phone.provider).toBe("loopback")
 })
 
 test("a call placed on a line belongs to that line", async () => {

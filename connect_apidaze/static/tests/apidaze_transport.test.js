@@ -550,7 +550,7 @@ test("an apidaze line beside a twilio line leaves dialing on the twilio line ope
     onRpc("connect.user", "get_user_by_exten_number", () => false)
     onRpc("res.partner", "api_get_partner", () => false)
     const phone = await mountLines([
-        {key: "twilio", provider: "twilio", media: "browser", capabilities: ALL_CAPABILITIES,
+        {key: "loopback", provider: "loopback", media: "browser", capabilities: ALL_CAPABILITIES,
          token_data: {token: "t", edge: "ashburn"}},
         {key: LINE_KEY, provider: "apidaze", media: "browser", capabilities: {}, token_data: TOKEN},
     ])
@@ -691,23 +691,23 @@ test("a phone with no apidaze line gets the line when the ready message arrives,
     onRpc("connect.user", "get_phone_lines", () => {
         fetches++
         return {lines: [
-            {key: "twilio", provider: "twilio", media: "browser", capabilities: ALL_CAPABILITIES,
+            {key: "loopback", provider: "loopback", media: "browser", capabilities: ALL_CAPABILITIES,
              token_data: {token: "t", edge: "ashburn"}},
             {key: LINE_KEY, provider: "apidaze", media: "browser", capabilities: {}, label: "Sales",
              token_data: {...TOKEN, answers_only: true, first_run: true, caller_ids: ["+12025550101"]}},
         ]}
     })
     const phone = await mountLines([
-        {key: "twilio", provider: "twilio", media: "browser", capabilities: ALL_CAPABILITIES,
+        {key: "loopback", provider: "loopback", media: "browser", capabilities: ALL_CAPABILITIES,
          token_data: {token: "t", edge: "ashburn"}},
     ])
     await settle()
-    expect(phone.lines.map((line) => line.key)).toEqual(["twilio"])
+    expect(phone.lines.map((line) => line.key)).toEqual(["loopback"])
     await subscribed["connect_apidaze_ready"]({line_key: "apidaze:other", label: "Other"})
     expect(phone.lines.length).toBe(1)
     await subscribed["connect_apidaze_ready"]({line_key: LINE_KEY, label: "Sales"})
     await settle()
-    expect(phone.lines.map((line) => line.key)).toEqual(["twilio", LINE_KEY])
+    expect(phone.lines.map((line) => line.key)).toEqual(["loopback", LINE_KEY])
     expect(phone.lines[1].transport instanceof ApidazeTransport).toBe(true)
     expect(fetches).toBe(2)
     await subscribed["connect_apidaze_ready"]({line_key: LINE_KEY, label: "Sales"})

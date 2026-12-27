@@ -8,7 +8,7 @@
 import {EventBus} from "@odoo/owl"
 import {mockService, mountWithCleanup, onRpc} from "@web/../tests/web_test_helpers"
 import {Phone} from "@connect/components/phone/phone/phone"
-// Registers the loopback under the real provider key, which the phone looks up.
+// Registers the loopback under the provider key these lines use.
 import "@connect/../tests/helpers/loopback_transport"
 
 export const SINGLE_LINE_NONCE = "tab-nonce-1"
@@ -43,8 +43,8 @@ export async function mountLines(lines, extraProps = {}) {
 
 export function mountSingleLinePhone(tokenData) {
     return mountLines([{
-        key: "twilio",
-        provider: "twilio",
+        key: "loopback",
+        provider: "loopback",
         media: "browser",
         capabilities: ALL_CAPABILITIES,
         token_data: tokenData,

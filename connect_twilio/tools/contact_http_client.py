@@ -10,10 +10,11 @@ from urllib.parse import urlsplit
 
 from twilio.http import HttpClient
 
-from odoo.addons.connect.tools import contact_twiml
 from odoo.addons.connect.tools.contact_contract import (
     ContactRefused, Hit, admission, commitment, normalize_destination,
 )
+
+from . import contact_twiml
 
 _logger = logging.getLogger(__name__)
 

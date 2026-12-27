@@ -5,14 +5,16 @@
         <field name="model">connect.call</field>
         <field name="inherit_id" ref="connect.view_connect_call_form"/>
         <field name="arch" type="xml">
-            <xpath expr="//page[@name='channels']" position="inside">
-                <group string="Carrier clock" name="apidaze_clock" groups="base.group_no_one"
-                       invisible="not apidaze_ending and not apidaze_clock_started">
-                    <field name="apidaze_clock_started" groups="base.group_no_one"/>
-                    <field name="apidaze_clock_ended" groups="base.group_no_one"/>
-                    <field name="apidaze_ending" groups="base.group_no_one"/>
-                    <field name="apidaze_untrusted_ending" groups="base.group_no_one"/>
-                </group>
+            <xpath expr="//page[@name='channels']" position="after">
+                <page name="apidaze" string="APIdaze" groups="base.group_no_one"
+                      invisible="not apidaze_ending and not apidaze_clock_started">
+                    <group string="Carrier clock" name="apidaze_clock">
+                        <field name="apidaze_clock_started"/>
+                        <field name="apidaze_clock_ended"/>
+                        <field name="apidaze_ending"/>
+                        <field name="apidaze_untrusted_ending"/>
+                    </group>
+                </page>
             </xpath>
         </field>
     </record>

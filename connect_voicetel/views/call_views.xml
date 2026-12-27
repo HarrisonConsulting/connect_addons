@@ -11,7 +11,7 @@
             </xpath>
             <xpath expr="//page[@name='channels']" position="after">
                 <!-- group_no_one beside another group becomes debug-and, so price and the SID cannot share one groups value. -->
-                <page name="voicetel" string="Call cost" invisible="not voicetel_call_sid or not voicetel_is_price_fetched"
+                <page name="voicetel" string="VoiceTel" invisible="not voicetel_call_sid or not voicetel_is_price_fetched"
                       groups="connect.group_admin">
                     <group>
                         <field name="voicetel_price"/>

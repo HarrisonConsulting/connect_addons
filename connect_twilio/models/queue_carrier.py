@@ -17,6 +17,10 @@ from .twiml import pretty_xml
 
 logger = logging.getLogger(__name__)
 
+# Twilio's own hold music, played when neither the queue nor the
+# Default Hold Music URL setting names any.
+TWILIO_HOLD_MUSIC = 'https://com.twilio.music.classical.s3.amazonaws.com/BusyStrings.mp3'
+
 
 class Queue(models.Model):
     _inherit = 'connect.queue'
@@ -58,6 +62,14 @@ class Queue(models.Model):
     def create_extension(self):
         self.ensure_one()
         return self.env['connect.twilio.exten'].create_extension(self, 'queue')
+
+    def _wait_music_url(self, task):
+        """A Twilio caller with no wait music configured hears Twilio's own
+        hold music rather than silence."""
+        url = super()._wait_music_url(task)
+        if url or task._carrier_provider() != 'twilio':
+            return url
+        return TWILIO_HOLD_MUSIC
 
     @api.private
     @api.model

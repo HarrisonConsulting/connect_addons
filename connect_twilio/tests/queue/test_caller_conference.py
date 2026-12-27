@@ -108,6 +108,16 @@ class TestCallerConference(TransactionCase):
         self.assertNotIn('<Gather', wait)
         self.assertNotIn('<Enqueue', wait)
 
+    def test_wait_loop_without_music_plays_twilio_hold_music(self):
+        self.env['ir.config_parameter'].sudo().set_param(
+            'connect.default_hold_music_url', '')
+        request = {'CallSid': 'CA_cc_default_music', 'From': '+15551113334'}
+        self.queue.render(request)
+        wait = self.queue.render_wait_app(self.queue.id, request)
+        self.assertIn('<Play>https://com.twilio.music.classical.s3.amazonaws.com'
+                      '/BusyStrings.mp3</Play>', wait)
+        self.assertNotIn('<Pause', wait)
+
     # ------------------------------------------------------------------
     # conference_name: established once, reused by the agent leg
     # ------------------------------------------------------------------

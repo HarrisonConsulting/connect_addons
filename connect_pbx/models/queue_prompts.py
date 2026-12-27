@@ -46,7 +46,8 @@ class ConnectQueue(models.Model):
             ('source', 'in', URL_PLAYABLE_AUDIO_SOURCES),
         ],
         help='Audio asset looped while the caller waits. Leave empty for '
-             'the carrier\'s default hold music.',
+             'the Default Hold Music URL setting, or the carrier\'s own hold '
+             'music when that is empty too (silence where the carrier has none).',
     )
 
     overflow_audio_id = fields.Many2one(

@@ -31,6 +31,13 @@ class TestPhase2Health(TransactionCase):
         self.assertNotIn(check, self._warnings_with_lastcall(xmlid, now))
         self.assertNotIn(check, self._warnings_with_lastcall(xmlid, False))
 
+    def test_cron_in_a_failing_streak_is_a_health_warning(self):
+        xmlid = 'connect.ir_cron_reconcile_offered_reservations'
+        now = fields.Datetime.now()
+        self.env.ref(xmlid).sudo().write(
+            {'failure_count': 3, 'first_failure_date': now - timedelta(hours=1)})
+        self.assertIn('reservation_reconciler_stale', self._warnings_with_lastcall(xmlid, now))
+
     def test_metrics_cron_writes_row(self):
         Metric = self.env['connect.dispatcher.metric']
         before = Metric.search_count([])

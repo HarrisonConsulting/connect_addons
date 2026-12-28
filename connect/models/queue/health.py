@@ -8,8 +8,8 @@ admin Dispatch Health view.
 A rolling per-minute metrics cron writes connect.dispatcher.metric rows
 for trend visibility.
 
-The health check reads each reconciler cron's last successful run to verify
-the crons fire on schedule.
+The health check reads when each reconciler cron was last good to verify the
+crons fire on schedule and do not keep failing.
 """
 
 import json
@@ -25,7 +25,7 @@ _logger = logging.getLogger(__name__)
 # Health-check invariants — names match the failure events emitted.
 # ----------------------------------------------------------------------
 
-# The cron whose last successful run (ir.cron.lastcall) each staleness check reads.
+# The cron each staleness check reads.
 _HEARTBEAT_CRONS = {
     'reservation_reconciler': 'connect.ir_cron_reconcile_offered_reservations',
     'activity_reconciler': 'connect.ir_cron_reconcile_stuck_activities',
@@ -97,9 +97,16 @@ class ConnectDispatcherHealth(models.AbstractModel):
 
     @api.model
     def _cron_last_run(self, key):
-        """When the cron behind the heartbeat KEY last ran successfully, or False."""
+        """When the cron behind the heartbeat KEY was last good, or False.
+
+        ``lastcall`` moves for failed runs too, so a cron in a failing streak
+        was last good no later than the start of that streak.
+        """
         cron = self.env.ref(_HEARTBEAT_CRONS[key], raise_if_not_found=False)
-        return cron.sudo().lastcall if cron else False
+        if not cron:
+            return False
+        cron = cron.sudo()
+        return cron.first_failure_date if cron.failure_count else cron.lastcall
 
     @api.model
     def _cron_dispatch_health_check(self):

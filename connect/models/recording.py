@@ -21,6 +21,7 @@ from odoo import _, fields, models, api, SUPERUSER_ID
 from odoo.exceptions import AccessError, ValidationError
 
 from ..compat import binary_content
+from ..tools.cron import wake_cron
 from .card_guard import (DATA_REMOVED, PAD_AFTER_MS, PAD_BEFORE_MS, WITHHELD, Token,
                          mask_chunks, mask_html, mask_text, merge_intervals, merge_spans, place, scan)
 from .carrier_copy import PROVIDER_DELETE_BATCH, redact_urls
@@ -355,12 +356,7 @@ class Recording(models.Model):
                 'redaction_attempts': 0,
                 'redaction_next_at': now,
             })
-            self._trigger_redaction_cron()
-
-    def _trigger_redaction_cron(self):
-        cron = self.env.ref('connect.cron_redact_recordings', raise_if_not_found=False)
-        if cron:
-            cron._trigger()
+            wake_cron(self.env, 'connect.cron_redact_recordings')
 
     def _redaction_copies_current(self):
         """True when every copy we keep carries the silenced bytes.
@@ -472,7 +468,7 @@ class Recording(models.Model):
             lambda rec: rec.redaction_state in ('pending', 'failed')
         ).with_context(recording_redaction=True).write({
             'redaction_next_at': fields.Datetime.now()})
-        self._trigger_redaction_cron()
+        wake_cron(self.env, 'connect.cron_redact_recordings')
         return True
 
     def action_clear_unplaced_card_data(self):

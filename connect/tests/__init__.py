@@ -98,3 +98,4 @@ from . import test_queue_ownership
 from . import test_concurrency_retry
 from . import test_routing_mixins
 from . import test_routing_views
+from . import test_cron_wake

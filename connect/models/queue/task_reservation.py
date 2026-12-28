@@ -719,8 +719,7 @@ class ConnectTaskReservation(models.Model):
         """At-least-once safety net for reservation timeouts.
 
         Sweeps offered reservations past timeout_at + grace and closes
-        them as timed_out. Writes a heartbeat so the health check can
-        confirm the cron is firing.
+        them as timed_out.
         """
         grace = int(self.env['ir.config_parameter'].sudo().get_param(
             'connect.queue.reservation_reconciler_grace_sec', '15'))
@@ -755,15 +754,6 @@ class ConnectTaskReservation(models.Model):
                 _logger.exception(
                     '[reservation] event=reconcile_failed reservation_id=%s',
                     res.id)
-        # Heartbeat for the health check.
-        try:
-            with self.env.cr.savepoint():
-                self.env['ir.config_parameter'].sudo().set_param(
-                    'connect.queue.reservation_reconciler_last_run',
-                    fields.Datetime.now().isoformat())
-        except Exception:
-            _logger.exception(
-                '[reservation] event=heartbeat_write_failed')
         if closed_count:
             _logger.info(
                 '[reservation] event=reconcile_swept count=%s',

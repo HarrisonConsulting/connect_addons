@@ -21,7 +21,6 @@ from odoo import api, fields, models
 _logger = logging.getLogger(__name__)
 
 
-_HEARTBEAT_EWT = 'connect.queue.ewt_cron_last_run'
 _EWT_SAMPLE_WINDOW_MINUTES = 30
 _EWT_MIN_SAMPLE_SIZE = 5  # minimum sample; below this, use ewt_default_seconds
 
@@ -106,7 +105,6 @@ class ConnectQueueEwt(models.Model):
         """Cron entry — recompute ``ewt_seconds`` for every active queue.
 
         DB write only when value changes. Aggregate INFO once per tick.
-        Writes a heartbeat ir.config_parameter for the health check.
         """
         now = fields.Datetime.now()
         queues = self.sudo().search([])
@@ -149,13 +147,6 @@ class ConnectQueueEwt(models.Model):
                     q.id,
                     int((now - previous_at).total_seconds()))
                 stale_warnings += 1
-
-        # Heartbeat write for the health check.
-        try:
-            self.env['ir.config_parameter'].sudo().set_param(
-                _HEARTBEAT_EWT, now.isoformat())
-        except Exception:
-            _logger.exception('[ewt] event=heartbeat_write_failed')
 
         _logger.info(
             '[ewt] event=ewt_cron_tick queues=%s recomputed=%s '

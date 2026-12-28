@@ -8,61 +8,34 @@ admin Dispatch Health view.
 A rolling per-minute metrics cron writes connect.dispatcher.metric rows
 for trend visibility.
 
-Heartbeat values written to ir.config_parameter so the cross-cron health
-check can verify the reconciler crons fire on schedule.
+The health check reads each reconciler cron's last successful run to verify
+the crons fire on schedule.
 """
 
 import json
 import logging
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from odoo import api, fields, models
 
 _logger = logging.getLogger(__name__)
 
 
-def _parse_heartbeat(value):
-    """Tolerant parser for heartbeat values stored in ir.config_parameter.
-
-    Heartbeat writers use a mix of `datetime.isoformat()` (T-separator,
-    optional microseconds) and the Odoo-canonical
-    `fields.Datetime.to_string()` (space-separator, no microseconds).
-    Returns a naive datetime or None.
-    """
-    if not value:
-        return None
-    s = value if isinstance(value, str) else str(value)
-    s = s.strip()
-    # Try ISO 8601 (T-separator, optional microseconds)
-    try:
-        # Strip trailing 'Z' (UTC) since fromisoformat dislikes it pre-3.11
-        if s.endswith('Z'):
-            s = s[:-1]
-        return datetime.fromisoformat(s).replace(tzinfo=None)
-    except (ValueError, TypeError):
-        pass
-    # Fall back to Odoo's space-separated format
-    try:
-        return fields.Datetime.from_string(s)
-    except (ValueError, TypeError):
-        return None
-
-
 # ----------------------------------------------------------------------
 # Health-check invariants — names match the failure events emitted.
 # ----------------------------------------------------------------------
 
-_HEARTBEAT_KEYS = {
-    'reservation_reconciler': 'connect.queue.reservation_reconciler_last_run',
-    'activity_reconciler':    'connect.queue.activity_reconciler_last_run',
-    'metrics_writer':         'connect.queue.metrics_writer_last_run',
-    'pending_sweep':          'connect.queue.pending_sweep_last_run',
-    'health_check':           'connect.queue.health_check_last_run',
-    'aging_cron':             'connect.queue.aging_cron_last_run',
-    'ewt_cron':               'connect.queue.ewt_cron_last_run',
-    'sl_alert_cron':          'connect.queue.sl_alert_cron_last_run',
-    'idle_session_reconciler':
-        'connect.queue.idle_session_reconciler_last_run',
+# The cron whose last successful run (ir.cron.lastcall) each staleness check reads.
+_HEARTBEAT_CRONS = {
+    'reservation_reconciler': 'connect.ir_cron_reconcile_offered_reservations',
+    'activity_reconciler': 'connect.ir_cron_reconcile_stuck_activities',
+    'metrics_writer': 'connect.ir_cron_dispatch_metrics',
+    'pending_sweep': 'connect.ir_cron_dispatch_pending_tasks',
+    'health_check': 'connect.ir_cron_dispatch_health_check',
+    'aging_cron': 'connect.ir_cron_recompute_effective_priority',
+    'ewt_cron': 'connect.ir_cron_compute_queue_ewt',
+    'sl_alert_cron': 'connect.ir_cron_check_sl_alerts',
+    'idle_session_reconciler': 'connect_twilio.ir_cron_close_idle_sessions',
 }
 
 
@@ -123,8 +96,14 @@ class ConnectDispatcherHealth(models.AbstractModel):
     _description = 'Dispatcher Health Checks'
 
     @api.model
+    def _cron_last_run(self, key):
+        """When the cron behind the heartbeat KEY last ran successfully, or False."""
+        cron = self.env.ref(_HEARTBEAT_CRONS[key], raise_if_not_found=False)
+        return cron.sudo().lastcall if cron else False
+
+    @api.model
     def _cron_dispatch_health_check(self):
-        """Run all invariant checks; log + write heartbeat.
+        """Run all invariant checks; log + persist the snapshot.
 
         Each check runs inside its own ``cr.savepoint()`` so a failure
         (SQL error, missing table, etc.) rolls back ONLY that check's
@@ -317,25 +296,23 @@ class ConnectDispatcherHealth(models.AbstractModel):
                               'check_name=missing_capacity')
 
         # 6. Reservation reconciler heartbeat in last interval.
-        # Cold-start: param absent until cron fires once — INFO, not WARN.
+        # Cold-start: no lastcall until the cron has run — INFO, not WARN.
         try:
             with self.env.cr.savepoint():
-                last = self.env['ir.config_parameter'].sudo().get_param(
-                    _HEARTBEAT_KEYS['reservation_reconciler'])
+                last = self._cron_last_run('reservation_reconciler')
                 if not last:
                     _logger.info(
                         '[health] check_name=reservation_reconciler_heartbeat '
                         'skipped: cron has not yet run (cold start)')
                 else:
-                    last_dt = _parse_heartbeat(last)
-                    if last_dt and last_dt < fields.Datetime.now() - timedelta(minutes=10):
+                    if last < fields.Datetime.now() - timedelta(minutes=10):
                         _logger.warning(
                             '[health] event=health_fail '
                             'check_name=reservation_reconciler_stale last=%s',
                             last)
                         snapshot['warnings'].append({
                             'check_name': 'reservation_reconciler_stale',
-                            'last_run': last,
+                            'last_run': fields.Datetime.to_string(last),
                         })
         except Exception:
             _logger.exception('[health] event=health_check_error '
@@ -346,24 +323,22 @@ class ConnectDispatcherHealth(models.AbstractModel):
         # for a caller nobody is dialing: if it stops, a task stranded in
         # pending has nothing left to rescue it and the caller waits until
         # they hang up. Warn at 10min (cron fires every 60s).
-        # Cold-start: param absent until cron fires once — INFO, not WARN.
+        # Cold-start: no lastcall until the cron has run — INFO, not WARN.
         try:
             with self.env.cr.savepoint():
-                last = self.env['ir.config_parameter'].sudo().get_param(
-                    _HEARTBEAT_KEYS['pending_sweep'])
+                last = self._cron_last_run('pending_sweep')
                 if not last:
                     _logger.info(
                         '[health] check_name=pending_sweep_heartbeat '
                         'skipped: cron has not yet run (cold start)')
                 else:
-                    last_dt = _parse_heartbeat(last)
-                    if last_dt and last_dt < fields.Datetime.now() - timedelta(minutes=10):
+                    if last < fields.Datetime.now() - timedelta(minutes=10):
                         _logger.warning(
                             '[health] event=health_fail '
                             'check_name=pending_sweep_stale last=%s', last)
                         snapshot['warnings'].append({
                             'check_name': 'pending_sweep_stale',
-                            'last_run': last,
+                            'last_run': fields.Datetime.to_string(last),
                         })
         except Exception:
             _logger.exception('[health] event=health_check_error '
@@ -372,24 +347,22 @@ class ConnectDispatcherHealth(models.AbstractModel):
         # 7. Metrics writer heartbeat — written by _cron_dispatch_metrics.
         # Warn if older than 90s (cron fires every 60s; a 30s grace
         # handles minor drift).
-        # Cold-start: param absent until cron fires once — INFO, not WARN.
+        # Cold-start: no lastcall until the cron has run — INFO, not WARN.
         try:
             with self.env.cr.savepoint():
-                last = self.env['ir.config_parameter'].sudo().get_param(
-                    _HEARTBEAT_KEYS['metrics_writer'])
+                last = self._cron_last_run('metrics_writer')
                 if not last:
                     _logger.info(
                         '[health] check_name=metrics_writer_heartbeat '
                         'skipped: cron has not yet run (cold start)')
                 else:
-                    last_dt = _parse_heartbeat(last)
-                    if last_dt and last_dt < fields.Datetime.now() - timedelta(seconds=240):
+                    if last < fields.Datetime.now() - timedelta(seconds=240):
                         _logger.warning(
                             '[health] event=health_fail '
                             'check_name=metrics_writer_stale last=%s', last)
                         snapshot['warnings'].append({
                             'check_name': 'metrics_writer_stale',
-                            'last_run': last,
+                            'last_run': fields.Datetime.to_string(last),
                         })
         except Exception:
             _logger.exception('[health] event=health_check_error '
@@ -478,48 +451,44 @@ class ConnectDispatcherHealth(models.AbstractModel):
                               'check_name=effective_priority_overflow')
 
         # 11. Aging cron heartbeat — wrote in last 90s.
-        # Cold-start: param absent until cron fires once — INFO, not WARN.
+        # Cold-start: no lastcall until the cron has run — INFO, not WARN.
         try:
             with self.env.cr.savepoint():
-                last = self.env['ir.config_parameter'].sudo().get_param(
-                    _HEARTBEAT_KEYS['aging_cron'])
+                last = self._cron_last_run('aging_cron')
                 if not last:
                     _logger.info(
                         '[health] check_name=aging_cron_heartbeat '
                         'skipped: cron has not yet run (cold start)')
                 else:
-                    last_dt = _parse_heartbeat(last)
-                    if last_dt and last_dt < fields.Datetime.now() - timedelta(seconds=240):
+                    if last < fields.Datetime.now() - timedelta(seconds=240):
                         _logger.warning(
                             '[health] event=health_fail '
                             'check_name=aging_cron_stale last=%s', last)
                         snapshot['warnings'].append({
                             'check_name': 'aging_cron_stale',
-                            'last_run': last,
+                            'last_run': fields.Datetime.to_string(last),
                         })
         except Exception:
             _logger.exception('[health] event=health_check_error '
                               'check_name=aging_cron_heartbeat')
 
         # 12. EWT cron heartbeat (90s tolerance).
-        # Cold-start: param absent until cron fires once — INFO, not WARN.
+        # Cold-start: no lastcall until the cron has run — INFO, not WARN.
         try:
             with self.env.cr.savepoint():
-                last = self.env['ir.config_parameter'].sudo().get_param(
-                    _HEARTBEAT_KEYS['ewt_cron'])
+                last = self._cron_last_run('ewt_cron')
                 if not last:
                     _logger.info(
                         '[health] check_name=ewt_cron_heartbeat '
                         'skipped: cron has not yet run (cold start)')
                 else:
-                    last_dt = _parse_heartbeat(last)
-                    if last_dt and last_dt < fields.Datetime.now() - timedelta(seconds=240):
+                    if last < fields.Datetime.now() - timedelta(seconds=240):
                         _logger.warning(
                             '[health] event=health_fail '
                             'check_name=ewt_cron_stale last=%s', last)
                         snapshot['warnings'].append({
                             'check_name': 'ewt_cron_stale',
-                            'last_run': last,
+                            'last_run': fields.Datetime.to_string(last),
                         })
         except Exception:
             _logger.exception('[health] event=health_check_error '
@@ -650,48 +619,44 @@ class ConnectDispatcherHealth(models.AbstractModel):
                               'check_name=orphan_conversation_session')
 
         # 18. SL alert cron heartbeat.
-        # Cold-start: param absent until cron fires once — INFO, not WARN.
+        # Cold-start: no lastcall until the cron has run — INFO, not WARN.
         try:
             with self.env.cr.savepoint():
-                last = self.env['ir.config_parameter'].sudo().get_param(
-                    _HEARTBEAT_KEYS['sl_alert_cron'])
+                last = self._cron_last_run('sl_alert_cron')
                 if not last:
                     _logger.info(
                         '[health] check_name=sl_alert_cron_heartbeat '
                         'skipped: cron has not yet run (cold start)')
                 else:
-                    last_dt = _parse_heartbeat(last)
-                    if last_dt and last_dt < fields.Datetime.now() - timedelta(minutes=10):
+                    if last < fields.Datetime.now() - timedelta(minutes=10):
                         _logger.warning(
                             '[health] event=health_fail '
                             'check_name=sl_alert_cron_stale last=%s', last)
                         snapshot['warnings'].append({
                             'check_name': 'sl_alert_cron_stale',
-                            'last_run': last,
+                            'last_run': fields.Datetime.to_string(last),
                         })
         except Exception:
             _logger.exception('[health] event=health_check_error '
                               'check_name=sl_alert_cron_heartbeat')
 
         # 19. Idle session reconciler heartbeat.
-        # Cold-start: param absent until cron fires once — INFO, not WARN.
+        # Cold-start: no lastcall until the cron has run — INFO, not WARN.
         try:
             with self.env.cr.savepoint():
-                last = self.env['ir.config_parameter'].sudo().get_param(
-                    _HEARTBEAT_KEYS['idle_session_reconciler'])
+                last = self._cron_last_run('idle_session_reconciler')
                 if not last:
                     _logger.info(
                         '[health] check_name=idle_reconciler_heartbeat '
                         'skipped: cron has not yet run (cold start)')
                 else:
-                    last_dt = _parse_heartbeat(last)
-                    if last_dt and last_dt < fields.Datetime.now() - timedelta(minutes=10):
+                    if last < fields.Datetime.now() - timedelta(minutes=10):
                         _logger.warning(
                             '[health] event=health_fail '
                             'check_name=idle_reconciler_stale last=%s', last)
                         snapshot['warnings'].append({
                             'check_name': 'idle_reconciler_stale',
-                            'last_run': last,
+                            'last_run': fields.Datetime.to_string(last),
                         })
         except Exception:
             _logger.exception('[health] event=health_check_error '
@@ -804,17 +769,6 @@ class ConnectDispatcherHealth(models.AbstractModel):
         except Exception:
             _logger.exception('[health] event=health_check_error '
                               'check_name=supervisor_no_team')
-
-        # Heartbeat write — own savepoint so a downstream commit-time
-        # error in the parent transaction never poisons the heartbeat
-        # signal for the next tick's staleness check.
-        try:
-            with self.env.cr.savepoint():
-                self.env['ir.config_parameter'].sudo().set_param(
-                    _HEARTBEAT_KEYS['health_check'],
-                    fields.Datetime.now().isoformat())
-        except Exception:
-            _logger.exception('[health] event=heartbeat_write_failed')
 
         # Persist the snapshot for the cached /connect/queue/health
         # controller path so external monitors polling at 30s do not
@@ -936,15 +890,6 @@ class ConnectDispatcherHealth(models.AbstractModel):
             total_sec = sum(
                 r.duration_offer_to_accept_sec for r in recent_accepted)
             avg_ms = int((total_sec * 1000) / len(recent_accepted))
-
-        # Heartbeat write before the metric row so any failure between is
-        # at least visible from the heartbeat side.
-        try:
-            self.env['ir.config_parameter'].sudo().set_param(
-                _HEARTBEAT_KEYS['metrics_writer'],
-                fields.Datetime.now().isoformat())
-        except Exception:
-            _logger.exception('[health] event=heartbeat_write_failed')
 
         # Flush thread-local engine counters. The aging cron and the
         # dispatcher push counts into a thread-local bucket; the metrics

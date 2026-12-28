@@ -265,13 +265,6 @@ class ConnectDispatcher(models.AbstractModel):
                 _logger.exception(
                     '[dispatcher] event=pending_sweep_failed task_id=%s',
                     task.id)
-        try:
-            with self.env.cr.savepoint():
-                self.env['ir.config_parameter'].sudo().set_param(
-                    'connect.queue.pending_sweep_last_run',
-                    fields.Datetime.now().isoformat())
-        except Exception:
-            _logger.exception('[dispatcher] event=pending_sweep_heartbeat_failed')
         if candidates:
             _logger.info(
                 '[dispatcher] event=pending_sweep candidates=%s dispatched=%s',

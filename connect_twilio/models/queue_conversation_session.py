@@ -150,14 +150,6 @@ class ConnectConversationSession(models.Model):
                 _logger.exception(
                     '[reconciler] event=idle_close_write_failed '
                     'session_id=%s', s.id)
-        # Heartbeat for the health check.
-        try:
-            self.env['ir.config_parameter'].sudo().set_param(
-                'connect.queue.idle_session_reconciler_last_run',
-                now.isoformat())
-        except Exception:
-            _logger.exception(
-                '[reconciler] event=heartbeat_write_failed')
         _logger.info(
             '[reconciler][phase5] event=idle_close_tick '
             'evaluated=%s closed=%s skipped=%s',

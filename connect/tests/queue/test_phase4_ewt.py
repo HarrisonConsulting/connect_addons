@@ -88,8 +88,8 @@ class TestPhase4Ewt(TransactionCase):
         q.ewt_seconds_at = fields.Datetime.now() - timedelta(seconds=300)
         self.assertTrue(q.is_ewt_stale())
 
-    def test_cron_writes_heartbeat(self):
-        self.env['connect.queue'].sudo()._cron_compute_queue_ewt()
-        param = self.env['ir.config_parameter'].sudo().get_param(
-            'connect.queue.ewt_cron_last_run')
-        self.assertTrue(param)
+    def test_health_warns_when_the_ewt_cron_has_not_run(self):
+        self.env.ref('connect.ir_cron_compute_queue_ewt').sudo().lastcall = (
+            fields.Datetime.now() - timedelta(hours=1))
+        snapshot = self.env['connect.dispatcher.health']._cron_dispatch_health_check()
+        self.assertIn('ewt_cron_stale', [w['check_name'] for w in snapshot['warnings']])

@@ -692,8 +692,6 @@ class ConnectWorkflow(models.Model):
         churn proportional to actual aging activity. queue_cache
         amortizes per-queue agent_count_ready / queue_pending_count.
         Chunked commits cap row-lock duration; the runner can preempt.
-
-        Heartbeat written to ir.config_parameter for health check.
         """
         start = fields.Datetime.now()
         Task = self.env['connect.task'].sudo()
@@ -768,14 +766,6 @@ class ConnectWorkflow(models.Model):
             'max_boost_applied=%s duration_ms=%s '
             'pending_count=%s',
             repriced, max_boost, duration_ms, len(pending))
-        # Heartbeat for health check.
-        try:
-            self.env['ir.config_parameter'].sudo().set_param(
-                'connect.queue.aging_cron_last_run',
-                fields.Datetime.now().isoformat())
-        except Exception:
-            _logger.exception(
-                '[workflow] event=heartbeat_write_failed')
         return repriced
 
     # ------------------------------------------------------------------

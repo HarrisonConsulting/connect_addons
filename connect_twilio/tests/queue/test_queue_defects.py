@@ -195,10 +195,11 @@ class TestQueueDefects(TransactionCase):
             self.env['connect.dispatcher']._cron_dispatch_pending_tasks()
         self.assertFalse(task.reservation_ids)
 
-    def test_pending_sweep_writes_heartbeat(self):
-        self.env['connect.dispatcher']._cron_dispatch_pending_tasks()
-        self.assertTrue(self.env['ir.config_parameter'].sudo().get_param(
-            'connect.queue.pending_sweep_last_run'))
+    def test_health_warns_when_the_pending_sweep_has_not_run(self):
+        self.env.ref('connect.ir_cron_dispatch_pending_tasks').sudo().lastcall = (
+            fields.Datetime.now() - timedelta(hours=1))
+        snapshot = self.env['connect.dispatcher.health']._cron_dispatch_health_check()
+        self.assertIn('pending_sweep_stale', [w['check_name'] for w in snapshot['warnings']])
 
     # ------------------------------------------------------------------
     # D. Trimming the activity catalog

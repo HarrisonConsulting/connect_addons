@@ -1,4 +1,5 @@
-"""Crons that wake on their work keep a slower safety sweep.
+"""Crons that wake on their work keep a slower safety sweep, and queue health
+reads cron runs, so the stored heartbeat parameters go.
 
 The cron records live in noupdate data, so an installed database takes the new
 interval here. An interval an administrator changed stays as it is.
@@ -13,8 +14,20 @@ INTERVALS = {
     'cron_archive_message_media': ((5, 'minutes'), (15, 'minutes')),
 }
 
+HEARTBEAT_KEYS = (
+    'connect.queue.reservation_reconciler_last_run',
+    'connect.queue.activity_reconciler_last_run',
+    'connect.queue.metrics_writer_last_run',
+    'connect.queue.pending_sweep_last_run',
+    'connect.queue.health_check_last_run',
+    'connect.queue.aging_cron_last_run',
+    'connect.queue.ewt_cron_last_run',
+    'connect.queue.sl_alert_cron_last_run',
+)
+
 
 def migrate(cr, version):
+    cr.execute('DELETE FROM ir_config_parameter WHERE key IN %s', [HEARTBEAT_KEYS])
     for name, ((old_n, old_t), (new_n, new_t)) in INTERVALS.items():
         cr.execute("""
             UPDATE ir_cron c

@@ -1,6 +1,9 @@
 # -*- coding: utf-8 -*-
 """Health-check unit tests for connect.dispatcher.health."""
 
+from datetime import timedelta
+
+from odoo import fields
 from odoo.tests import TransactionCase, tagged
 
 
@@ -15,11 +18,18 @@ class TestPhase2Health(TransactionCase):
         self.assertIn('warnings', snap)
         self.assertIn('checked_at', snap)
 
-    def test_health_run_records_heartbeat(self):
-        self.env['connect.dispatcher.health']._cron_dispatch_health_check()
-        last = self.env['ir.config_parameter'].sudo().get_param(
-            'connect.queue.health_check_last_run')
-        self.assertTrue(last)
+    def _warnings_with_lastcall(self, xmlid, lastcall):
+        self.env.ref(xmlid).sudo().lastcall = lastcall
+        snapshot = self.env['connect.dispatcher.health']._cron_dispatch_health_check()
+        return [w['check_name'] for w in snapshot['warnings']]
+
+    def test_stale_cron_run_is_a_health_warning(self):
+        xmlid = 'connect.ir_cron_reconcile_offered_reservations'
+        check = 'reservation_reconciler_stale'
+        now = fields.Datetime.now()
+        self.assertIn(check, self._warnings_with_lastcall(xmlid, now - timedelta(hours=1)))
+        self.assertNotIn(check, self._warnings_with_lastcall(xmlid, now))
+        self.assertNotIn(check, self._warnings_with_lastcall(xmlid, False))
 
     def test_metrics_cron_writes_row(self):
         Metric = self.env['connect.dispatcher.metric']

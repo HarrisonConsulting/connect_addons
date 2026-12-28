@@ -550,16 +550,6 @@ class ConnectAgent(models.Model):
         reason_acw_other before closing so the log is operationally
         observable as "Other" rather than NULL.
         """
-        # Heartbeat write at the top so the cross-cron health check can
-        # prove the cron is firing even when there are zero candidates.
-        try:
-            self.env['ir.config_parameter'].sudo().set_param(
-                'connect.queue.activity_reconciler_last_run',
-                fields.Datetime.now().isoformat())
-        except Exception as exc:
-            reraise_if_concurrency_retry(exc)
-            _logger.exception(
-                '[agent] event=heartbeat_write_failed key=activity_reconciler')
         grace = int(self.env['ir.config_parameter'].sudo().get_param(
             'connect.queue.reconciler_grace_sec', '60'))
         now = fields.Datetime.now()

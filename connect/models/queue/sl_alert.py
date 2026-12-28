@@ -18,8 +18,6 @@ from odoo.exceptions import UserError
 _logger = logging.getLogger(__name__)
 
 
-_HEARTBEAT_SL_ALERT = 'connect.queue.sl_alert_cron_last_run'
-
 # 15-minute rolling window for attainment evaluation.
 _SL_WINDOW_MINUTES = 15
 # Quiet period default; operator can override via ir.config_parameter
@@ -144,7 +142,7 @@ class ConnectSlAlert(models.Model):
         """5-minute cron — evaluate 15-min rolling attainment per target.
 
         Aggregate INFO once per tick. DB write only on state change.
-        Per-queue caching within the sweep. Heartbeat for health check.
+        Per-queue caching within the sweep.
         """
         Target = self.env['connect.sl.target'].sudo()
         now = fields.Datetime.now()
@@ -235,13 +233,6 @@ class ConnectSlAlert(models.Model):
                     '[sl] event=sl_clear queue_id=%s target_id=%s '
                     'attainment_pct=%.1f', tgt.queue_id.id, tgt.id,
                     attainment)
-
-        # Heartbeat for the health check.
-        try:
-            self.env['ir.config_parameter'].sudo().set_param(
-                _HEARTBEAT_SL_ALERT, now.isoformat())
-        except Exception:
-            _logger.exception('[sl] event=heartbeat_write_failed')
 
         _logger.info(
             '[sl] event=sl_cron_tick targets_evaluated=%s '

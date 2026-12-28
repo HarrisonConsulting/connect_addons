@@ -6,10 +6,10 @@
         <field name="arch" type="xml">
             <list>
                 <field name="phone_number"/>
-                <field name="friendly_name"/>
+                <field name="friendly_name" string="Name"/>
                 <field name="destination"/>
                 <field name="user"/>
-                <field name="callflow"/>
+                <field name="callflow" string="Call Flow"/>
                 <field name="fs_fifo_id" optional="hide"/>
             </list>
         </field>

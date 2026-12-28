@@ -7,6 +7,7 @@ from . import test_conversation
 from . import test_conversation_lines
 from . import test_messages_menu
 from . import test_park_slot
+from . import test_pbx_handover
 from . import test_presence_bridge
 from . import test_queue_parity_twiml
 from . import test_sms_chatter

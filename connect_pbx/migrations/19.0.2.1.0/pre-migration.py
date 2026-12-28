@@ -75,8 +75,16 @@ MOVED_XMLIDS = (
 
 MOVED_RELATIONS = ('connect_audio_connect_twilio_twiml_rel',)
 
+# The foreign keys of every moved many2one and of the moved relation table.
 MOVED_CONSTRAINTS = (
     'connect_call_callflow_id_fkey',
+    'connect_user_callerid_number_fkey',
+    'connect_twilio_callflow_after_hours_audio_id_fkey',
+    'connect_twilio_callflow_invalid_input_audio_id_fkey',
+    'connect_twilio_callflow_prompt_audio_id_fkey',
+    'connect_twilio_callflow_schedule_id_fkey',
+    'connect_twilio_callflow_voicemail_audio_id_fkey',
+    'connect_twilio_callflow_voicemail_box_id_fkey',
     'connect_audio_connect_twilio_twiml_connect_twilio_twiml_id_fkey',
     'connect_audio_connect_twilio_twiml_rel_connect_audio_id_fkey',
 )
@@ -141,6 +149,54 @@ def _mark_to_install(cr, bridge, requires):
     return cr.rowcount
 
 
+def hand_over_constraints(cr, old_id, bridge_id):
+    """Give the bridge the constraint rows of MOVED_CONSTRAINTS; return how many."""
+    cr.execute(
+        "UPDATE ir_model_constraint SET module = %s WHERE module = %s AND name = ANY(%s)",
+        (bridge_id, old_id, list(MOVED_CONSTRAINTS)),
+    )
+    return cr.rowcount
+
+
+def constraints_left(cr, old_id):
+    """Names of the constraint rows module `old_id` still owns on a column of
+    a moved field, or on the relation table of a moved many2many.
+
+    The moved fields are those whose xmlid the bridge now holds. A row counts
+    when a live database constraint of that name sits on such a column or
+    table; uninstalling its owner would drop it from under the bridge.
+    """
+    cr.execute(
+        """
+        SELECT f.model, f.name, f.relation_table
+          FROM ir_model_fields f
+          JOIN ir_model_data d ON d.res_id = f.id AND d.model = 'ir.model.fields'
+         WHERE d.module = %s AND d.name = ANY(%s) AND f.store
+        """,
+        (BRIDGE, list(MOVED_XMLIDS)),
+    )
+    columns, tables = [], []
+    for model, name, relation_table in cr.fetchall():
+        columns.append('%s.%s' % (model.replace('.', '_'), name))
+        if relation_table:
+            tables.append(relation_table)
+    cr.execute(
+        """
+        SELECT DISTINCT c.name
+          FROM ir_model_constraint c
+          JOIN pg_constraint con ON con.conname = c.name
+          JOIN pg_class t ON t.oid = con.conrelid
+                         AND t.relnamespace = current_schema::regnamespace
+          JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(con.conkey)
+         WHERE c.module = %s
+           AND (t.relname::text || '.' || a.attname::text = ANY(%s)
+                OR t.relname::text = ANY(%s))
+        """,
+        (old_id, columns, tables),
+    )
+    return sorted(name for (name,) in cr.fetchall())
+
+
 def migrate(cr, version):
     if not version:
         return
@@ -179,11 +235,7 @@ def migrate(cr, version):
         (bridge_id, old_id, list(MOVED_RELATIONS)),
     )
     relations = cr.rowcount
-    cr.execute(
-        "UPDATE ir_model_constraint SET module = %s WHERE module = %s AND name = ANY(%s)",
-        (bridge_id, old_id, list(MOVED_CONSTRAINTS)),
-    )
-    constraints = cr.rowcount
+    constraints = hand_over_constraints(cr, old_id, bridge_id)
 
     cr.execute(
         """
@@ -198,6 +250,10 @@ def migrate(cr, version):
     if left:
         raise AssertionError(
             '%s still owns fields of Twilio routing models: %s' % (OLD, ', '.join(sorted(left))))
+    left = constraints_left(cr, old_id)
+    if left:
+        raise AssertionError(
+            '%s still owns constraints on moved columns: %s' % (OLD, ', '.join(left)))
 
     queued = _mark_to_install(cr, BRIDGE, BRIDGE_REQUIRES)
     cr.execute("SELECT state FROM ir_module_module WHERE id = %s", (bridge_id,))

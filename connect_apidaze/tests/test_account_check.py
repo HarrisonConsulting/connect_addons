@@ -6,6 +6,7 @@ nothing and turns nothing off, and nothing here asks the carrier's own connectio
 import re
 from unittest.mock import patch
 
+from odoo.addons.connect.tools.callback_url import CALLBACK_URL
 from odoo.exceptions import AccessError
 from odoo.tests import new_test_user, tagged
 
@@ -84,6 +85,20 @@ class TestAccountCheck(CallCase):
         self.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://another.invalid')
         self.assertEqual(self.check()[0], 'address')
         self.assertTrue(self.config.callback_ready)
+
+    def test_an_address_of_its_own_is_the_one_the_check_looks_for(self):
+        """The callback address moves this line's script address alone, and connect.api_url is not written."""
+        parameters = self.env['ir.config_parameter'].sudo()
+        parameters.set_param(CALLBACK_URL % 'apidaze', 'https://voice.invalid')
+        self.assertEqual(self.check(), ('address', words.ACCOUNT_WORDS['address']))
+        self.points_here(host='https://voice.invalid')
+        self.assertEqual(self.check(), ('ok', words.ACCOUNT_WORDS['ok']))
+        self.assertEqual(parameters.get_param('connect.api_url'), HOST)
+
+    def test_a_callback_address_that_is_not_https_gives_no_script_address(self):
+        """A mistake in the address of its own gives none, and never the shared one."""
+        self.env['ir.config_parameter'].sudo().set_param(CALLBACK_URL % 'apidaze', 'http://voice.invalid')
+        self.assertEqual(self.config._script_base(), '')
 
     def test_a_lost_bearer_is_a_lost_connection_and_changes_nothing(self):
         before = self.snapshot()

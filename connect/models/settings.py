@@ -11,6 +11,7 @@ import httpx
 import openai
 from odoo import fields, models, api, release
 from odoo.exceptions import AccessError, ValidationError, UserError
+from ..tools.callback_url import CALLBACK_URL, callback_origin
 
 
 logger = logging.getLogger(__name__)
@@ -223,6 +224,21 @@ class Settings(models.Model):
                 self.env["ir.config_parameter"].sudo().get_param("web.base.url")
             )
             self.env["ir.config_parameter"].set_param("connect.api_url", web_base_url)
+
+    @api.model
+    def _callback_url(self, provider):
+        """The public https address PROVIDER's callbacks are built on, without a closing slash, or ''.
+
+        PROVIDER is its `connect.tool` adapter key. One provider may have an address of its own; without one it
+        uses `connect.api_url`, then `web.base.url`, like every other. An address of its own that is not a plain
+        https address answers '' and never the shared one, so a mistake does not move calls somewhere else.
+        """
+        parameters = self.env['ir.config_parameter'].sudo()
+        own = parameters.get_param(CALLBACK_URL % provider)
+        if own:
+            return callback_origin(own)
+        shared = (parameters.get_param('connect.api_url') or parameters.get_param('web.base.url') or '').rstrip('/')
+        return shared if shared.startswith('https://') else ''
 
     @api.model
     def _get_name(self):

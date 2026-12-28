@@ -533,11 +533,10 @@ class Configuration(models.Model):
             raise UserError(SCRIPT_NO_ANSWER) from None
 
     def _script_base(self):
-        """The start of this application's address, or an empty string when it would not be https."""
+        """The start of this application's address, or an empty string when there is no public https address."""
         self.ensure_one()
-        parameters = self.env['ir.config_parameter'].sudo()
-        base = (parameters.get_param('connect.api_url') or parameters.get_param('web.base.url') or '').rstrip('/')
-        return base + ROUTE % self.id if base.startswith('https://') else ''
+        base = self.env['connect.settings']._callback_url('apidaze')
+        return base + ROUTE % self.id if base else ''
 
     def _read_script(self):
         """What the carrier holds now, in full. Keep it in memory: it may carry another service's secret."""

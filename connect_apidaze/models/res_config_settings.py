@@ -9,7 +9,10 @@ import logging
 from psycopg2 import errors
 
 from odoo import api, fields, models
-from odoo.exceptions import UserError
+from odoo.addons.connect.tools.callback_url import callback_origin
+from odoo.exceptions import UserError, ValidationError
+
+from ..tools import words
 
 _logger = logging.getLogger(__name__)
 
@@ -48,6 +51,12 @@ class ResConfigSettings(models.TransientModel):
         string='Their website', config_parameter='connect_apidaze.provider_url',
         help="Your provider's web address, shown as a link beside their name. Shown only when a name is entered.")
 
+    apidaze_callback_url = fields.Char(
+        string='Callback address', config_parameter='connect.callback_url.apidaze',
+        help='The public https address the phone service reaches this database on for this line, such as '
+             'https://voice.example.com. Leave empty to use the same address as your other phone services. '
+             'Saving it moves nothing: open Set up calling and connect again to give it to the phone service.')
+
     apidaze_dial_enabled = fields.Boolean(
         related='apidaze_config_id.dial_enabled', string='Calling is on', readonly=True,
         help='Whether people can place calls on this plan.')
@@ -57,6 +66,13 @@ class ResConfigSettings(models.TransientModel):
             saved = rec.apidaze_config_id.sudo()._credentials_set() if rec.apidaze_config_id else set()
             rec.apidaze_api_key_set = 'api_key' in saved
             rec.apidaze_secret_set = 'secret' in saved
+
+    @api.constrains('apidaze_callback_url')
+    def _check_apidaze_callback_url(self):
+        # Precedent: /mnt/19/enterprise/account_accountant/models/res_config_settings.py
+        for rec in self:
+            if rec.apidaze_callback_url and not callback_origin(rec.apidaze_callback_url):
+                raise ValidationError(words.CALLBACK_ADDRESS_SHAPE)
 
     def _apidaze_inputs(self):
         self.ensure_one()

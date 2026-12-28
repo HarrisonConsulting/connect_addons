@@ -471,6 +471,15 @@ class TestOnboarding(TransactionCase):
             deck.action_connect_script()
         self.assertFalse(self.fake.sent('PUT'))
 
+    def test_the_callback_address_setting_takes_a_plain_https_address_only(self):
+        """A wrong shape is refused in words, and an empty value is accepted."""
+        Settings = self.env['res.config.settings']
+        for value in ('http://voice.invalid', 'https://voice.invalid/path', 'https://localhost'):
+            with self.subTest(value=value), self.assertRaisesRegex(ValidationError, 'callback address'):
+                Settings.create({'apidaze_callback_url': value})
+        for value in (False, 'https://voice.invalid'):
+            self.assertEqual(Settings.create({'apidaze_callback_url': value}).apidaze_callback_url, value)
+
     def test_the_phone_service_says_nothing_useful_in_words(self):
         for scripts, said in (([], 'Ask your provider to finish'),
                               ([{'id': 1, 'url': 'x', 'sms_url': 'y'}, {'id': 2, 'url': 'x', 'sms_url': 'y'}],

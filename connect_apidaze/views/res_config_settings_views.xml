@@ -49,6 +49,15 @@
                             </div>
                         </div>
                     </setting>
+                    <setting string="Callback address" groups="base.group_no_one"
+                             help="Only when this phone service reaches you on an address of its own. Leave it empty otherwise.">
+                        <div class="content-group">
+                            <div class="row">
+                                <label for="apidaze_callback_url" string="Address" class="col-lg-3 o_light_label"/>
+                                <field name="apidaze_callback_url" placeholder="https://"/>
+                            </div>
+                        </div>
+                    </setting>
                     <setting string="Set up" help="One step at a time: set up calling for your company, then add each person who calls on it.">
                         <div class="content-group">
                             <button name="%(connect_apidaze.action_apidaze_onboarding)d" type="action"

@@ -45,6 +45,8 @@ CALLER_NOTE = 'People see %(number)s when you call.'
 NEEDS_PHONE = 'Enter the SIP address of your SIP phone.'
 NEEDS_THEIR_PHONE = 'Enter the SIP address of their SIP phone.'
 SIP_SHAPE = 'Enter a SIP address like name@domain, without spaces or anything after a semicolon.'
+CALLBACK_ADDRESS_SHAPE = ('Enter the callback address as https and a host name, such as https://voice.example.com, '
+                          'with nothing after it. Or leave it empty.')
 MANY_PHONES = ('That person has more than one SIP phone on this plan. '
                'Keep one and remove the others on the plan first.')
 PHONE_CHANGED = 'The SIP phone or the number people see changed. Press Back and Continue again.'

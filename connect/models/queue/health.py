@@ -28,10 +28,8 @@ _logger = logging.getLogger(__name__)
 # The cron each staleness check reads.
 _HEARTBEAT_CRONS = {
     'reservation_reconciler': 'connect.ir_cron_reconcile_offered_reservations',
-    'activity_reconciler': 'connect.ir_cron_reconcile_stuck_activities',
     'metrics_writer': 'connect.ir_cron_dispatch_metrics',
     'pending_sweep': 'connect.ir_cron_dispatch_pending_tasks',
-    'health_check': 'connect.ir_cron_dispatch_health_check',
     'aging_cron': 'connect.ir_cron_recompute_effective_priority',
     'ewt_cron': 'connect.ir_cron_compute_queue_ewt',
     'sl_alert_cron': 'connect.ir_cron_check_sl_alerts',

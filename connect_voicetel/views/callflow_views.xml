@@ -38,7 +38,6 @@
                     <group name="routing">
                         <group string="Routing">
                             <field name="exten" string="Extension" readonly="1"/>
-                            <field name="exten_number" readonly="1"/>
                             <field name="gather_input"/>
                             <field name="ring_users" string="Ring Users" widget="many2many_tags"/>
                             <field name="record_calls"/>

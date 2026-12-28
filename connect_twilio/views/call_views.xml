@@ -27,7 +27,7 @@
                        groups="connect.group_user" invisible="not twilio_live_tools"/>
             </xpath>
             <xpath expr="//page[@name='channels']" position="after">
-                <page name="twilio" string="Twilio" invisible="not twilio_root_sid and not call_sid">
+                <page name="twilio" string="Twilio" invisible="not twilio_root_sid and not recording_ids">
                     <group string="Call details" invisible="not twilio_root_sid">
                         <field name="twilio_root_sid" groups="base.group_no_one"/>
                         <field name="twilio_stream_result" invisible="not twilio_stream_result" groups="connect.group_user"/>
@@ -45,9 +45,12 @@
                         <field name="twilio_iv_can_refresh" invisible="1"/>
                         <button name="action_twilio_call_quality" type="object" string="Refresh primary connection quality"/>
                     </div>
+                </page>
+                <!-- Charges are an administrator's page of their own, so a user never meets a Twilio page that holds nothing for them. -->
+                <page name="twilio_charges" string="Twilio charges" groups="connect.group_admin"
+                      invisible="not twilio_price_state and not (call_sid and is_price_fetched)">
                     <field name="twilio_price_state" invisible="1"/>
-                    <group string="Connectivity charges" groups="connect.group_admin"
-                           invisible="not twilio_price_state">
+                    <group string="Connectivity charges" invisible="not twilio_price_state">
                         <group>
                             <field name="twilio_price_state"/>
                             <field name="twilio_connectivity_cost" invisible="not twilio_connectivity_cost"/>
@@ -57,12 +60,10 @@
                                 Includes confirmed call legs. Recording, conference and other feature fees are separate.
                             </div>
                             <button name="action_twilio_retry_prices" type="object" string="Recheck missing charges"
-                                    groups="connect.group_admin"
                                     invisible="not twilio_root_sid or twilio_price_state not in ('pending', 'unavailable')"/>
                         </group>
                     </group>
-                    <field name="channels" nolabel="1" readonly="1" groups="connect.group_admin"
-                           invisible="not twilio_price_state">
+                    <field name="channels" nolabel="1" readonly="1" invisible="not twilio_price_state">
                         <list create="0" edit="0" delete="0" default_order="id asc">
                             <field name="sid" string="Call SID" groups="base.group_no_one"/>
                             <field name="status" string="Outcome"/>
@@ -79,11 +80,9 @@
                     </field>
                     <group string="Legacy pricing" invisible="twilio_price_state or not call_sid">
                         <field name="call_sid" string="Pricing Call SID" groups="base.group_no_one"/>
-                        <field name="price" string="Single leg cost" invisible="not is_price_fetched"
-                               groups="connect.group_admin"/>
-                        <field name="price_unit" invisible="not is_price_fetched"
-                               groups="connect.group_admin"/>
-                        <field name="is_price_fetched"/>
+                        <field name="price" string="Single leg cost" invisible="not is_price_fetched"/>
+                        <field name="price_unit" invisible="not is_price_fetched"/>
+                        <field name="is_price_fetched" groups="base.group_no_one"/>
                     </group>
                 </page>
             </xpath>

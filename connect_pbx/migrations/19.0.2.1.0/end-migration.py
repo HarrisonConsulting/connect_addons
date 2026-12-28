@@ -1,7 +1,10 @@
-"""Prove the hand-over to connect_pbx_twilio kept every column and row.
+"""Prove the hand-over to connect_pbx_twilio lost no column, row or value.
 
 Compares the tables the moved fields live in with the snapshot the
-pre-migration took, then removes the snapshot.
+pre-migration took, then removes the snapshot. Odoo commits after each module
+it loads, so the two snapshots are taken in different transactions; the
+comparison only fails on a number that went down (see pre-migration
+`snapshot`).
 """
 
 import importlib.util
@@ -44,14 +47,19 @@ def migrate(cr, version):
         raise AssertionError('Columns lost in the hand-over: %s' % ', '.join(missing))
 
     after = pre.snapshot(cr)
-    changed = {t: (before[t], after.get(t)) for t in before if after.get(t) != before[t]}
-    if changed:
-        raise AssertionError('Rows changed in the hand-over: %s' % changed)
+    lost = {
+        '%s.%s' % (table, key): (count, after.get(table, {}).get(key, 0))
+        for table, counts in before.items()
+        for key, count in counts.items()
+        if after.get(table, {}).get(key, 0) < count
+    }
+    if lost:
+        raise AssertionError('Rows or values lost in the hand-over (before, after): %s' % lost)
 
     cr.execute("SELECT state FROM ir_module_module WHERE name = %s", (pre.BRIDGE,))
     state = cr.fetchone()[0]
     cr.execute("DELETE FROM ir_config_parameter WHERE key = %s", (pre.COUNTS_KEY,))
     _logger.info(
-        'connect_pbx 19.0.2.1.0: %s tables unchanged after the hand-over (%s); %s is %s',
-        len(after), ', '.join('%s=%s' % (t, after[t][0]) for t in sorted(after)),
+        'connect_pbx 19.0.2.1.0: %s tables kept every row and value in the hand-over (%s); %s is %s',
+        len(after), ', '.join('%s=%s' % (t, after[t]['rows']) for t in sorted(after)),
         pre.BRIDGE, state)

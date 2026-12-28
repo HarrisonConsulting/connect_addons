@@ -3,9 +3,11 @@
 
 A provider module's pre-migration calls `stash()` with the exact fields that
 moved onto a `connect.*.mixin`; its end-migration calls `verify()`. Between
-the two, nothing about the provider tables may change: the same
-ir_model_fields rows, every column, every row count, every selection row, and
-a live external id on each of them.
+the two, the provider tables lose nothing: the same ir_model_fields rows,
+every column, every selection row, a live external id on each of them, and no
+fewer rows. Odoo commits after each module it loads, so the two checks run in
+different transactions, and a row that a sync or a user adds in between is
+allowed; a row count only fails when it went down.
 
 Why the external ids survive: Odoo writes a field's xmlid for the module that
 created the model (`module == model._original_module`,
@@ -124,7 +126,7 @@ def verify(cr, module):
             _require(key in _columns(cr, _table(model)), 'column %s.%s lost', _table(model), key)
         elif kind == 'count':
             now = _count(cr, key)
-            _require(now == value, 'row count of %s changed: %s -> %s', key, value, now)
+            _require(now >= value, 'rows of %s lost: %s -> %s', key, value, now)
         elif kind == 'field':
             row = _field_row(cr, model, key)
             _require(row and row[0] == value, 'ir_model_fields row of %s.%s changed: %s -> %s',

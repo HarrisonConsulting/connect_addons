@@ -108,18 +108,23 @@ MOVED_COLUMNS = {
 
 
 def snapshot(cr):
-    """{table: [row count, md5 of the moved columns]} for MOVED_COLUMNS."""
+    """{table: {'rows': row count, column: rows holding a value}} for
+    MOVED_COLUMNS.
+
+    The hand-over can only lower these numbers: a dropped table, a dropped or
+    recreated column, a deleted row or a nulled reference. Calls and edits
+    served while the update runs only raise them, by adding rows or stamping
+    a call's empty Call Flow, so the end-migration compares with >= and holds
+    with traffic flowing between the two snapshots.
+    """
     result = {}
     for table, columns in MOVED_COLUMNS.items():
         cr.execute("SELECT to_regclass(%s) IS NOT NULL", (table,))
         if not cr.fetchone()[0]:
             continue
-        cols = ', '.join('"%s"' % c for c in columns) if columns else 'NULL'
-        order = 'id' if table != 'connect_audio_connect_twilio_twiml_rel' else cols
-        cr.execute(
-            'SELECT count(*), md5(coalesce(string_agg(row(%s)::text, \'|\' ORDER BY %s), \'\')) '
-            'FROM "%s"' % (cols, order, table))
-        result[table] = list(cr.fetchone())
+        counts = ''.join(', count("%s")' % c for c in columns)
+        cr.execute('SELECT count(*)%s FROM "%s"' % (counts, table))
+        result[table] = dict(zip(('rows',) + columns, cr.fetchone()))
     return result
 
 

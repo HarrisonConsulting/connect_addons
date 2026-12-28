@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Snapshot the Twilio routing tables before their shared fields move onto the
-connect mixins, so the end-migration can prove nothing about them changed.
+connect mixins, so the end-migration can prove they lost nothing.
 
 No xmlid needs writing: a field keeps the xmlid of the module that created
 its model (odoo/addons/base/models/ir_model.py:1276), and a selection value

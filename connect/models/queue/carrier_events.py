@@ -392,6 +392,9 @@ class ConnectQueue(models.Model):
             _logger.info(
                 '[queue] event=callback_offer_skipped task_id=%s queue_id=%s '
                 'provider=%s', task.id, self.id, provider)
+            # The carrier cannot call back, so the offer is spent here and
+            # the next hold request does not decide it again.
+            task.sudo().write({'callback_offer_eligible': False})
             decision = 'hold'
         if decision == 'overflow':
             task._overflow()

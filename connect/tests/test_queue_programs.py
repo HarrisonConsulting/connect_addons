@@ -164,4 +164,33 @@ class TestQueuePrograms(TransactionCase):
         self.assertEqual([call[0] for call in calls], ['hold_loop'])
         self.assertEqual(calls[0][3], 'hold')
         self.assertEqual(program, self.queue._hold_program(task, 'hold'))
-        self.assertTrue(task.callback_offer_eligible)
+        self.assertFalse(task.callback_offer_eligible)
+
+    def test_a_skipped_offer_is_not_decided_again(self):
+        """A carrier that cannot call back spends the offer on the first
+        hold request, so the next one holds without deciding it again."""
+        task = self._task('PRG_offer_once', callback_offer_eligible=True)
+        Carrier = type(self.env['connect.carrier'])
+        decisions = []
+
+        def carrier_call(carrier, capability, provider, *args):
+            decisions.append(args[1])
+            return args[2]
+
+        def prompt_audio(queue, field_name, seed=None):
+            # Any record will do: the offer is decided only when one is set.
+            return queue if field_name == 'callback_offer_audio_id' else None
+
+        with patch.object(type(self.queue), '_prompt_audio', prompt_audio), \
+                patch.object(Carrier, 'carrier_capabilities',
+                             return_value={'originate_callback': False}), \
+                patch.object(Carrier, '_carrier_call', carrier_call), \
+                self.assertLogs('odoo.addons.connect.models.queue.carrier_events',
+                                'INFO') as logs:
+            self.queue.on_hold('stand-in', task)
+            self.queue.on_hold('stand-in', task)
+        self.assertEqual(decisions, ['hold', 'hold'])
+        self.assertFalse(task.callback_offer_eligible)
+        for event in ('conference_callback_offer', 'callback_offer_skipped'):
+            self.assertEqual(
+                sum('event=%s ' % event in line for line in logs.output), 1, event)

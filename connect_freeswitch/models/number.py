@@ -16,7 +16,7 @@ class Number(models.Model):
     friendly_name = fields.Char(help='Name the number is listed under.')
     destination = fields.Selection(selection=[
         ('user', 'User'),
-        ('callflow', 'CallFlow'),
+        ('callflow', 'Call Flow'),
         ('fs_fifo', 'FS Queue'),
     ], ondelete='set null', help='Kind of destination calls to this number go to.')
     callflow = fields.Many2one('connect.freeswitch.callflow', ondelete='set null',
@@ -34,7 +34,7 @@ class Number(models.Model):
         help='Working hours that decide where calls go.')
     closed_destination = fields.Selection(selection=[
         ('user', 'User'),
-        ('callflow', 'CallFlow'),
+        ('callflow', 'Call Flow'),
         ('fs_fifo', 'FS Queue'),
     ], string='Destination (Unavailable)', ondelete='set null',
         help='Kind of destination calls go to outside working hours.')

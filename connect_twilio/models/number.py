@@ -17,7 +17,7 @@ class Number(models.Model):
 
     destination = fields.Selection(selection=[
         ('user', 'User'),
-        ('callflow', 'CallFlow'),
+        ('callflow', 'Call Flow'),
         ('twiml', 'TwiML'),
     ], ondelete='set null')
     callflow = fields.Many2one('connect.twilio.callflow', ondelete='set null')

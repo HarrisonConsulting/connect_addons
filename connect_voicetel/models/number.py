@@ -19,7 +19,7 @@ class Number(models.Model):
 
     destination = fields.Selection(selection=[
         ('user', 'User'),
-        ('callflow', 'CallFlow'),
+        ('callflow', 'Call Flow'),
         ('voiceml', 'VoiceML'),
         ('agent', 'Voice agent'),
     ], ondelete='set null', help='Who answers a call to this number. A voice agent answers only '

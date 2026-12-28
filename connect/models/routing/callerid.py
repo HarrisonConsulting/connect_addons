@@ -55,7 +55,8 @@ class ConnectCallerIdMixin(models.AbstractModel):
     def create(self, vals_list):
         if self.env.context.get('skip_validation'):
             return super().create(vals_list)
+        default_type = self.default_get(['callerid_type']).get('callerid_type')
         for vals in vals_list:
-            if vals.get('callerid_type') == 'outgoing_callerid':
+            if vals.get('callerid_type', default_type) == 'outgoing_callerid':
                 vals['status'] = 'not validated'
         return super().create(vals_list)

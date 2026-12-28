@@ -26,14 +26,12 @@
                         <group string="Routing">
                             <field name="dst" string="Destination"/>
                             <field name="model_friendly" string="Type" readonly="1"/>
+                            <field name="is_published"/>
                         </group>
                     </group>
                     <notebook>
-                        <page name="provider" string="Provider">
-                            <group>
-                                <field name="is_published"/>
-                            </group>
-                            <group string="Dialplan Preview" groups="base.group_no_one" invisible="not dialplan">
+                        <page name="provider" string="Provider" groups="base.group_no_one" invisible="not dialplan">
+                            <group string="Dialplan Preview">
                                 <field name="dialplan" nolabel="1" colspan="2" readonly="1"/>
                             </group>
                         </page>

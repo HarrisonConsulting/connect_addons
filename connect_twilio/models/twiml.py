@@ -72,7 +72,7 @@ class TwiML(models.Model):
         help='Address Twilio asks when the voice address fails.')
     voice_status_url = fields.Char(compute='_get_twilio_urls', compute_sudo=True,
         help='Address Twilio reports call status to.')
-    exten = fields.Many2one('connect.twilio.exten', ondelete='set null', readonly=True,
+    exten = fields.Many2one('connect.twilio.exten', string='Extension', ondelete='set null', readonly=True,
         help='Extension that reaches this application.')
     exten_number = fields.Char(related='exten.number')
 

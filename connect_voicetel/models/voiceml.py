@@ -72,7 +72,8 @@ class VoiceML(models.Model):
     voice_url = fields.Char(compute='_get_voicetel_urls', compute_sudo=True)
     voice_fallback_url = fields.Char(compute='_get_voicetel_urls', compute_sudo=True)
     voice_status_url = fields.Char(compute='_get_voicetel_urls', compute_sudo=True)
-    exten = fields.Many2one('connect.voicetel.exten', ondelete='set null', readonly=True)
+    exten = fields.Many2one('connect.voicetel.exten', string='Extension', ondelete='set null', readonly=True,
+        help='Extension that reaches this application.')
     exten_number = fields.Char(related='exten.number')
 
     @api.private

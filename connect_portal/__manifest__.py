@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Connect Portal',
-    'version': '19.0.2.0.2',
+    'version': '19.0.2.0.3',
     'category': 'Phone',
     'summary': 'Third-party phone support: external portal agents on the Connect queue engine',
     'description': """
@@ -25,7 +25,7 @@ queue calls.
     'author': 'Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
     'license': 'Other proprietary',
-    'depends': ['connect', 'connect_pbx', 'portal', 'website'],
+    'depends': ['connect', 'connect_pbx', 'connect_twilio', 'portal', 'website'],
     'data': [
         # Security: groups → ACLs → record rules
         'security/connect_portal_groups.xml',
@@ -43,9 +43,9 @@ queue calls.
             'connect_portal/static/src/components/portal_shell/*.xml',
             'connect_portal/static/src/components/voicemail/*.js',
             'connect_portal/static/src/components/voicemail/*.xml',
-            # Shared agent components, authored once in connect's queue
-            # engine (the chat panel in connect_twilio) and compiled here into
-            # the frontend bundle too.
+            # Shared agent components, authored once and compiled here into the
+            # frontend bundle too: connect's queue engine supplies them, and
+            # connect_twilio supplies the chat panel.
             'connect/static/src/queue/core/common/activity/agent_activity_service.js',
             'connect/static/src/queue/core/common/activity/activity.js',
             'connect/static/src/queue/core/common/activity/activity.xml',

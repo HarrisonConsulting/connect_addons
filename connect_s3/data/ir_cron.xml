@@ -5,7 +5,7 @@
         <field name="model_id" ref="connect.model_connect_recording"/>
         <field name="state">code</field>
         <field name="code">model._cron_store_recordings()</field>
-        <field name="interval_number">1</field>
+        <field name="interval_number">15</field>
         <field name="interval_type">minutes</field>
     </record>
 </odoo>

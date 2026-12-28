@@ -5,12 +5,14 @@ import io
 import logging
 import mimetypes
 import os
+from datetime import timedelta
 
 from botocore.exceptions import BotoCoreError, ClientError, HTTPClientError
 from botocore.exceptions import ConnectionError as BotoConnectionError
 from odoo import _, api, fields, models
 from odoo.addons.connect.models.carrier_copy import redact_urls
 from odoo.addons.connect.models.media_fetch import audio_content_type, sniffed_audio_type
+from odoo.addons.connect.tools.cron import wake_cron
 from odoo.exceptions import AccessError
 
 logger = logging.getLogger(__name__)
@@ -54,9 +56,11 @@ class Recording(models.Model):
     def _queue_storage(self):
         settings = self.env['connect.settings'].sudo().search([], limit=1)
         if settings.recording_storage == 's3':
-            self.filtered(lambda rec: not rec.s3_key and rec.status == 'completed'
-                          and (rec.media_url or rec.recording_attachment)).with_context(
-                              connect_storage_write=True).write({'storage_pending': True})
+            todo = self.filtered(lambda rec: not rec.s3_key and rec.status == 'completed'
+                                 and (rec.media_url or rec.recording_attachment))
+            if todo:
+                todo.with_context(connect_storage_write=True).write({'storage_pending': True})
+                wake_cron(self.env, 'connect_s3.cron_store_recordings')
 
     def action_retry_storage(self):
         if not self.env.user.has_group('connect.group_admin'):
@@ -221,6 +225,7 @@ class Recording(models.Model):
             return
         pending = self.search([('storage_pending', '=', True)],
                               order='storage_attempts, id', limit=limit)
+        out_of_time = False
         for rec in pending:
             try:
                 rec._migrate_to_s3(settings)
@@ -235,7 +240,11 @@ class Recording(models.Model):
             else:
                 rec.storage_pending = False
             if not self.env['ir.cron']._commit_progress(1):
+                out_of_time = True
                 break
+        if out_of_time or len(pending) == limit:
+            wake_cron(self.env, 'connect_s3.cron_store_recordings',
+                      fields.Datetime.now() + timedelta(minutes=1))
 
     def _get_media_src(self, proxy_recordings):
         self.ensure_one()

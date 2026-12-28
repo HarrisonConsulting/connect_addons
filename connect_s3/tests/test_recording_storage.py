@@ -36,6 +36,14 @@ class TestNgRecordingStorage(TransactionCase):
         values.setdefault('status', 'completed')
         return self.env['connect.recording'].with_context(skip_transcription=True).create(values)
 
+    def test_a_queued_recording_wakes_the_storage_cron(self):
+        cron = self.env.ref('connect_s3.cron_store_recordings').sudo()
+        cron.active = True
+        Trigger = self.env['ir.cron.trigger'].sudo()
+        before = Trigger.search([('cron_id', '=', cron.id)])
+        self._recording()
+        self.assertTrue(Trigger.search([('cron_id', '=', cron.id)]) - before)
+
     def test_create_queues_storage_without_network(self):
         with patch.object(type(self.settings), 'get_s3_client') as client:
             recording = self._recording()

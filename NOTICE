@@ -12,7 +12,8 @@ Business Source License 1.1, Licensor Oduist OÜ; modifications © Harrison
 Consulting, LLC under the same terms
   connect, connect_crm, connect_elevenlabs, connect_elevenlabs_helpdesk,
   connect_elevenlabs_knowledge, connect_elevenlabs_sale, connect_freeswitch,
-  connect_freeswitch_website, connect_helpdesk, connect_pbx, connect_twilio
+  connect_freeswitch_website, connect_helpdesk, connect_pbx,
+  connect_pbx_twilio, connect_twilio
 
 Business Source License 1.1, Licensor Harrison Consulting, LLC for its
 modifications; original work © Oduist OÜ, ported with Oduist's permission of

@@ -22,6 +22,7 @@ from voiceml.webhooks import SIGNATURE_HEADER, validate_request
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 
+from odoo.addons.connect.models.queue.carrier_events import HOLDING
 from odoo.addons.connect.tools import carrier as neutral
 
 from ..tools import canonical_call_params, signed_url
@@ -216,13 +217,16 @@ class ConnectCarrier(models.AbstractModel):
     def _voicetel_event_url(self, event):
         """The webhook a neutral event name reaches on VoiceTel.
 
-        `hold:<id>` is queue <id>'s hold loop, `voicemail` files a recorded
+        `hold:<id>` is queue <id>'s hold loop, `agent:<id>` is what the
+        answered leg of reservation <id> does, `voicemail` files a recorded
         message on the caller's call, and every other name is a route under
         the queue webhook surface.
         """
         name, _sep, arg = event.partition(':')
         if name == 'hold' and arg:
             return self._voicetel_url('voicetel/webhook/queue/%s/hold' % arg)
+        if name == 'agent' and arg:
+            return self._voicetel_url('voicetel/webhook/queue/agent/%s' % arg)
         if name == 'voicemail':
             return self._voicetel_url('voicetel/webhook/vm_recordingstatus')
         return self._voicetel_url('voicetel/webhook/queue/%s' % name)
@@ -350,6 +354,59 @@ class ConnectCarrier(models.AbstractModel):
         return _markup(response)
 
     @api.model
+    def _voicetel_agent_answer(self, reservation):
+        """The document the answered leg of `reservation` runs.
+
+        A room is addressed by name, and joining a name whose room has ended
+        opens an empty one. So the leg joins only while its offer is open and
+        the caller still holds; any other answer hangs up.
+        """
+        task = reservation.task_id
+        if (reservation.state == 'offered' and task.state in HOLDING
+                and not task.callback_requested):
+            return self._voicetel_agent_markup(task)
+        _logger.info(
+            '[reservation] event=late_answer_ended reservation_id=%s '
+            'reservation_state=%s task_id=%s task_state=%s',
+            reservation.id, reservation.state, task.id, task.state)
+        body, _mimetype = self.carrier_render(PROVIDER, (neutral.Hangup(),))
+        return body
+
+    @api.model
+    def _voicetel_end_leg(self, client, sid):
+        """End leg `sid`: `completed` ends an answered leg and `canceled` a
+        ringing one. False when VoiceTel refuses both."""
+        for status in ('completed', 'canceled'):
+            try:
+                client.calls.update(sid, UpdateCallRequest(Status=status))
+                return True
+            except Exception:
+                continue
+        return False
+
+    @api.model
+    def _voicetel_end_agent_legs(self, channels):
+        """End connected agent legs whose caller is gone.
+
+        The caller's exit normally ends the room and the leg with it, so a
+        refusal here usually means the leg is already over.
+        """
+        if not channels:
+            return
+        try:
+            client = self._voicetel_client()
+        except Exception:
+            _logger.exception(
+                '[reservation] event=end_agent_legs_no_client sids=%s',
+                channels.mapped('sid'))
+            return
+        for channel in channels:
+            ended = self._voicetel_end_leg(client, channel.sid)
+            _logger.info(
+                '[reservation] event=agent_leg_of_gone_caller sid=%s ended=%s',
+                channel.sid, ended)
+
+    @api.model
     def _voicetel_end_room(self, task):
         """End the task's room, so a caller is not left alone in it."""
         if not task.conference_sid:
@@ -379,7 +436,8 @@ class ConnectCarrier(models.AbstractModel):
 
     @api.model
     def _carrier_offer_leg_voicetel(self, reservation):
-        """Ring the agent with a REST call whose document joins the task's room."""
+        """Ring the agent with a REST call that asks, once answered, whether
+        to join the task's room."""
         task = reservation.task_id
         connect_user = reservation.agent_id.connect_user_id
         if not connect_user:
@@ -406,7 +464,8 @@ class ConnectCarrier(models.AbstractModel):
                 '[dispatcher] event=client_unavailable reservation_id=%s',
                 reservation.id)
             return False
-        markup = self._voicetel_agent_markup(task)
+        markup, _mimetype = self.carrier_render(
+            PROVIDER, (neutral.Redirect(event='agent:%d' % reservation.id),))
         status_url = self._voicetel_url('voicetel/webhook/callstatus')
         timeout = task.queue_id.reservation_timeout_seconds or None
         first_sid = None
@@ -441,8 +500,7 @@ class ConnectCarrier(models.AbstractModel):
 
     @api.model
     def _carrier_cancel_leg_voicetel(self, reservation, channels):
-        """End each live agent leg: `completed` ends an answered leg and
-        `canceled` a ringing one."""
+        """End each live agent leg, ringing or answered."""
         try:
             client = self._voicetel_client()
         except Exception:
@@ -451,13 +509,7 @@ class ConnectCarrier(models.AbstractModel):
                 reservation.id)
             return
         for channel in channels:
-            for status in ('completed', 'canceled'):
-                try:
-                    client.calls.update(channel.sid, UpdateCallRequest(Status=status))
-                    break
-                except Exception:
-                    continue
-            else:
+            if not self._voicetel_end_leg(client, channel.sid):
                 _logger.warning(
                     '[reservation] event=cancel_leg_failed reservation_id=%s '
                     'sid=%s', reservation.id, channel.sid)

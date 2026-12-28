@@ -36,7 +36,7 @@ class Channel(models.Model):
         An agent leg ending closes its reservation; when it was the
         connected agent, the room is ended too, so the caller is not left
         alone in it. Any other leg is a caller's: the task it holds or is
-        connected on ends.
+        connected on ends, and so does the agent's leg connected to it.
         """
         channel = self.search([('sid', '=', sid)], limit=1) if sid else self
         if channel and channel.is_queue_agent_dial:
@@ -54,3 +54,10 @@ class Channel(models.Model):
             reraise_if_concurrency_retry(exc)
             _logger.exception(
                 '[reservation] event=voicetel_caller_close_failed sid=%s', sid)
+        if sid:
+            self.env['connect.carrier']._voicetel_end_agent_legs(self.search([
+                ('is_queue_agent_dial', '=', True),
+                ('queue_entry_id.caller_sid', '=', sid),
+                ('reservation_id.outcome', '=', 'completed'),
+                ('status', 'not in', TERMINAL),
+            ]))

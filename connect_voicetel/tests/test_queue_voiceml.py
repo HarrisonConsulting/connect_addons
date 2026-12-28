@@ -10,7 +10,10 @@ No request leaves the test.
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
+from urllib.parse import parse_qs
 
+import httpx
+from voiceml import Client
 from voiceml.webhooks import compute_signature
 
 from odoo import fields
@@ -84,6 +87,12 @@ class VoiceTelQueueCase(TransactionCase):
             agent.set_activity(self.ready.id)
         return agent
 
+    def answer(self, leg):
+        """The document agent leg `leg` runs once its phone is answered."""
+        reservation = self.env['connect.channel'].sudo().search(
+            [('sid', '=', leg)]).reservation_id
+        return self.Carrier.sudo()._voicetel_agent_answer(reservation)
+
     def inbound(self, sid='CAcaller'):
         """The caller of leg `sid` dials the number; each offer's dial, which
         a queue job runs in production, runs here at once."""
@@ -153,12 +162,19 @@ class TestVoiceTelQueue(VoiceTelQueueCase):
             self.assertEqual(request.timeout, 30)
             self.assertEqual(request.status_callback,
                              'https://odoo.example.com/voicetel/webhook/callstatus')
-            self.assertIn('startConferenceOnEnter="true" endConferenceOnExit="false"',
-                          request.twiml)
-            self.assertIn('record="record-from-answer"', request.twiml)
-            self.assertIn('>%s</Conference>' % task.conference_name, request.twiml)
         legs = self.env['connect.channel'].sudo().search([('queue_entry_id', '=', task.id)])
         self.assertEqual(sorted(legs.mapped('sid')), ['CAleg1', 'CAleg2'])
+        self.assertEqual(
+            {args[0].twiml.partition('?>')[2]
+             for args, _kw in self.client.calls.create.call_args_list},
+            {'<Response><Redirect method="POST">https://odoo.example.com/voicetel/'
+             'webhook/queue/agent/%d</Redirect></Response>' % reservation.id
+             for reservation in legs.reservation_id})
+        for leg in ('CAleg1', 'CAleg2'):
+            markup = self.answer(leg)
+            self.assertIn('startConferenceOnEnter="true" endConferenceOnExit="false"', markup)
+            self.assertIn('record="record-from-answer"', markup)
+            self.assertIn('>%s</Conference>' % task.conference_name, markup)
         self.assertTrue(all(legs.mapped('is_queue_agent_dial')))
         self.assertEqual(len(legs.mapped('reservation_id')), 2)
 
@@ -301,6 +317,111 @@ class TestVoiceTelQueue(VoiceTelQueueCase):
         self.assertEqual(event.outcome, 'completed')
 
 
+class FakeVoiceML:
+    """VoiceTel's REST API as the SDK reaches it over HTTP.
+
+    A placed call rings until the test answers it. Only a member who joined a
+    room can be removed from it; anyone else is a 404.
+    """
+
+    def __init__(self):
+        self.requests = []
+        self.calls = {}
+        self.joined = set()
+
+    def client(self):
+        return Client(account_sid='AC' + '0' * 32, api_key='synthetic', max_retries=0,
+                      base_url='https://voiceml.example.com',
+                      http_client=httpx.Client(transport=httpx.MockTransport(self)))
+
+    def __call__(self, request):
+        form = {key: values[0] for key, values in parse_qs(request.content.decode()).items()}
+        path = request.url.path.removesuffix('.json')
+        self.requests.append((request.method, path, form))
+        tail = path.split('/')
+        if tail[-1] == 'Calls':
+            sid = 'CAleg%d' % (len(self.calls) + 1)
+            self.calls[sid] = 'ringing'
+            return httpx.Response(201, json={'sid': sid, 'status': 'queued'})
+        if tail[-2] == 'Calls' and self.calls.get(tail[-1]) in ('ringing', 'in-progress'):
+            self.calls[tail[-1]] = form['Status']
+            return httpx.Response(200, json={'sid': tail[-1], 'status': form['Status']})
+        if tail[-2] == 'Participants' and tail[-1] in self.joined:
+            if request.method == 'DELETE':
+                return httpx.Response(204)
+            return httpx.Response(200, json={'call_sid': tail[-1]})
+        return httpx.Response(404, json={'code': 20404, 'message': 'not found', 'status': 404})
+
+    def removals(self):
+        return [path for method, path, _form in self.requests if method == 'DELETE']
+
+
+@tagged('post_install', '-at_install')
+class TestVoiceTelLateAgent(VoiceTelQueueCase):
+    """An agent who answers too late is hung up, never left in a room alone."""
+
+    HANGUP = '<Response><Hangup /></Response>'
+
+    def setUp(self):
+        super().setUp()
+        self.voiceml = FakeVoiceML()
+        self.client = self.voiceml.client()
+        self.open_proving()
+        self.make_agent('vtl_a1')
+        self.make_agent('vtl_a2')
+        self.inbound()
+        self.task = self.env['connect.task'].sudo().search([('caller_sid', '=', 'CAcaller')])
+        self.assertEqual(self.voiceml.calls, {'CAleg1': 'ringing', 'CAleg2': 'ringing'})
+
+    def join(self, leg):
+        self.voiceml.calls[leg] = 'in-progress'
+        self.voiceml.joined.add(leg)
+        return self.room_event('join', leg)
+
+    def assertHungUp(self, markup):
+        self.assertTrue(markup.endswith(self.HANGUP), markup)
+        self.assertNotIn('Conference', markup)
+        self.assertNotIn('record', markup)
+
+    def test_agent_who_answers_while_the_caller_holds_joins(self):
+        self.assertIn('>%s</Conference>' % self.task.conference_name, self.answer('CAleg1'))
+
+    def test_answer_after_the_caller_hung_up_ends_the_leg(self):
+        self.leg_status('CAcaller', 'completed')
+        self.assertEqual(self.task.state, 'abandoned')
+        self.assertHungUp(self.answer('CAleg1'))
+
+    def test_answer_after_the_caller_went_to_voicemail_ends_the_leg(self):
+        self.queue.overflow_action = 'voicemail'
+        self.voiceml.calls['CAcaller'] = 'in-progress'
+        with patch.object(FakeVoiceML, '__call__', return_value=httpx.Response(
+                200, json={'sid': 'CAcaller', 'status': 'in-progress'})):
+            self.task._overflow()
+        self.assertEqual(self.task.state, 'timed_out')
+        self.assertHungUp(self.answer('CAleg1'))
+
+    def test_ringing_loser_is_ended_as_a_call_and_cannot_join_late(self):
+        self.assertEqual(self.join('CAleg1'), 'agent_won')
+        self.assertEqual(self.voiceml.calls['CAleg2'], 'completed')
+        self.assertFalse(self.voiceml.removals())
+        self.assertHungUp(self.answer('CAleg2'))
+
+    def test_caller_gone_as_the_agent_joins_ends_the_agent_leg(self):
+        """The caller's end arrives after the agent joined: the agent may be
+        alone in a new room, which the caller's exit does not end."""
+        self.assertEqual(self.join('CAleg1'), 'agent_won')
+        self.leg_status('CAcaller', 'completed')
+        self.assertEqual(self.voiceml.calls['CAleg1'], 'completed')
+        self.assertEqual(self.task.state, 'completed')
+
+    def test_agent_leg_already_over_is_left_alone(self):
+        self.join('CAleg1')
+        self.leg_status('CAleg1', 'completed')
+        self.voiceml.requests.clear()
+        self.leg_status('CAcaller', 'completed')
+        self.assertFalse(self.voiceml.requests)
+
+
 @tagged('post_install', '-at_install')
 class TestVoiceTelQueueWebhooks(HttpCase):
     """The queue routes go through the real controller, signed as VoiceML
@@ -341,6 +462,35 @@ class TestVoiceTelQueueWebhooks(HttpCase):
         self.assertIn('Invalid VoiceTel request!', response.text)
         self.assertFalse(self.env['connect.task'].sudo().search(
             [('caller_sid', '=', 'CAforged')]))
+
+    def _offer(self):
+        user = self.env['res.users'].create({'name': 'vth', 'login': 'vth@example.com'})
+        connect_user = self.env['connect.user'].with_context(no_voicetel_create=True).create(
+            {'user': user.id, 'voicetel_sip_enabled': False})
+        agent = self.env['connect.agent'].create({'connect_user_id': connect_user.id})
+        task = self.env['connect.task'].sudo().create({
+            'queue_id': self.queue.id, 'caller_sid': 'CAoffered', 'state': 'pending'})
+        return self.env['connect.task.reservation'].sudo().create({
+            'task_id': task.id, 'agent_id': agent.id,
+            'timeout_at': fields.Datetime.now() + timedelta(seconds=30)})
+
+    def test_signed_agent_answer_joins_until_the_caller_is_gone(self):
+        reservation = self._offer()
+        path = '/voicetel/webhook/queue/agent/%d' % reservation.id
+        response = self._post(path, {'CallSid': 'CAagent'})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('>%s</Conference>' % reservation.task_id.conference_name, response.text)
+        reservation.task_id.state = 'abandoned'
+        self.env.flush_all()
+        response = self._post(path, {'CallSid': 'CAagent'})
+        self.assertTrue(response.text.endswith('<Response><Hangup /></Response>'))
+
+    def test_wrongly_signed_agent_answer_is_refused(self):
+        with self.assertLogs('odoo.addons.connect_voicetel.models.carrier', 'ERROR'):
+            response = self._post('/voicetel/webhook/queue/agent/%d' % self._offer().id,
+                                  {'CallSid': 'CAforged'}, key='other-key')
+        self.assertIn('Invalid VoiceTel request!', response.text)
+        self.assertNotIn('Conference', response.text)
 
     def test_mute_events_are_acknowledged_without_effect(self):
         with patch.object(type(self.env['connect.task']), 'on_carrier_event') as handled:

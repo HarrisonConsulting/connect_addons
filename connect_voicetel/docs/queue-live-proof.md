@@ -34,10 +34,10 @@ the commit's task record.
 |---|---|---|---|
 | P1 | Place one inbound call; replay one captured request with a changed field | The call is accepted; the replay gets "Invalid VoiceTel request!" and an ERROR line | (signature: already on) |
 | P2 | Call the DID with no agent ready | The caller hears "next in line" and a 20-second pause, then the same again: the conference `waitUrl` is posted, accepts `Say`, `Pause` and `Redirect`, and is posted with the caller's own `CallSid` | `park`, `hold_loop` |
-| P3 | Make one agent ready while the caller holds | The agent's phone rings showing the caller's number; the room's status callbacks carry `FriendlyName` and `ConferenceSid`; a participant update addressed by that `ConferenceSid` succeeds | `offer_leg`, `bridge_winner` |
-| P4 | Both agents ready; the second answers after the first | The first agent talks to the caller; the second leg is ended or removed and the caller and the first agent stay bridged | `drop_loser`, `cancel_leg` |
+| P3 | Make one agent ready while the caller holds | The agent's phone rings showing the caller's number; the answered leg posts to `queue/agent/<id>` only after the answer and joins from what that returns; the room's status callbacks carry `FriendlyName` and `ConferenceSid`; a participant update addressed by that `ConferenceSid` succeeds | `offer_leg`, `bridge_winner` |
+| P4 | Both agents ready and answering in the same instant; repeat with the second a few seconds after the first | The first agent talks to the caller; the second leg is removed from the room, or hung up without joining when it answers later, and the caller and the first agent stay bridged | `drop_loser`, `cancel_leg` |
 | P5 | Both ready; nobody answers until the offer times out | Both legs end (`Status=canceled` on a ringing leg) and the caller is offered again | `cancel_leg` |
-| P6 | Caller hangs up while an agent's phone rings | The task is abandoned and the ringing phone stops | — |
+| P6 | Caller hangs up while an agent's phone rings | The task is abandoned and the ringing phone stops. Repeat with the agent answering at the moment the caller hangs up: the agent's leg ends, and no agent stays alone in a new room | — |
 | P7 | Let the caller hold past 60 seconds | The caller is moved out of the room, hears the voicemail prompt and the beep, and the message is filed on the call | (`redirect_leg`, `voicemail`: already on) |
 | P8 | A supervisor listens to a connected call | The supervisor hears both sides and is not heard | `supervise_listen`, `unsupervise` |
 | P9 | A supervisor barges | All three hear each other | `supervise_barge` |
@@ -66,6 +66,8 @@ them on VoiceTel:
   agent leg (P4, P5).
 - Call status callbacks spell `canceled` and `completed` or the alternate
   forms the carrier maps (`cancelled`, `complete`) (P5, P6).
+- The `Redirect` in an agent call's document is followed when the agent
+  answers, not when the call is placed (P3, P6).
 - Agent legs join with `endConferenceOnExit=false`, so removing a loser never
   ends the room, and the winner's hangup ends the room through REST (P4, P10).
 - `From` on the REST call is shown as the caller's number on the agent's phone

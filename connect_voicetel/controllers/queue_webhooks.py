@@ -62,6 +62,25 @@ class VoiceTelQueueController(Controller):
                 q_id, params.get('CallSid'))
             return self._render(env, HOLD_FALLBACK)
 
+    @route('/voicetel/webhook/queue/agent/<int:reservation_id>', methods=['POST'],
+           type='http', auth='public', csrf=False)
+    def agent_answer(self, reservation_id, **kw):
+        """An offered agent answered: join the caller's room, or hang up
+        when the caller is no longer holding for this agent."""
+        if not self._signed():
+            return INVALID
+        env = self._env()
+        try:
+            reservation = env['connect.task.reservation'].sudo().browse(
+                reservation_id).exists()
+            return env['connect.carrier'].sudo()._voicetel_agent_answer(reservation)
+        except Exception as exc:
+            reraise_if_concurrency_retry(exc)
+            _logger.exception(
+                'voicetel agent_answer failed for reservation=%s CallSid=%s',
+                reservation_id, kw.get('CallSid'))
+            return self._render(env, (neutral.Hangup(),))
+
     @route('/voicetel/webhook/queue/room_status', methods=['POST'],
            type='http', auth='public', csrf=False)
     def room_status(self, **kw):

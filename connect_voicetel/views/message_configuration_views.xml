@@ -26,13 +26,9 @@
                             <field name="destination" string="Destination"/>
                         </group>
                     </group>
-                    <notebook>
-                        <page name="provider" string="Provider">
-                            <group string="Default Values">
-                                <field name="default_values" nolabel="1" colspan="2"/>
-                            </group>
-                        </page>
-                    </notebook>
+                    <group name="defaults" string="Default Values">
+                        <field name="default_values" nolabel="1" colspan="2"/>
+                    </group>
                 </sheet>
             </form>
         </field>

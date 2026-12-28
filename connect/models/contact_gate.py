@@ -5,6 +5,7 @@ import hashlib
 import logging
 import os
 import secrets
+from datetime import timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from markupsafe import Markup, escape
@@ -20,6 +21,7 @@ from ..tools.contact_contract import (
     get_code, honour_rows, normalize_destination, open_admission,
     saved_lock_timeout, unregistered_code_raises,
 )
+from ..tools.cron import wake_cron
 from .contact_category_map import METHOD_CATEGORIES
 
 _logger = logging.getLogger(__name__)
@@ -613,11 +615,13 @@ class ContactGate(models.AbstractModel):
             _logger.error('%s contact decisions are unsealed after %s minutes.', late, UNSEALED_ALERT_MINUTES)
         cr.execute("SELECT DISTINCT company_id, chain FROM connect_contact_decision WHERE chain_seq IS NULL")
         hashed = self.env['connect.contact.decision']._ledger_hashed_fields
+        skipped = False
         for company_id, chain in cr.fetchall():
             cr.execute(
                 "SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))",
                 ['connect.contact.ledger:%s:%s' % (company_id, chain)])
             if not cr.fetchone()[0]:
+                skipped = True
                 continue
             cr.execute(
                 "SELECT chain_seq, row_hash FROM connect_contact_decision "
@@ -638,6 +642,9 @@ class ContactGate(models.AbstractModel):
                     "sealed_at = now() at time zone 'utc' WHERE id = %s",
                     [seq, prev or None, row_hash, row['id']])
                 prev = row_hash
+        if skipped:
+            wake_cron(self.env, 'connect.cron_contact_seal_ledger',
+                      fields.Datetime.now() + timedelta(minutes=1))
         return True
 
     # ------------------------------------------------------------------

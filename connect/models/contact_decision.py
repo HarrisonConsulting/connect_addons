@@ -7,6 +7,7 @@ from odoo.exceptions import UserError
 from ..tools.contact_contract import (
     CATEGORIES, CHANNELS, PATHS, STAGES, get_code, ledger_append, ledger_append_open,
 )
+from ..tools.cron import wake_cron
 
 _logger = logging.getLogger(__name__)
 
@@ -140,6 +141,15 @@ class ContactDecision(models.Model):
     prev_hash = fields.Char(help='Hash of the previous sealed row.')
     row_hash = fields.Char(help='Hash of this row and the previous hash.')
     sealed_at = fields.Datetime(help='When the seal cron chained this row.')
+
+    _unsealed_idx = models.Index("(company_id, chain, id) WHERE chain_seq IS NULL")
+    _chain_head_idx = models.Index("(company_id, chain, chain_seq) WHERE chain_seq IS NOT NULL")
+
+    @api.model
+    def _append(self, vals_list):
+        records = super()._append(vals_list)
+        wake_cron(self.env, 'connect.cron_contact_seal_ledger')
+        return records
 
     def as_dict(self):
         self.ensure_one()

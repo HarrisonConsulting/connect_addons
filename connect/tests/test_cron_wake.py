@@ -7,10 +7,10 @@ from odoo import fields
 from odoo.tests import TransactionCase, tagged
 
 from ..tools.cron import wake_cron
+from .common_contact import ContactCommon
 
 
-@tagged('post_install', '-at_install')
-class TestCronWake(TransactionCase):
+class CronWakeCase(TransactionCase):
 
     def _cron(self, xmlid):
         cron = self.env.ref(xmlid).sudo()
@@ -24,6 +24,10 @@ class TestCronWake(TransactionCase):
     def _new_triggers(self, xmlid, before):
         return self._triggers(xmlid) - before
 
+
+@tagged('post_install', '-at_install')
+class TestCronWake(CronWakeCase):
+
     def test_wake_schedules_now_or_at_a_time(self):
         xmlid = 'connect.cron_redact_recordings'
         before = self._triggers(xmlid)
@@ -36,3 +40,13 @@ class TestCronWake(TransactionCase):
 
     def test_wake_of_an_unknown_cron_does_nothing(self):
         wake_cron(self.env, 'connect.no_such_cron')
+
+
+@tagged('post_install', '-at_install')
+class TestContactSealWake(ContactCommon, CronWakeCase):
+
+    def test_a_written_decision_wakes_the_seal_cron(self):
+        xmlid = 'connect.cron_contact_seal_ledger'
+        before = self._triggers(xmlid)
+        self.gate._decide(self.request())
+        self.assertTrue(self._new_triggers(xmlid, before))

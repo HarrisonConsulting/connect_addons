@@ -1,4 +1,5 @@
 # Tests for connect_voicetel module.
+from . import test_call_price
 from . import test_callflow
 from . import test_channel_exten_number
 from . import test_exten

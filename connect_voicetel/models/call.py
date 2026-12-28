@@ -43,6 +43,10 @@ class Call(models.Model):
         string='VoiceTel Price Fetched', default=False, readonly=True,
         help='Indicates if the call price has been fetched from the VoiceML API'
     )
+    voicetel_price_checked_at = fields.Datetime(
+        string='VoiceTel Price Checked', readonly=True, copy=False,
+        help='When the VoiceML API was last asked for the price of this call.'
+    )
 
     def _widget_tool_claim(self):
         """A row with a voicetel_call_sid was on VoiceTel: the reader's first VoiceTel row."""
@@ -195,7 +199,9 @@ class Call(models.Model):
     def voicetel_fetch_call_prices_batch(self):
         """Cron job: fetch prices for finished calls that have none yet.
 
-        A run reads at most 50 calls, newest first, and stops after 30 seconds.
+        A run reads at most 50 calls and stops after 30 seconds. Calls never
+        asked about come first, newest first, then those asked about longest
+        ago, so calls without a price cannot hold the batch.
         """
         if not self.env['connect.settings'].sudo().get_param(
             'voicetel_fetch_call_prices'
@@ -212,7 +218,7 @@ class Call(models.Model):
                     fields.Datetime.now() - timedelta(days=30),
                 ),
             ],
-            order='id desc',
+            order='voicetel_price_checked_at asc nulls first, id desc',
             limit=50,
         )
         deadline = time.monotonic() + 30
@@ -222,6 +228,7 @@ class Call(models.Model):
             try:
                 if self._voicetel_fetch_call_price(call, call.voicetel_call_sid):
                     call.write({'voicetel_is_price_fetched': True})
+                call.write({'voicetel_price_checked_at': fields.Datetime.now()})
             except Exception as e:
                 logger.error(
                     'Error fetching price for call %s: %s', call.id, e

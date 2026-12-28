@@ -8,6 +8,7 @@ from dateutil.relativedelta import relativedelta
 from markupsafe import Markup
 
 from odoo import _, api, fields, models
+from odoo.addons.connect.tools.cron import wake_cron
 from odoo.exceptions import AccessError, UserError
 
 from ..compliance import engine
@@ -563,9 +564,7 @@ class ProvisioningRequest(models.Model):
         return True
 
     def _trigger_submit(self):
-        cron = self.sudo().env.ref('connect_provisioning.ir_cron_submit', raise_if_not_found=False)
-        if cron:
-            cron._trigger()
+        wake_cron(self.env, 'connect_provisioning.ir_cron_submit')
 
     def action_cancel(self):
         for request in self._plan():

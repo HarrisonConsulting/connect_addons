@@ -2,6 +2,7 @@ import logging
 import re
 
 from odoo import api, fields, models
+from odoo.addons.connect.tools.cron import wake_cron
 from odoo.exceptions import UserError
 from odoo.tools import html2plaintext
 
@@ -97,9 +98,7 @@ class ConnectNotificationText(models.Model):
 
     @api.model
     def _trigger_send(self):
-        cron = self.env.ref('connect_notifications.cron_send_notification_texts', raise_if_not_found=False)
-        if cron:
-            cron.sudo()._trigger()
+        wake_cron(self.env, 'connect_notifications.cron_send_notification_texts')
 
     @api.model
     def _plain(self, html):

@@ -1,6 +1,6 @@
 {
     'name': 'Connect Notifications',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.0.1',
     'category': 'Phone',
     'summary': 'Receive Odoo notifications and calendar reminders as text messages through Connect',
     'description': """

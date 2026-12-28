@@ -4,6 +4,7 @@ import secrets
 import time
 
 from odoo import _, api, fields, models
+from odoo.addons.connect.tools.cron import wake_cron
 from odoo.exceptions import AccessError, UserError, ValidationError
 from ..tools import dial_policy
 from ..tools.client import SCRIPT_GET_BUDGET, ProviderError, call_uuid
@@ -485,9 +486,8 @@ class Intent(models.Model):
             self._look_at_call()
 
     def _look_at_call(self, seconds=0):
-        cron = self.env.ref('connect_apidaze.cron_poll_calls', raise_if_not_found=False)
-        if cron:
-            cron.sudo()._trigger(fields.Datetime.now() + timedelta(seconds=seconds))
+        wake_cron(self.env, 'connect_apidaze.cron_poll_calls',
+                  fields.Datetime.now() + timedelta(seconds=seconds))
 
     def _admit_fetch(self, sid, ending):
         """Under the row lock: the client this fetch may use for one GET, or None for none."""

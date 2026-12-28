@@ -1,6 +1,6 @@
 {
     'name': 'Connect Numbers and Texting',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.0.1',
     'category': 'Phone',
     'summary': 'Get phone numbers and register for texting, behind a compliance check',
     'description': """

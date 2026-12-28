@@ -1,6 +1,6 @@
 {
     'name': 'Connect APIdaze',
-    'version': '19.0.3.5.2',
+    'version': '19.0.3.5.3',
     'summary': 'Rings your SIP phone, then the number you dial. Calls to your numbers ring the person assigned.',
     'author': 'Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',

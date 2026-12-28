@@ -4,6 +4,7 @@ import secrets
 import time
 
 from odoo import api, fields, models
+from odoo.addons.connect.tools.cron import wake_cron
 from odoo.exceptions import AccessError, UserError, ValidationError
 from ..tools import words
 from ..tools.client import SCRIPT_GET_BUDGET, Client, ProviderError
@@ -686,9 +687,7 @@ class Inbound(models.Model):
 
     def _look_at(self, when=None):
         """Have the look cron run at WHEN, or soon. It runs on the cron's own minute."""
-        cron = self.env.ref('connect_apidaze.cron_poll_calls', raise_if_not_found=False)
-        if cron:
-            cron.sudo()._trigger(when)
+        wake_cron(self.env, 'connect_apidaze.cron_poll_calls', when)
 
     def _caller_partner(self, user):
         """The contact USER's own access finds for the caller, as (id, name), or (False, '')."""
@@ -890,9 +889,7 @@ class Inbound(models.Model):
             return
         if not self.untrusted_ending:
             self.untrusted_ending = ending
-        cron = self.env.ref('connect_apidaze.cron_poll_calls', raise_if_not_found=False)
-        if cron:
-            cron.sudo()._trigger()
+        wake_cron(self.env, 'connect_apidaze.cron_poll_calls')
 
     # The history
     def _close(self, ending):

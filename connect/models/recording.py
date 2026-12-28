@@ -446,6 +446,7 @@ class Recording(models.Model):
             ('redaction_state', 'in', ('pending', 'failed')),
             '|', ('redaction_next_at', '=', False), ('redaction_next_at', '<=', now),
         ], order='redaction_next_at, id', limit=limit)
+        out_of_time = False
         for rec in todo:
             try:
                 with self.env.cr.savepoint():
@@ -462,8 +463,9 @@ class Recording(models.Model):
                     logger.warning(
                         'Could not record the silencing failure for %s %s', self._name, rec.id)
             if not self.env['ir.cron']._commit_progress(1):
+                out_of_time = True
                 break
-        if len(todo) == limit:
+        if out_of_time or len(todo) == limit:
             wake_cron(self.env, 'connect.cron_redact_recordings',
                       fields.Datetime.now() + timedelta(minutes=1))
         if any(todo.exists().mapped('transcription_pending')):

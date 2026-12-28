@@ -2,6 +2,7 @@
 """Connect crons run when their work arrives."""
 
 from datetime import timedelta
+from unittest.mock import patch
 
 from odoo import fields
 from odoo.tests import TransactionCase, tagged
@@ -80,6 +81,18 @@ class TestRecordingWake(CronWakeCase):
         recording._redaction_failed('No audio to silence yet')
         self.assertEqual(
             self._new_triggers(xmlid, before).mapped('call_at'), [recording.redaction_next_at])
+
+    def test_silencing_cut_short_by_the_time_budget_wakes_the_cron(self):
+        xmlid = 'connect.cron_redact_recordings'
+        recordings = self._recording() + self._recording()
+        recordings.with_context(recording_redaction=True).write(
+            {'redaction_state': 'pending', 'redaction_next_at': False})
+        before = self._triggers(xmlid)
+        with patch.object(type(recordings), '_redact_stored_audio', autospec=True), \
+                patch.object(type(self.env['ir.cron']), '_commit_progress',
+                             autospec=True, return_value=0.0):
+            self.env['connect.recording']._cron_redact_recordings()
+        self.assertTrue(self._new_triggers(xmlid, before))
 
 
 @tagged('post_install', '-at_install')

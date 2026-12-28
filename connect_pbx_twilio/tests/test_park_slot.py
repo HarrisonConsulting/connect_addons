@@ -70,6 +70,38 @@ class TestParkCall(TwilioParkCase):
         self.assertEqual(slot.conference_name, 'park-1')
         self.assertEqual(slot.parked_by.id, self.env.user.id)
 
+    def _parked_twiml(self, slot_number, default_url):
+        """The TwiML a parked caller's leg is moved onto, with no Park Hold
+        Music and `default_url` as the Default Hold Music URL."""
+        self.env['connect.settings'].sudo().set_param('park_hold_music_audio_id', False)
+        self.env['ir.config_parameter'].sudo().set_param(
+            'connect.default_hold_music_url', default_url)
+        call = self._create_test_call(direction='incoming', status='in-progress')
+        user_ch, other_ch = self._make_channels(call)
+        mock_client = MagicMock()
+        with patch.object(
+            self.env['connect.settings'].__class__, 'get_client',
+            return_value=mock_client,
+        ), patch.object(
+            self.env['connect.call'].__class__, '_find_call_channels',
+            return_value=(call, user_ch, other_ch),
+        ), patch.object(
+            self.env['connect.settings'].__class__, 'connect_reload_view',
+        ):
+            result = self.env['connect.park_slot'].park_call('CAxxx', str(slot_number))
+        self.assertTrue(result['success'])
+        mock_client.calls.assert_called_once_with(other_ch.sid)
+        return mock_client.calls.return_value.update.call_args.kwargs['twiml']
+
+    def test_park_call_waits_on_the_default_hold_music(self):
+        twiml = self._parked_twiml(2, 'https://hold.example/default.mp3')
+        self.assertIn('waitUrl="https://hold.example/default.mp3"', twiml)
+
+    def test_park_call_without_hold_music_leaves_twilio_its_own(self):
+        twiml = self._parked_twiml(3, '')
+        self.assertIn('park-3', twiml)
+        self.assertNotIn('waitUrl', twiml)
+
     @mute_logger('odoo.addons.connect_pbx.models.park_slot')
     def test_park_call_twilio_error(self):
         """Returns error when Twilio API call raises an exception."""

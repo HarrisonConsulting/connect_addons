@@ -128,10 +128,11 @@ class ParkSlot(models.Model):
         return self.env['connect.settings'].sudo().get_param('rest_provider')
 
     def _hold_music_url(self):
-        """The media URL a parked caller hears: the park hold music audio,
-        else the default hold music, else None for the carrier's own."""
+        """The media URL a parked caller hears: the Park Hold Music audio,
+        else the Default Hold Music URL a holding queue caller also falls
+        back to, else None for the carrier's own."""
         settings = self.env['connect.settings'].sudo()
-        hold_audio = settings.park_hold_music_audio_id
+        hold_audio = settings.get_param('park_hold_music_audio_id')
         # A spoken audio has no media URL, so it cannot loop as hold music.
         return ((hold_audio and hold_audio.get_play_url())
                 or settings.get_param('default_hold_music_url') or None)

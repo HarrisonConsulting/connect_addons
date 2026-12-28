@@ -361,3 +361,45 @@ class TestGetParkedCalls(ConnectTestCase):
         self.assertEqual(entry['call_id'], call.id)
         self.assertTrue(entry['parked_at'])  # ISO timestamp string
         self.assertIn('park_duration', entry)
+
+
+@tagged('post_install', '-at_install')
+class TestParkHoldMusic(ConnectTestCase):
+    """A parked caller hears the Park Hold Music, else the Default Hold Music
+    URL a holding queue caller also falls back to, else the carrier's own."""
+
+    PARKED = 'https://hold.example/park.mp3'
+    DEFAULT = 'https://hold.example/default.mp3'
+
+    def setUp(self):
+        super().setUp()
+        self.slot = self._ensure_park_slot(1)
+        self.settings = self.env['connect.settings'].sudo()
+        self.audio = self.env['connect.audio'].create({
+            'name': 'Park hold loop',
+            'source': 'external_url',
+            'static_url': self.PARKED,
+        })
+
+    def _configure(self, park_audio, default_url):
+        self.settings.set_param('park_hold_music_audio_id', park_audio.id if park_audio else False)
+        self.env['ir.config_parameter'].sudo().set_param(
+            'connect.default_hold_music_url', default_url)
+
+    def test_the_park_hold_music_plays_first(self):
+        self._configure(self.audio, self.DEFAULT)
+        with patch.object(type(self.audio), 'get_play_url', return_value=self.PARKED):
+            self.assertEqual(self.slot._hold_music_url(), self.PARKED)
+
+    def test_a_spoken_park_audio_falls_back_to_the_default(self):
+        self._configure(self.audio, self.DEFAULT)
+        with patch.object(type(self.audio), 'get_play_url', return_value=None):
+            self.assertEqual(self.slot._hold_music_url(), self.DEFAULT)
+
+    def test_without_park_hold_music_the_default_plays(self):
+        self._configure(None, self.DEFAULT)
+        self.assertEqual(self.slot._hold_music_url(), self.DEFAULT)
+
+    def test_with_neither_the_carrier_plays_its_own(self):
+        self._configure(None, '')
+        self.assertIsNone(self.slot._hold_music_url())

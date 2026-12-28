@@ -41,13 +41,16 @@ class ConnectCarrier(models.AbstractModel):
         if announcement:
             response.say(announcement, voice=ANNOUNCE_VOICE)
         dial = Dial()
-        # Without a waitUrl Twilio plays its own hold music.
+        # Without a waitUrl Twilio plays its own hold music. Twilio POSTs to a
+        # waitUrl unless told otherwise, and a media URL answers GET.
+        hold_music = slot._hold_music_url()
         dial.conference(
             slot.conference_name,
             startConferenceOnEnter=True,
             endConferenceOnExit=False,
             beep=False,
-            waitUrl=slot._hold_music_url(),
+            waitUrl=hold_music,
+            waitMethod='GET' if hold_music else None,
         )
         response.append(dial)
         client = self.env['connect.settings'].get_client()

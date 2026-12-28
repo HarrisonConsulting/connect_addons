@@ -96,11 +96,13 @@ class TestParkCall(TwilioParkCase):
     def test_park_call_waits_on_the_default_hold_music(self):
         twiml = self._parked_twiml(2, 'https://hold.example/default.mp3')
         self.assertIn('waitUrl="https://hold.example/default.mp3"', twiml)
+        self.assertIn('waitMethod="GET"', twiml)
 
     def test_park_call_without_hold_music_leaves_twilio_its_own(self):
         twiml = self._parked_twiml(3, '')
         self.assertIn('park-3', twiml)
         self.assertNotIn('waitUrl', twiml)
+        self.assertNotIn('waitMethod', twiml)
 
     @mute_logger('odoo.addons.connect_pbx.models.park_slot')
     def test_park_call_twilio_error(self):

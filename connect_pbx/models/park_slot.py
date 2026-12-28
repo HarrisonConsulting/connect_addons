@@ -6,6 +6,8 @@ from datetime import timedelta
 from odoo import fields, models, api
 from odoo.exceptions import UserError, ValidationError
 
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
+
 logger = logging.getLogger(__name__)
 
 
@@ -130,12 +132,23 @@ class ParkSlot(models.Model):
     def _hold_music_url(self):
         """The media URL a parked caller hears: the Park Hold Music audio,
         else the Default Hold Music URL a holding queue caller also falls
-        back to, else None for the carrier's own."""
+        back to, else None for the carrier's own. The carrier fetches it
+        with GET."""
         settings = self.env['connect.settings'].sudo()
         hold_audio = settings.get_param('park_hold_music_audio_id')
-        # A spoken audio has no media URL, so it cannot loop as hold music.
-        return ((hold_audio and hold_audio.get_play_url())
-                or settings.get_param('default_hold_music_url') or None)
+        url = None
+        if hold_audio:
+            # A spoken audio has no media URL, so it cannot loop as hold
+            # music. Audio that fails to render falls back the same way, so
+            # the music never stops a call from parking.
+            try:
+                with self.env.cr.savepoint():
+                    url = hold_audio.get_play_url()
+            except Exception as exc:
+                reraise_if_concurrency_retry(exc)
+                logger.exception('park: hold music audio %s could not be rendered',
+                                 hold_audio.id)
+        return url or settings.get_param('default_hold_music_url') or None
 
     def _park_announcement(self):
         """What the caller hears as they are parked, or None."""

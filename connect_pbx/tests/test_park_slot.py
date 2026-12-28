@@ -396,6 +396,13 @@ class TestParkHoldMusic(ConnectTestCase):
         with patch.object(type(self.audio), 'get_play_url', return_value=None):
             self.assertEqual(self.slot._hold_music_url(), self.DEFAULT)
 
+    def test_a_park_audio_that_fails_to_render_falls_back_to_the_default(self):
+        self._configure(self.audio, self.DEFAULT)
+        with patch.object(type(self.audio), 'get_play_url',
+                          side_effect=ValidationError('No API URL')), \
+                self.assertLogs('odoo.addons.connect_pbx.models.park_slot', level='ERROR'):
+            self.assertEqual(self.slot._hold_music_url(), self.DEFAULT)
+
     def test_without_park_hold_music_the_default_plays(self):
         self._configure(None, self.DEFAULT)
         self.assertEqual(self.slot._hold_music_url(), self.DEFAULT)

@@ -8,7 +8,7 @@ Everything a call says and keeps: the audio library and text-to-speech voices, v
 
 ## Layer and depends
 
-Layer: **Device**. Installs by itself when its dependencies are installed.
+Layer: **Device**. Installs by itself with `connect`, whatever the carrier: the queue reads its prompts and wait music from the audio fields declared here, and its voicemail inbox lists every carrier's voicemail calls.
 
 Depends on `connect`. `connect_pbx_twilio` attaches it to Twilio routing and installs by itself when `connect_twilio` is present.
 

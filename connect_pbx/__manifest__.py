@@ -7,18 +7,25 @@
     'website': 'https://www.harrison.consulting',
     'license': 'Other proprietary',
     'category': 'Phone',
-    'summary': 'Audio library, voicemail, parking and scheduling layer for Connect',
+    'summary': 'Audio library, voicemail, parking, presence and schedules for every Connect carrier; installs with Connect',
     'description': """
 The Harrison Consulting layer of the Connect telephony suite: the audio
 library and its TTS abstraction, voices and cached utterances, voicemail
-boxes and stages, call parking, message conversations, business-hours
-schedule rules, and the in-app documentation browser.
+boxes and stages, call parking, queue presence, message conversations,
+business-hours schedule rules, and the in-app documentation browser.
 
 Provider modules supply routing — numbers, callflows, extensions. This
 module owns everything a call SAYS and everything it leaves behind, the
 prompts of every queue and campaign included. A bridge module per provider
 attaches those to the provider's routing records and carries call park
 over the provider.
+
+It installs with Connect itself, whatever the carrier. Nothing here assumes
+a carrier: the queue reads its prompts and wait music from the audio
+fields declared here, and the voicemail inbox here lists every carrier's
+voicemail calls, so a database on VoiceTel alone needs it as much as one on
+Twilio. Park and its timeout cron act only on a parked call, which only a
+carrier that parks can place.
     """,
     'depends': ['connect'],
     'data': [
@@ -63,8 +70,9 @@ over the provider.
     },
     'installable': True,
     'application': False,
-    # connect's routing methods read the audio fields declared here, so the
-    # two are never usefully installed apart.
+    # Installs with connect alone: connect's queue and routing read the audio
+    # fields declared here for every carrier, so the two are never usefully
+    # installed apart.
     'auto_install': True,
     'post_init_hook': 'post_init_hook',
 }

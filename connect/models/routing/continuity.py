@@ -16,10 +16,25 @@ the module that declares the value (odoo/orm/fields_selection.py:179-197,
 written by ir_model.py:1620-1626), so they gain a `connect.` xmlid; the old
 provider one is then not loaded, and `_process_end` drops only that xmlid
 because the record has another (ir_model.py:2710-2718).
+
+The guarantee holds at the end-migration, which Odoo runs before
+`_process_end` (odoo/modules/loading.py, STEP 3.5 before STEP 4), so it
+covers the state before `_process_end`. A field or selection row with a
+loaded xmlid survives `_process_end`, which removes only records left
+without one; a provider record whose data no module loads any more can
+still be removed there, after the row counts were compared.
+
+Every check raises, so `python -O` cannot strip it.
 """
 from odoo.modules.registry import Registry
 
 STASH = 'connect_routing_continuity'
+
+
+def _require(condition, message, *args):
+    """Fail the upgrade with `message % args` unless `condition` holds."""
+    if not condition:
+        raise AssertionError(message % args)
 
 
 def _table(model):
@@ -57,7 +72,7 @@ def _snapshot(cr, moved):
         rows.append(('count', model, table, _count(cr, table)))
         for name in names:
             row = _field_row(cr, model, name)
-            assert row, 'ir_model_fields row missing for %s.%s' % (model, name)
+            _require(row, 'ir_model_fields row missing for %s.%s', model, name)
             field_id, ttype, relation_table = row
             rows.append(('field', model, name, field_id))
             if ttype == 'many2many' and relation_table:
@@ -88,12 +103,13 @@ def stash(cr, module, moved):
 
 
 def verify(cr, module):
-    """Fail the upgrade unless every fact `stash()` recorded for `module` still holds."""
+    """Fail the upgrade unless every fact `stash()` recorded for `module` still
+    holds at the end-migration, before Odoo's `_process_end`."""
     cr.execute('SELECT to_regclass(%s)', [STASH])
-    assert cr.fetchone()[0], '%s missing: the pre-migration of %s did not run' % (STASH, module)
+    _require(cr.fetchone()[0], '%s missing: the pre-migration of %s did not run', STASH, module)
     cr.execute('SELECT kind, model, key, value FROM %s WHERE module = %%s' % STASH, [module])
     before = cr.fetchall()
-    assert before, 'no stashed state for %s' % module
+    _require(before, 'no stashed state for %s', module)
     loaded = Registry(cr.dbname).loaded_xmlids
 
     def live_xmlid(res_model, res_id):
@@ -105,20 +121,20 @@ def verify(cr, module):
 
     for kind, model, key, value in before:
         if kind == 'column':
-            assert key in _columns(cr, _table(model)), 'column %s.%s lost' % (_table(model), key)
+            _require(key in _columns(cr, _table(model)), 'column %s.%s lost', _table(model), key)
         elif kind == 'count':
             now = _count(cr, key)
-            assert now == value, 'row count of %s changed: %s -> %s' % (key, value, now)
+            _require(now == value, 'row count of %s changed: %s -> %s', key, value, now)
         elif kind == 'field':
             row = _field_row(cr, model, key)
-            assert row and row[0] == value, 'ir_model_fields row of %s.%s changed: %s -> %s' % (
-                model, key, value, row and row[0])
-            assert live_xmlid('ir.model.fields', value), 'no loaded xmlid on field %s.%s' % (model, key)
+            _require(row and row[0] == value, 'ir_model_fields row of %s.%s changed: %s -> %s',
+                     model, key, value, row and row[0])
+            _require(live_xmlid('ir.model.fields', value), 'no loaded xmlid on field %s.%s', model, key)
         elif kind == 'selection':
             cr.execute('SELECT 1 FROM ir_model_fields_selection WHERE id = %s', [value])
-            assert cr.fetchone(), 'selection row %s of %s lost' % (key, model)
-            assert live_xmlid('ir.model.fields.selection', value), 'no loaded xmlid on selection %s of %s' % (
-                key, model)
+            _require(cr.fetchone(), 'selection row %s of %s lost', key, model)
+            _require(live_xmlid('ir.model.fields.selection', value),
+                     'no loaded xmlid on selection %s of %s', key, model)
     cr.execute('DELETE FROM %s WHERE module = %%s' % STASH, [module])
     cr.execute('SELECT count(*) FROM %s' % STASH)
     if not cr.fetchone()[0]:

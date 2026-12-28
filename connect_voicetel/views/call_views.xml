@@ -14,8 +14,8 @@
                 <page name="voicetel" string="VoiceTel" invisible="not voicetel_call_sid or not voicetel_is_price_fetched"
                       groups="connect.group_admin">
                     <group>
-                        <field name="voicetel_price"/>
-                        <field name="voicetel_price_unit"/>
+                        <field name="voicetel_price" string="Call price"/>
+                        <field name="voicetel_price_unit" string="Currency"/>
                     </group>
                 </page>
                 <page name="voicetel_reference" string="VoiceTel diagnostics" invisible="not voicetel_call_sid"

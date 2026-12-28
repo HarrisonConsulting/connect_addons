@@ -31,7 +31,8 @@ class Call(models.Model):
         help='VoiceML CallSid for fetching price information'
     )
     voicetel_price = fields.Float(
-        string='VoiceTel Call Price', readonly=True, digits=(10, 3)
+        string='VoiceTel Call Price', readonly=True, digits=(10, 3),
+        help='What VoiceTel charged for this call, in the currency beside it.'
     )
     voicetel_price_unit = fields.Char(
         string='VoiceTel Price Unit', readonly=True,

@@ -45,7 +45,12 @@
                             that will stop getting calls. The address for texts stays as it is: Connect sends it back unchanged.
                         </div>
                         <field name="callback_ready" readonly="1" invisible="not script_read"/>
-                        <div colspan="2" invisible="not script_read or not callback_ready">
+                        <field name="older_address" invisible="1"/>
+                        <div colspan="2" invisible="not older_address">
+                            Calls still arrive at an older web address. Tick the box and press Connect again to give
+                            the phone service the current one.
+                        </div>
+                        <div colspan="2" invisible="not script_read or not callback_ready or older_address">
                             Your plan is connected to this database. You can go on. If you want a new address, tick the box
                             and press Connect again: that retires the one in use now.
                         </div>

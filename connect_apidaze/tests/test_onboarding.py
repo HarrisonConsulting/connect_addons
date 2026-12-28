@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from lxml import etree
 
+from odoo.addons.connect.tools.callback_url import CALLBACK_URL
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import TransactionCase, new_test_user, tagged
 from odoo.tools import file_open
@@ -25,6 +26,7 @@ from .fixtures import live_database, record_call, shell_endpoints
 KEY = 'synthetic-deck-key'
 SECRET = 'synthetic-deck-secret'
 PUBLIC = 'https://odoo.invalid'
+MOVED = 'https://voice.invalid'
 SIP = 'agent5073@sip.connect.invalid'
 OTHER_SIP = 'agent5074@sip.connect.invalid'
 LISTED = '+12025550199'
@@ -460,6 +462,79 @@ class TestOnboarding(TransactionCase):
             with self.assertRaisesRegex(UserError, 'still open'):
                 deck.action_connect_script()
         self.assertFalse(self.fake.sent('PUT'))
+
+    # Moving the address.
+    def connected_then_moved(self):
+        """A connected plan at step 1, then given a callback address of its own: (deck, the bearer in use)."""
+        deck = self.deck()
+        self.type_credentials(deck)
+        self.connect(deck)
+        bearer = self.fake.sent('PUT')[0].body['url'].rsplit('/', 1)[-1]
+        self.parameters.set_param(CALLBACK_URL % 'apidaze', MOVED)
+        self.check_state = 'address'
+        return deck, bearer
+
+    def read_then_tick(self, deck):
+        deck.action_continue()
+        deck.write({'confirm_replace': True})
+
+    def held_hashes(self, config):
+        return config.sudo().callback_hash, config.sudo().script_readback_hash
+
+    def test_reading_an_older_address_leaves_the_line_up(self):
+        """Calls still arrive at the older address, so looking at it changes nothing and offers the move."""
+        deck, _bearer = self.connected_then_moved()
+        config = deck.config_id
+        before = self.held_hashes(config)
+        deck.action_continue()
+        self.assertTrue(config.callback_ready)
+        self.assertEqual(self.held_hashes(config), before)
+        self.assertEqual((deck.step, deck.older_address), ('1', True))
+        self.assertEqual(len(self.fake.sent('PUT')), 1)
+
+    def test_moving_the_address_keeps_the_bearer(self):
+        """Both addresses carry one bearer, so the line stays ready before, during and after the move."""
+        deck, bearer = self.connected_then_moved()
+        config = deck.config_id
+        self.read_then_tick(deck)
+        self.assertTrue(config.callback_ready)
+        self.check_state = 'ok'
+        deck.action_connect_script()
+        self.assertEqual(self.fake.sent('PUT')[-1].body, {
+            'url': '%s/connect_apidaze/xml/%d/%s' % (MOVED, config.id, bearer), 'sms_url': SMS_URL})
+        self.assertEqual(config.callback_hash, digest(bearer))
+        self.assertTrue(config.callback_ready)
+        self.assertFalse(deck.older_address)
+
+    def test_a_move_that_cannot_be_confirmed_keeps_the_line(self):
+        deck, _bearer = self.connected_then_moved()
+        config = deck.config_id
+        before = self.held_hashes(config)
+        self.read_then_tick(deck)
+        self.fake.script_put_fails = True
+        with self.assertRaisesRegex(UserError, 'the old address or the new one'):
+            deck.action_connect_script()
+        self.assertEqual(self.held_hashes(config), before)
+        self.assertTrue(config.callback_ready)
+
+    def test_a_move_the_phone_service_ignores_leaves_the_line_ready_at_the_older_address(self):
+        deck, bearer = self.connected_then_moved()
+        config = deck.config_id
+        self.read_then_tick(deck)
+        self.fake.script_put_ignored = True
+        deck.action_connect_script()
+        self.assertTrue(config.callback_ready)
+        self.assertEqual(config.callback_hash, digest(bearer))
+        self.assertEqual(config._read_account()[0], 'address')
+        self.assertEqual((deck.step, deck.older_address), ('1', True))
+
+    def test_the_address_does_not_move_while_calls_are_open(self):
+        deck, _bearer = self.connected_then_moved()
+        self.read_then_tick(deck)
+        with patch.object(type(deck.config_id), '_has_open_intents', return_value=True):
+            with self.assertRaisesRegex(UserError, 'still open'):
+                deck.action_connect_script()
+        self.assertEqual(len(self.fake.sent('PUT')), 1)
 
     def test_the_address_must_be_https(self):
         deck = self.deck()

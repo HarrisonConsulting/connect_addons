@@ -35,6 +35,8 @@ SCRIPT_WORDS = {
 SCRIPT_CHANGED = 'The connection changed after you read it, so nothing was changed. Read it again and check it.'
 SCRIPT_UNSURE = ('Connect could not confirm the change, so it kept what it had. The phone service may or may not have '
                  'taken it. Calls cannot use an address Connect did not keep. Read it again and try again.')
+SCRIPT_MOVE_UNSURE = ('Connect could not confirm the change. The phone service has either the old address or the new '
+                      'one, and calls reach this database on both. Read it again and try again.')
 SCRIPT_NOT_HTTPS = ('The public address of this database must start with https before it can be connected. '
                     'Set it under Connect in Settings.')
 SCRIPT_CALLS_OPEN = 'This application has calls that are still open. Its connection can change once those calls have finished.'
@@ -553,15 +555,18 @@ class Configuration(models.Model):
         base, url = self._script_base(), row['url']
         ours = bool(base and isinstance(url, str) and url.startswith(base)
                     and matches(url[len(base):], config.callback_hash))
-        config.write({'script_readback_hash': config.callback_hash if ours else False})
+        # Our bearer at an older address leaves the record alone: calls still arrive, and nothing new is proved.
+        if ours or not self._held_base(url):
+            config.write({'script_readback_hash': config.callback_hash if ours else False})
         return ours
 
     def _connect_script(self, seen):
-        """Point the carrier at a new address, resending the texting address it already holds.
+        """Point the carrier at this database's address, resending the texting address it already holds.
 
-        SEEN is the fingerprint of what the person looked at and confirmed. Returns the new address,
-        which is never stored, and what a read afterwards found, or None if that read failed. Only
-        an answer to that read makes this application connected.
+        SEEN is the fingerprint of what the person looked at and confirmed. An address the carrier holds
+        that carries our bearer elsewhere is moved and keeps the bearer; connecting again at the same
+        address replaces it. Returns the address sent, which is never stored, and what a read afterwards
+        found, or None if that read failed. Only an answer to that read makes this application connected.
         """
         self.ensure_one()
         client = self._script_client()
@@ -573,12 +578,17 @@ class Configuration(models.Model):
         row = self._read_script()
         if script_fingerprint(row) != seen:
             raise UserError(SCRIPT_CHANGED)
-        bearer = secrets.token_urlsafe(32)
+        held, bearer = self._held(row['url'])
+        # Moving to another address keeps the bearer, so both addresses reach this database throughout.
+        moving = bool(held and held != base)
+        if not moving:
+            bearer = secrets.token_urlsafe(32)
         try:
             client.update_external_script(row['id'], base + bearer, row['sms_url'])
         except ProviderError:
-            raise UserError(SCRIPT_UNSURE) from None
-        self.sudo().write({'callback_hash': digest(bearer), 'script_readback_hash': False})
+            raise UserError(SCRIPT_MOVE_UNSURE if moving else SCRIPT_UNSURE) from None
+        if not moving:
+            self.sudo().write({'callback_hash': digest(bearer), 'script_readback_hash': False})
         try:
             after = self._read_script()
         except UserError:
@@ -586,19 +596,23 @@ class Configuration(models.Model):
         self._note_script_readback(after)
         return base + bearer, after
 
-    def _held_base(self, url):
-        """The start of the address the carrier holds, up to our route and before the bearer, or an empty string.
+    def _held(self, url):
+        """(address up to our route, our bearer) from the address the carrier holds, or two empty strings.
 
-        Only an address that carries our bearer on our route counts: it is the one calls still come to.
+        Only an https address that carries our bearer on our route counts: it is the one calls still come to.
+        Keep the bearer in memory.
         """
         self.ensure_one()
         marker = ROUTE % self.id
-        if not isinstance(url, str) or marker not in url:
-            return ''
+        if not isinstance(url, str) or not url.startswith('https://') or marker not in url:
+            return '', ''
         head, tail = url.split(marker, 1)
-        if not matches(tail.split('?')[0].split('#')[0], self.sudo().callback_hash):
-            return ''
-        return head + marker if head.startswith('https://') else ''
+        bearer = tail.split('?')[0].split('#')[0]
+        return (head + marker, bearer) if matches(bearer, self.sudo().callback_hash) else ('', '')
+
+    def _held_base(self, url):
+        """The start of the address the carrier holds, up to our route and before the bearer, or an empty string."""
+        return self._held(url)[0]
 
     def _script_state(self, url):
         """'ok', 'address' or 'connection' from the address the carrier holds, judged by bearer and not host.

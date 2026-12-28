@@ -139,6 +139,8 @@ class ApidazeOnboarding(models.TransientModel):
     check_words = fields.Char(compute='_compute_account', string='The account check',
                               help='What the last check of your account found, in one sentence.')
     script_read = fields.Boolean(compute='_compute_account', help='Whether the address for calls has been read.')
+    older_address = fields.Boolean(
+        compute='_compute_account', help='Whether calls still arrive at an older web address of this database.')
     script_shown = fields.Char(compute='_compute_account', string='Calls on this account now go to',
                                help='With anything that looks like a secret hidden.')
     sms_shown = fields.Char(compute='_compute_account', string='Texts on this account go to',
@@ -244,6 +246,7 @@ class ApidazeOnboarding(models.TransientModel):
             item = (record.step_notes or {}).get('1') or {}
             record.check_words = item.get('note') or False
             record.script_read = bool(item.get('fingerprint'))
+            record.older_address = bool(item.get('older'))
             record.script_shown = item.get('script') or False
             record.sms_shown = item.get('sms') or False
 
@@ -375,7 +378,7 @@ class ApidazeOnboarding(models.TransientModel):
                 return False
             config._note_script_readback(row)
             details.update(script=shown_address(row['url']), sms=shown_address(row['sms_url']),
-                           fingerprint=script_fingerprint(row))
+                           fingerprint=script_fingerprint(row), older=config._script_state(row['url']) == 'address')
         return self._note_account(check, details)
 
     def _note_account(self, check, details):
@@ -383,7 +386,8 @@ class ApidazeOnboarding(models.TransientModel):
         config = self.config_id
         state, sentence = check
         details = dict(details, state=state)
-        done = bool(state in ACCOUNT_PASSING and config.callback_ready)
+        # An older address keeps the line up and keeps this step open, where Connect again moves it.
+        done = bool(state in ACCOUNT_PASSING and config.callback_ready and not details.get('older'))
         if done:
             self._read_numbers()
         self._record('1', 'checked' if done else ('read' if 'fingerprint' in details else 'failed'),
@@ -414,7 +418,8 @@ class ApidazeOnboarding(models.TransientModel):
             # The new address is read back, and the account is checked again by itself.
             self._note_account(self.config_id._check_account(), {
                 'entered_by': self.entered_by, 'script': shown_address(after['url']),
-                'sms': shown_address(after['sms_url']), 'fingerprint': script_fingerprint(after)})
+                'sms': shown_address(after['sms_url']), 'fingerprint': script_fingerprint(after),
+                'older': self.config_id._script_state(after['url']) == 'address'})
         return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
             'title': 'Your new address',
             'message': 'Connect already gave this address to the phone service, so you do not have to copy it '

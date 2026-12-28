@@ -42,11 +42,13 @@
                                 A voice agent answers calls to this number once the voice agent module is installed.
                             </div>
                         </group>
+                        <group name="number" string="Number">
+                            <field name="friendly_name" string="Name"/>
+                        </group>
                     </group>
                     <notebook>
                         <page name="provider" string="Provider">
                             <group>
-                                <field name="friendly_name" string="Name"/>
                                 <field name="is_ignored"/>
                                 <field name="sid" readonly="1" groups="base.group_no_one"/>
                             </group>

@@ -40,6 +40,9 @@
                                    invisible="destination != 'fs_fifo'"
                                    required="destination == 'fs_fifo'"/>
                         </group>
+                        <group name="number" string="Number">
+                            <field name="friendly_name" string="Name"/>
+                        </group>
                     </group>
                     <group name="hours">
                         <group string="Business Hours">
@@ -62,13 +65,6 @@
                                    required="closed_destination == 'fs_fifo'"/>
                         </group>
                     </group>
-                    <notebook>
-                        <page name="provider" string="Provider">
-                            <group>
-                                <field name="friendly_name" string="Name"/>
-                            </group>
-                        </page>
-                    </notebook>
                 </sheet>
             </form>
         </field>

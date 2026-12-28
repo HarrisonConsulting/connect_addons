@@ -35,11 +35,13 @@
                                    domain="[('share', '=', False), ('company_ids', 'in', company_id)]"/>
                             <field name="voicemail" string="Voicemail"/>
                         </group>
+                        <group name="number" string="Number">
+                            <field name="label" string="Name"/>
+                        </group>
                     </group>
                     <notebook>
                         <page name="provider" string="Provider">
                             <group>
-                                <field name="label" string="Name"/>
                                 <field name="config_id"/>
                                 <field name="company_id" groups="base.group_multi_company"/>
                                 <field name="listed"/>

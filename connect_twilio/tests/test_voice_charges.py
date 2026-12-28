@@ -58,6 +58,15 @@ class TestVoiceCharges(TwilioTestCommon):
         values.update(extra)
         return self.channels.create(values)
 
+    def test_a_scheduled_price_retry_wakes_the_cron_at_its_time(self):
+        leg = self._leg(None)
+        cron = self.env.ref('connect_twilio.fetch_call_prices').sudo()
+        Trigger = self.env['ir.cron.trigger'].sudo()
+        before = Trigger.search([('cron_id', '=', cron.id)])
+        leg._twilio_check_charge(fields.Datetime.now())
+        triggers = Trigger.search([('cron_id', '=', cron.id)]) - before
+        self.assertEqual(triggers.mapped('call_at'), [leg.twilio_charge_due])
+
     def test_terminal_callback_order_and_duplicate(self):
         root, child = key(), key()
         for sid, parent, amount in [(root, None, '-0.00750'), (child, root, '-0.00325')]:

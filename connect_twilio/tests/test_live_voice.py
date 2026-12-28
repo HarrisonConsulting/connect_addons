@@ -116,6 +116,14 @@ class TestLiveVoice(TwilioTestCommon):
         self.call.action_twilio_stop_live(token)
         return token
 
+    def test_a_reserved_session_wakes_the_cleanup_cron(self):
+        cron = self.env.ref('connect_twilio.ir_cron_twilio_live_sessions').sudo()
+        Trigger = self.env['ir.cron.trigger'].sudo()
+        before = Trigger.search([('cron_id', '=', cron.id)])
+        self._plan('caption')
+        self._reserve()
+        self.assertTrue(Trigger.search([('cron_id', '=', cron.id)]) - before)
+
     def test_operator_and_webhook_have_no_model_access_or_cross_call_control(self):
         for user in (self.actor, self.env.ref('connect.user_connect_webhook')):
             for name in (PROFILE, SESSION):

@@ -32,6 +32,20 @@ class TestMessageEvents(TwilioTestCommon):
                         'From': 'whatsapp:' + self.number, 'To': 'whatsapp:' + self.sender.number,
                         'Body': 'VOICE_CALL_REQUEST', 'ButtonPayload': 'ACCEPTED'}
 
+    def _new_triggers(self, xmlid, run):
+        cron = self.env.ref(xmlid).sudo()
+        cron.active = True
+        Trigger = self.env['ir.cron.trigger'].sudo()
+        before = Trigger.search([('cron_id', '=', cron.id)])
+        run()
+        return Trigger.search([('cron_id', '=', cron.id)]) - before
+
+    def test_an_early_receipt_wakes_the_reconcile_cron(self):
+        data = {'AccountSid': 'ACtest', 'MessageSid': 'SM' + '9' * 32, 'MessageStatus': 'delivered'}
+        triggers = self._new_triggers(
+            'connect_twilio.twilio_message_reconcile', lambda: self.events._ingest(data))
+        self.assertEqual(len(triggers), 2)
+
     def test_early_and_late_receipts(self):
         data = {'AccountSid': 'ACtest', 'MessageSid': 'SM' + '0' * 32, 'MessageStatus': 'delivered'}
         self.assertFalse(self.events._ingest(dict(data, AccountSid='ACforeign')))

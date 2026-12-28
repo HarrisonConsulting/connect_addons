@@ -7,6 +7,7 @@ from uuid import uuid4
 from odoo import api, fields, models, release, SUPERUSER_ID
 from odoo.exceptions import AccessError, UserError
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
+from odoo.addons.connect.tools.cron import wake_cron
 
 from . import live_events as events
 from .live_profile import KINDS, SESSION, TRACKS
@@ -100,6 +101,9 @@ class VoiceSession(models.Model):
             call_sid=root.sid, channel_id=root.id, agent_id=agent.id,
             reservation=root.sid, approval_key=approval))
         session._schedule()
+        # A session still queued after two minutes counts as failed.
+        wake_cron(self.env, 'connect_twilio.ir_cron_twilio_live_sessions',
+                  fields.Datetime.now() + timedelta(minutes=2))
         return session
 
     def _schedule(self):
@@ -239,6 +243,9 @@ class VoiceSession(models.Model):
                 lines = session._recent(now)
                 if len(lines) < len(session.lines):
                     session._save({'lines': lines})
+        if active.filtered('reservation'):
+            wake_cron(self.env, 'connect_twilio.ir_cron_twilio_live_sessions',
+                      now + timedelta(minutes=1))
 
 
 def dispatch(registry, session_id, *, stop=False):

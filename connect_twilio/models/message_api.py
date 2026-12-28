@@ -3,6 +3,7 @@
 from datetime import timedelta, timezone
 
 from odoo import SUPERUSER_ID, api, fields, models
+from odoo.addons.connect.tools.cron import wake_cron
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .message_event import ORDER, TERMINAL
@@ -328,5 +329,7 @@ class MessageApi(models.Model):
                             'pending' if mime in TYPES else 'blocked')})
         if items and not msg.num_media:
             msg.num_media = len(items)
+        if msg.twilio_media_ids.filtered(lambda m: m.state == 'pending'):
+            wake_cron(self.env, 'connect_twilio.twilio_message_download')
         msg._twilio_snapshot(row)
         return reload_form()

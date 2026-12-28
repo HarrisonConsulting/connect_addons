@@ -13,6 +13,7 @@ from twilio.base.exceptions import TwilioRestException
 
 from odoo import _, api, fields, models, release
 from odoo.addons.connect.compat import binary_value
+from odoo.addons.connect.tools.cron import wake_cron
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools.mimetypes import guess_mimetype
 
@@ -199,6 +200,7 @@ class TwilioMessageMedia(models.Model):
                 self.state = 'error'
             else:
                 self.retry_at = fields.Datetime.now() + timedelta(minutes=2 ** self.attempts)
+                wake_cron(self.env, 'connect_twilio.twilio_message_download', self.retry_at)
         else:
             self.with_context(image_no_postprocess=True).write({
                 'content': binary_value(data), 'mimetype': mime, 'size': len(data),
@@ -221,8 +223,10 @@ class TwilioMessageMedia(models.Model):
             '|', ('retry_at', '=', False), ('retry_at', '<=', now),
         ], order='id', limit=8)
         deadline = monotonic() + 30
+        out_of_time = False
         for item in items:
             if monotonic() >= deadline:
+                out_of_time = True
                 break
             self.env.cr.execute('SELECT id FROM connect_twilio_message_media WHERE id = %s FOR UPDATE SKIP LOCKED',
                                 (item.id,))
@@ -230,6 +234,9 @@ class TwilioMessageMedia(models.Model):
                 item._download()
         if items:
             self.env['connect.settings'].connect_reload_view('connect.message')
+        if out_of_time or len(items) == 8:
+            wake_cron(self.env, 'connect_twilio.twilio_message_download',
+                      fields.Datetime.now() + timedelta(minutes=1))
 
     def action_retry_download(self):
         self.ensure_one()
@@ -239,6 +246,7 @@ class TwilioMessageMedia(models.Model):
                 or self.message_id.account_sid != account_sid(self.env)):
             raise UserError('Review the media list before retrying.')
         self.write({'state': 'pending', 'attempts': 0, 'retry_at': False, 'mimetype': False})
+        wake_cron(self.env, 'connect_twilio.twilio_message_download')
         return reload_form()
 
     def action_delete_remote(self):

@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 from odoo import api, fields, models, release
+from odoo.addons.connect.tools.cron import wake_cron
 from odoo.exceptions import ValidationError
 
 from .twilio_api import require_us1
@@ -66,6 +67,11 @@ class MessageEvent(models.Model):
                 event.write({'verified': True, 'service_sid': data.get('MessagingServiceSid'),
                              'sender': data.get('From'), 'recipient': data.get('To')})
             event._apply()
+            if event.exists() and not event.processed:
+                # The sending transaction may still be open; look again after it commits.
+                now = fields.Datetime.now()
+                wake_cron(self.env, 'connect_twilio.twilio_message_reconcile',
+                          [now + timedelta(minutes=1), now + timedelta(minutes=5)])
         elif verified and data.get('From'):
             # A repeated state can be the first callback to include a sender.
             msg = self.env['connect.message'].search([
@@ -130,6 +136,9 @@ class MessageEvent(models.Model):
         pending._apply()
         # Round-robin unknown SIDs so they cannot starve the next batch.
         pending.exists().filtered(lambda e: not e.processed).write({'processed': False})
+        if len(pending) == 200:
+            wake_cron(self.env, 'connect_twilio.twilio_message_reconcile',
+                      fields.Datetime.now() + timedelta(minutes=1))
 
 
 class WhatsAppPermission(models.Model):

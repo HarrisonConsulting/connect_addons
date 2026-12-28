@@ -9,6 +9,7 @@ from time import monotonic
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
+from odoo.addons.connect.tools.cron import wake_cron
 
 from .twilio_api import request, require_admin, valid_sid
 
@@ -110,6 +111,8 @@ class Channel(models.Model):
             else:
                 due = now + timedelta(minutes=min(5 * 2 ** (attempts - 1), 360))
         self.write(dict(values, twilio_charge_attempts=attempts, twilio_charge_checked=now, twilio_charge_due=due))
+        if due:
+            wake_cron(self.env, 'connect_twilio.fetch_call_prices', due)
 
 
 class Call(models.Model):
@@ -162,6 +165,8 @@ class Call(models.Model):
                 scheduled = True
                 leg.write({'twilio_charge_state': 'pending', 'twilio_charge_attempts': 0,
                            'twilio_charge_due': fields.Datetime.now()})
+        if scheduled:
+            wake_cron(self.env, 'connect_twilio.fetch_call_prices')
         self._twilio_total_charges(root, legs, scheduled=scheduled)
 
     def _twilio_total_charges(self, root, legs, *, scheduled=False):
@@ -234,8 +239,10 @@ class Call(models.Model):
             ('twilio_charge_state', '=', 'pending'), ('twilio_charge_due', '<=', now),
         ], order='twilio_charge_due, id', limit=BATCH)
         changed = self.browse()
+        out_of_time = False
         for leg in legs:
             if monotonic() >= deadline:
+                out_of_time = True
                 break
             self.env.cr.execute('SELECT id FROM connect_channel WHERE id = %s FOR UPDATE SKIP LOCKED', (leg.id,))
             if not self.env.cr.fetchone():
@@ -249,3 +256,5 @@ class Call(models.Model):
         for call in changed:
             root = call._twilio_root()
             call._twilio_total_charges(root, call._twilio_charge_legs(root))
+        if out_of_time or len(legs) == BATCH or len(legacy) == BATCH:
+            wake_cron(self.env, 'connect_twilio.fetch_call_prices', fields.Datetime.now() + timedelta(minutes=1))

@@ -25,27 +25,29 @@
               name="Telephony"
               parent="menu_connect_settings"
               sequence="20"/>
-    <!-- One menu per routing concept; each provider lists its records under it. -->
+    <!-- One menu per routing concept; each provider lists its records under it.
+         They follow Telephony's single entries (users, desk phones, schedules,
+         park slots), so a single entry never reads as one more provider. -->
     <menuitem id="menu_connect_numbers"
               name="Numbers"
               parent="connect_voice_menu"
-              sequence="10"/>
+              sequence="110"/>
     <menuitem id="menu_connect_callflows"
               name="Call Flows"
               parent="connect_voice_menu"
-              sequence="20"/>
+              sequence="120"/>
     <menuitem id="menu_connect_extens"
               name="Extensions"
               parent="connect_voice_menu"
-              sequence="30"/>
+              sequence="130"/>
     <menuitem id="menu_connect_callerids"
               name="Caller IDs"
               parent="connect_voice_menu"
-              sequence="40"/>
+              sequence="140"/>
     <menuitem id="menu_connect_message_configuration"
               name="Messaging Configuration"
               parent="connect_voice_menu"
-              sequence="50"/>
+              sequence="150"/>
     <!-- One header per provider, for its account records. -->
     <menuitem id="menu_connect_providers"
               name="Providers"

@@ -409,7 +409,7 @@ class Channel(models.Model):
             raise UserError('No number to forward the call to.')
 
         client = self.env['connect.settings'].get_client()
-        other_sid = channel._forward_target_sid(client)
+        other_sid = channel._softphone_other_leg_ref('twilio')
 
         pbx_user = (
             channel.caller_pbx_user
@@ -464,7 +464,7 @@ class Channel(models.Model):
         directions. Twilio is asked only when the ledger cannot say.
         """
         self.ensure_one()
-        other_sid = self._forward_target_sid(client)
+        other_sid = self._softphone_other_leg_ref('twilio')
         other = self.sudo().search([('sid', '=', other_sid)], limit=1)
         if self.technical_direction == 'outbound-dial' or (
                 other and other.technical_direction == 'inbound'):
@@ -754,34 +754,22 @@ class Channel(models.Model):
             'channel_sid': channel.sid,
         }
 
-    def _forward_target_sid(self, client):
-        """The SID of the leg to move: the other party on this call.
+    def _softphone_other_leg_ref_twilio(self, leg):
+        """The SID of the other party's leg, checked against the Twilio account.
 
-        The ledger answers this without a round-trip, and answers it the same
-        way in both directions -- the sibling of the softphone's leg is the
-        customer on an inbound call and the callee on an outbound one, and is
-        never our own leg, so the `<Dial>` we are running cannot be torn down
-        underneath us.
-
-        It only answers when the ledger is complete, though. A channel row
-        still in flight, or a third leg left up by a ring group, and there is
-        no single sibling to pick. Twilio knows regardless, so fall back to
-        asking it rather than refusing a transfer the user can see is
-        possible.
+        `leg` is what the ledger names. When it names none (a row still in
+        flight, or a third leg left up by a ring group), Twilio is asked.
         """
         self.ensure_one()
-        siblings = (self.call.channels - self).filtered(
-            lambda c: c.status not in CALL_END_STATUSES)
-        if len(siblings) == 1:
-            if (siblings.twilio_account_sid != self.twilio_account_sid or not siblings.sid
-                    or siblings.sid == self.sid or self.twilio_account_sid and not valid_sid(siblings.sid, 'CA')):
+        if leg:
+            if (leg.twilio_account_sid != self.twilio_account_sid or leg.sid == self.sid
+                    or self.twilio_account_sid and not valid_sid(leg.sid, 'CA')):
                 raise UserError('Check the other call leg and its Twilio account before transferring.')
-            return siblings.sid
+            return leg.sid
 
         logger.info(
-            'Ledger shows %s other live legs on call %s; asking Twilio which '
-            'leg to forward', len(siblings), self.call.id)
-        live = self._twilio_sibling_sid(client)
+            'Ledger names no single other leg on call %s; asking Twilio', self.call.id)
+        live = self._twilio_sibling_sid(self.env['connect.settings'].get_client())
         if not live:
             raise UserError(
                 'This call cannot be forwarded: there is no other party on '

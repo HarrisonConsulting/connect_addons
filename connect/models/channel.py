@@ -314,6 +314,43 @@ class Channel(models.Model):
         channel._check_softphone_recording_access(request_user)
         return channel
 
+    def _softphone_other_leg(self):
+        """The other party's live leg on this softphone leg's call, or an empty recordset.
+
+        Our parent when it is live (we were dialled), else our one live child (we dialled),
+        else the one live sibling on the call.
+        """
+        self.ensure_one()
+
+        def live(legs):
+            return legs.filtered(lambda c: c.sid and c.status not in CALL_END_STATUSES)
+
+        Channel = self.sudo()
+        parent = self.parent_channel or (self.parent_sid and Channel.search(
+            [('sid', '=', self.parent_sid)], order='id desc', limit=1))
+        if parent and live(parent):
+            return parent
+        children = live(Channel.search([('parent_channel', '=', self.id)]))
+        if len(children) == 1:
+            return children
+        siblings = live(self.call.channels - self) if self.call else Channel.browse()
+        return siblings if len(siblings) == 1 else Channel.browse()
+
+    def _softphone_other_leg_ref(self, provider):
+        """The carrier reference of the leg to move: the other party on this call.
+
+        A provider with `_softphone_other_leg_ref_<provider>(leg)` checks the
+        ledger leg and asks its carrier when the ledger cannot name one.
+        """
+        self.ensure_one()
+        leg = self._softphone_other_leg()
+        method = '_softphone_other_leg_ref_{}'.format(provider)
+        if hasattr(self, method):
+            return getattr(self, method)(leg)
+        if not leg:
+            raise UserError('There is no single other party on this call.')
+        return leg.sid
+
     def _check_softphone_recording_access(self, user=None):
         self.ensure_one()
         user = user or self.env.user

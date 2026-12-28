@@ -294,7 +294,7 @@ class Channel(models.Model):
             raise UserError('No number to forward the call to.')
 
         client = self.env['connect.settings'].get_voicetel_client()
-        other_sid = channel._forward_target_sid(client)
+        other_sid = channel._softphone_other_leg_ref('voicetel')
 
         pbx_user = (
             channel.caller_pbx_user
@@ -327,32 +327,20 @@ class Channel(models.Model):
         debug(self, 'Forwarded channel %s to %s' % (other_sid, number))
         return {'forwarded_to': number, 'channel_sid': other_sid}
 
-    def _forward_target_sid(self, client):
-        """The SID of the leg to move: the other party on this call.
+    def _softphone_other_leg_ref_voicetel(self, leg):
+        """The SID of the other party's leg.
 
-        The ledger answers this without a round-trip, and answers it the same
-        way in both directions -- the sibling of the softphone's leg is the
-        customer on an inbound call and the callee on an outbound one, and is
-        never our own leg, so the `<Dial>` we are running cannot be torn down
-        underneath us.
-
-        It only answers when the ledger is complete, though. A channel row
-        still in flight, or a third leg left up by a ring group, and there is
-        no single sibling to pick. VoiceTel knows regardless, so fall back to
-        asking it rather than refusing a transfer the user can see is
-        possible.
+        `leg` is what the ledger names. When it names none (a row still in
+        flight, or a third leg left up by a ring group), VoiceTel is asked.
         """
         self.ensure_one()
-        siblings = (self.call.channels - self).filtered(
-            lambda c: c.status not in CALL_END_STATUSES)
-        if len(siblings) == 1:
-            return siblings.sid
+        if leg:
+            return leg.sid
 
         logger.info(
-            'Ledger shows %s other live legs on call %s; asking VoiceTel which '
-            'leg to forward', len(siblings), self.call.id)
+            'Ledger names no single other leg on call %s; asking VoiceTel', self.call.id)
         try:
-            live = self._voicetel_sibling_sid(client)
+            live = self._voicetel_sibling_sid(self.env['connect.settings'].get_voicetel_client())
         except Exception as e:
             logger.exception('Could not ask VoiceTel for the other leg of %s', self.sid)
             raise UserError('Could not work out which party to forward: {}'.format(e))

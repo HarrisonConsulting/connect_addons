@@ -23,9 +23,11 @@ class TextableTestMessage(models.TransientModel):
         self.ensure_one()
         if not self.env.is_system():
             raise AccessError('Only system administrators can send a Textable test message.')
-        message = self.env['connect.message']._textable_send(
-            self.recipient, self.body, sender_number=self.number_id,
-            allow_unassigned=True)
+        number = self.number_id
+        with self.env['connect.contact.gate'].with_company(number.company_id)._wrapper_admission(
+                'textable', 'sms', self.recipient, sender=number.phone_number):
+            message = self.env['connect.message']._textable_send(
+                self.recipient, self.body, sender_number=number, allow_unassigned=True)
         ok = message.textable_state == 'sent_unconfirmed'
         return {
             'type': 'ir.actions.client',

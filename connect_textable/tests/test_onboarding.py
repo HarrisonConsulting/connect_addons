@@ -9,6 +9,8 @@ from odoo import fields
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import new_test_user, tagged
 
+from odoo.addons.connect.tools.contact_contract import ContactRefused
+
 from ..models.relay import RELAY_ROUTE_PREFIX, relay_token_hash
 from ..models.settings import public_origin
 from .common import (CONTACT, ORG_ID, SENDER_A, TEXTABLE_USER_A, FakeTextable,
@@ -95,6 +97,16 @@ class TestTextableOnboarding(TextableSendCase):
         self.assertTrue(wizard.finished)
         for forbidden in (self.uid_a, self.key_a, self.number_a.phone_number, RELAY_ROUTE_PREFIX):
             self.assertNotIn(forbidden, wizard.summary)
+
+    def test_the_contact_gate_kill_switch_holds_the_verification_text(self):
+        wizard = self._wizard()
+        self._advance(wizard, 4)
+        wizard.write({'test_recipient': CONTACT})
+        self.env['ir.config_parameter'].sudo().set_param('connect.contact_kill_switch', '1')
+        fake = FakeTextable(200)
+        with self.assertRaises(ContactRefused), self.enter_registry_test_mode(), fake.installed():
+            wizard.action_verify_relay()
+        self.assertEqual(fake.calls, [])
 
     def test_each_step_refuses_to_continue_until_done(self):
         wizard = self.env['connect.textable.onboarding'].with_user(self.admin).create(

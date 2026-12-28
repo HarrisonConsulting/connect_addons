@@ -13,6 +13,7 @@ from odoo.sql_db import db_connect
 from odoo.tests import new_test_user, tagged
 from odoo.tests.test_cursor import TestCursor
 
+from odoo.addons.connect.tools.contact_contract import ContactRefused
 from odoo.addons.connect_textable.models.message import INTENT_LOCK_CLASS, TextableGateError
 from odoo.addons.connect_textable.tools.textable_client import PROBE_PATH, SEND_PATH
 
@@ -694,6 +695,16 @@ class TestTextableSend(TextableSendCase):
                 self.enter_registry_test_mode(), fake.installed():
             wizard.action_send()
         self.assertEqual(caught.exception.textable_code, 'campaign_not_approved')
+        self.assertEqual(fake.calls, [])
+
+    def test_the_contact_gate_kill_switch_stops_the_wizard(self):
+        admin = self._system_user()
+        wizard = self.env['connect.textable.test.message'].with_user(admin).create({
+            'number_id': self.number_b.id, 'recipient': CONTACT, 'body': 'Wizard held'})
+        self.env['ir.config_parameter'].sudo().set_param('connect.contact_kill_switch', '1')
+        fake = FakeTextable()
+        with self.assertRaises(ContactRefused), self.enter_registry_test_mode(), fake.installed():
+            wizard.action_send()
         self.assertEqual(fake.calls, [])
 
     def test_wizard_is_system_only(self):

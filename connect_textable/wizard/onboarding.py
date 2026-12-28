@@ -492,8 +492,11 @@ class TextableOnboarding(models.TransientModel):
             Relay._textable_open_discovery(
                 number.textable_user_id, discovery_key(number.phone_number, recipient, body))
         try:
-            message = real.env['connect.message']._textable_send(
-                recipient, body, sender_number=number, allow_unassigned=True)
+            with real.env['connect.contact.gate'].with_company(
+                    number.company_id)._wrapper_admission(
+                    'textable', 'sms', recipient, sender=number.phone_number):
+                message = real.env['connect.message']._textable_send(
+                    recipient, body, sender_number=number, allow_unassigned=True)
         except Exception:
             if not configured:
                 Relay._textable_close_discovery(number.textable_user_id)

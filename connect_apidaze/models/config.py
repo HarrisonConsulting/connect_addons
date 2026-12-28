@@ -673,13 +673,14 @@ class Configuration(models.Model):
     def _probe_route(self, base):
         """Whether a fetch of the script address BASE reaches Odoo and is answered as the route answers.
 
-        A random token stands for the bearer, so the answer is the terminal script and the request is not a call.
+        A random token of a bearer's length stands for it, so the answer is the terminal script and the request is
+        not a call.
         """
         self.ensure_one()
         if not base:
             return False
         try:
-            status, content_type, body = fetch_route(base + secrets.token_urlsafe(16))
+            status, content_type, body = fetch_route(base + secrets.token_urlsafe(32))
         except ProviderError:
             return False
         return status == 200 and content_type.split(';')[0].strip() == 'text/xml' and body == xml()

@@ -7,7 +7,7 @@ from odoo.tools import html_escape
 from ..models import config as config_module
 from ..tools import words
 from ..tools.client import ProviderError
-from ..tools.policy import xml
+from ..tools.policy import token, xml
 from .call_case import CallCase
 
 CONTACT = 'line@provider.invalid'
@@ -64,6 +64,13 @@ class TestProbe(CallCase):
         self.probe()
         self.assertEqual(self.config.health_state, 'ok')
         self.assertEqual((len(self.notified), len(self.mailed)), (2, 2))
+
+    def test_the_fetch_has_the_shape_of_a_bearer(self):
+        """What is fetched is shaped as the carrier's address is, without being the line's bearer."""
+        self.probe()
+        fetched = self.fetched[-1]
+        self.assertTrue(fetched.startswith(BASE))
+        self.assertTrue(token(fetched[len(BASE):]))
 
     def test_the_check_reads_holding_no_lock_and_records_in_its_own_commit(self):
         inside, seen = [], []

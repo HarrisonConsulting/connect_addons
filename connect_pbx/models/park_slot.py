@@ -7,6 +7,7 @@ from odoo import fields, models, api
 from odoo.exceptions import UserError, ValidationError
 
 from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
+from odoo.addons.connect.tools.cron import wake_cron
 
 logger = logging.getLogger(__name__)
 
@@ -200,6 +201,10 @@ class ParkSlot(models.Model):
 
             logger.info('park_call: Call %s parked on slot %s by %s',
                         call.id, slot_number, self.env.user.login)
+            timeout = self.env['connect.settings'].sudo().get_param('park_timeout') or 0
+            if timeout:
+                wake_cron(self.env, 'connect_pbx.ir_cron_park_timeout',
+                          slot.parked_at + timedelta(seconds=timeout))
             self.env['connect.settings'].connect_reload_view('connect.park_slot')
             return {'success': True, 'slot': slot_number}
 

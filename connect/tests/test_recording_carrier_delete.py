@@ -243,6 +243,8 @@ class TestRecordingCarrierDelete(TransactionCase):
         rec = self._recording(recording_attachment=base64.b64encode(RIFF))
         for _attempt in range(5):
             self._run_kept()
+            self._run()  # before the retry wait has passed, nothing is tried
+            rec.provider_delete_next_at = False
         self._run()
         self.assertEqual(len(self.deleted), 5)
         self.assertFalse(rec.provider_delete_pending)

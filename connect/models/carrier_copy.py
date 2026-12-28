@@ -13,6 +13,8 @@ PROVIDER_DELETE_BATCH = 20
 # Attempts before a carrier delete stops retrying on its own. The retry action
 # starts the count again.
 PROVIDER_DELETE_ATTEMPTS = 5
+# A failed copy is not tried again before this, however often the cron is woken.
+PROVIDER_DELETE_RETRY_WAIT = timedelta(minutes=5)
 URL_RE = re.compile(r'https?://(?:[^\s@]*@)?([^/\s?#@]+)[^\s]*')
 
 
@@ -54,6 +56,10 @@ class CarrierCopy(models.AbstractModel):
     provider_delete_attempts = fields.Integer(
         readonly=True, copy=False,
         help='Failed attempts to archive and delete this copy since the last retry.',
+    )
+    provider_delete_next_at = fields.Datetime(
+        string='Next carrier delete attempt', readonly=True, copy=False,
+        help='A failed copy is not tried again before this time.',
     )
     provider_delete_error = fields.Char(
         string='Carrier copy kept', readonly=True, copy=False,
@@ -179,11 +185,14 @@ class CarrierCopy(models.AbstractModel):
         if self.env['ir.config_parameter'].sudo().get_param('database.is_neutralized'):
             return
         cron = self.env['ir.cron']
+        now = fields.Datetime.now()
         pending = self.search([
             ('provider_delete_pending', '=', True),
             ('provider_deleted_at', '=', False),
+            '|', ('provider_delete_next_at', '=', False), ('provider_delete_next_at', '<=', now),
         ], order='provider_delete_attempts, id', limit=limit)
         out_of_time = False
+        retry_at = None
         for rec in pending:
             try:
                 with self.env.cr.savepoint():
@@ -201,7 +210,9 @@ class CarrierCopy(models.AbstractModel):
                 reason = redact_urls(str(error) or type(error).__name__)
                 logger.warning('Carrier copy kept for %s %s: %s', self._name, rec.id, reason)
                 attempts = rec.provider_delete_attempts + 1
+                retry_at = fields.Datetime.now() + PROVIDER_DELETE_RETRY_WAIT
                 rec.write({
+                    'provider_delete_next_at': retry_at,
                     'provider_delete_attempts': attempts,
                     'provider_delete_pending': attempts < PROVIDER_DELETE_ATTEMPTS,
                     'provider_delete_error': reason[:250],
@@ -211,6 +222,8 @@ class CarrierCopy(models.AbstractModel):
                 break
         if out_of_time or len(pending) == limit:
             wake_cron(self.env, self._carrier_cron, fields.Datetime.now() + timedelta(minutes=1))
+        if retry_at:
+            wake_cron(self.env, self._carrier_cron, retry_at)
 
     def action_retry_provider_delete(self):
         if not self.env.user.has_group('connect.group_admin'):
@@ -219,6 +232,7 @@ class CarrierCopy(models.AbstractModel):
         todo.write({
             'provider_delete_pending': False,
             'provider_delete_attempts': 0,
+            'provider_delete_next_at': False,
             'provider_delete_error': False,
         })
         todo._queue_provider_delete()

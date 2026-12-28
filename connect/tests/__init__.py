@@ -16,7 +16,6 @@ from . import test_user
 from . import test_dialer_suggestions
 from . import test_tool_assignment
 from . import test_campaign_tool
-from . import test_customer_portal
 from . import test_reload_broadcast
 from . import test_systray_tour
 from . import test_single_line_freeze

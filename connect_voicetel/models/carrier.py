@@ -483,7 +483,14 @@ class ConnectCarrier(models.AbstractModel):
 
     @api.model
     def _carrier_redirect_leg_voicetel(self, task, purpose, program):
-        """Move the caller's leg out of the room onto `program`."""
+        """Move the caller's leg out of the room onto `program`.
+
+        A program that ends recording ends the call too, so a caller who
+        leaves a message is hung up rather than asked again.
+        """
+        program = tuple(program)
+        if program and isinstance(program[-1], neutral.Record):
+            program += (neutral.Hangup(),)
         if not task.caller_sid:
             _logger.warning(
                 '[webhooks] event=caller_redirect_no_sid task_id=%s', task.id)

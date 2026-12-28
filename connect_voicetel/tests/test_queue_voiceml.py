@@ -247,8 +247,7 @@ class TestVoiceTelQueue(VoiceTelQueueCase):
         self.assertIn('<Record maxLength="120" finishOnKey="#" playBeep="true" '
                       'recordingStatusCallback="https://odoo.example.com/voicetel/'
                       'webhook/vm_recordingstatus"', document)
-        self.assertTrue(document.endswith(
-            'recordingStatusCallbackMethod="POST" /></Response>'))
+        self.assertTrue(document.endswith('<Hangup /></Response>'))
 
     def test_callback_offer_is_not_made_on_voicetel(self):
         """VoiceTel places no call back to the caller, so the queue keeps

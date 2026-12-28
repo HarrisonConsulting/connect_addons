@@ -315,6 +315,29 @@
                         </button>
                     </div>
                 </div>
+                <!--Park slot picker-->
+                <div t-if="state.isPark" class="o_park_picker">
+                    <button t-foreach="state.parkSlots" t-as="slot" t-key="slot.slot" type="button"
+                            class="btn btn-sm btn-outline-primary" t-att-disabled="slot.occupied"
+                            t-on-click="() => this._onClickParkSlot(slot)">
+                        <span t-out="'Slot ' + slot.slot"/>
+                        <small t-if="slot.occupied" t-out="slot.caller"/>
+                    </button>
+                </div>
+                <!--Parked calls-->
+                <div t-if="canPark and state.parkedSlots.length" class="o_parked_calls">
+                    <span class="fw-bold small">Parked calls</span>
+                    <div t-foreach="state.parkedSlots" t-as="slot" t-key="slot.slot" class="o_parked_call">
+                        <span class="fw-bold" t-out="slot.slot"/>
+                        <span class="o_parked_who">
+                            <span t-out="slot.caller"/>
+                            <small><t t-out="slot.parked_by"/> · <t t-out="parkedFor(slot)"/></small>
+                        </span>
+                        <small t-if="slot.ringing">Ringing <t t-out="slot.ringing"/></small>
+                        <button t-else="" type="button" class="btn btn-sm btn-primary"
+                                t-on-click="() => this._onClickRetrieve(slot)">Retrieve</button>
+                    </div>
+                </div>
                 <!--Recording toolbar - visible only during an active accepted call-->
                 <div t-if="state.phone_status === status.accepted and can('recording_start')" class="o_dial_panel o_recording_panel">
                     <button
@@ -347,6 +370,9 @@
                     </button>
                     <button t-if="state.phone_status === status.accepted and can('forward')" aria-label="Transfer" t-attf-class="flex-item {{ state.isTransfer ? 'active' : '' }}" title="Transfer" t-on-click="_onClickTransfer">
                         <i class="fa fa-share"/>
+                    </button>
+                    <button t-if="state.phone_status === status.accepted and canPark" aria-label="Park" t-attf-class="flex-item {{ state.isPark ? 'active' : '' }}" title="Park" t-on-click="_onClickPark">
+                        <i class="fa fa-car" role="img" title="Park"/>
                     </button>
                     <button t-if="state.phone_status === status.accepted and can('add_participant')" aria-label="Add Participant" t-attf-class="flex-item {{ state.isAddParticipant ? 'active' : '' }}" title="Add Participant" t-on-click="_onClickAddParticipant">
                         <i class="fa fa-user-plus"/>

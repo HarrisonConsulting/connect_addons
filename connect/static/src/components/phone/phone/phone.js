@@ -165,6 +165,12 @@ export class Phone extends Component {
             isAttendedTransfer: false,
             showTransferChoice: false,
             pendingTransferNumber: '',
+            // The park slot picker, the slots it offers and the parked calls.
+            isPark: false,
+            parkSlots: [],
+            parkedSlots: [],
+            parkLoadedAt: 0,
+            parkNow: 0,
             isDialingPanel: false,
             inCall: false,
             inIncoming: false,
@@ -538,9 +544,17 @@ export class Phone extends Component {
             this._reloadViewHandler = (payload) => {
                 if (payload && payload.model === "connect.park_slot") {
                     this.audioNotification.play("park")
+                    this._loadParkSlots()
                 }
             }
             this.busService.subscribe("reload_view", this._reloadViewHandler)
+            this._loadParkSlots()
+            // Parked calls show how long they have waited.
+            this._parkClock = setInterval(() => {
+                if (this.state.parkedSlots.length) {
+                    this.state.parkNow = Date.now()
+                }
+            }, 1000)
 
             // When a recording starts on its own, the provider's in-progress callback
             // is relayed here. Refresh state immediately so the UI shows "Recording"
@@ -730,6 +744,8 @@ export class Phone extends Component {
                     }
                 } else if (event === 'tbcTransfer') {
                     // The server transfers the call through the provider; nothing to do here
+                } else if (event === 'tbcPark') {
+                    // The tab that owns the session ends its leg, which ends ours
                 } else if (event === 'tbcHold') {
                     // Sync hold state from another tab (display only, no transport call)
                     self.state.isOnHold = params.isOnHold
@@ -791,6 +807,7 @@ export class Phone extends Component {
             if (this._reloadViewHandler) {
                 this.busService.unsubscribe("reload_view", this._reloadViewHandler)
             }
+            clearInterval(this._parkClock)
             if (this._recordingStartedHandler) {
                 this.busService.unsubscribe("recording_started", this._recordingStartedHandler)
             }
@@ -1164,6 +1181,10 @@ export class Phone extends Component {
             return line.needsBrowserMedia
         }
         return !!line.capabilities[action]
+    }
+
+    get canPark() {
+        return this.can('park')
     }
 
     /** A caller put on hold has to be able to come back. */
@@ -1856,6 +1877,7 @@ export class Phone extends Component {
         this.state.isAttendedTransfer = false
         this.state.showTransferChoice = false
         this.state.pendingTransferNumber = ''
+        this.state.isPark = false
         this.state.isMicrophoneMute = false
         this.state.isPartner = false
         this.state.isWhatsapp = false
@@ -2332,6 +2354,81 @@ export class Phone extends Component {
         this.state.isTransfer = true
         this.state.isContacts = true
         this.bus.trigger('busContactSetState', {isTransfer: true, isContactMode: true})
+    }
+
+    async _loadParkSlots() {
+        if (!this.lines.some((line) => line.capabilities.park)) return
+        let rows
+        try {
+            rows = await this.orm.call('connect.park_slot', 'get_park_slots', [])
+        } catch (error) {
+            console.warn('Connect: could not read the park slots:', error)
+            return
+        }
+        this.state.parkSlots = rows
+        this.state.parkedSlots = rows.filter((row) => row.occupied)
+        this.state.parkLoadedAt = Date.now()
+        this.state.parkNow = this.state.parkLoadedAt
+    }
+
+    /** How long a parked call has waited, as minutes and seconds. */
+    parkedFor(slot) {
+        const since = Math.floor((this.state.parkNow - this.state.parkLoadedAt) / 1000)
+        const seconds = slot.park_duration + Math.max(since, 0)
+        return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+    }
+
+    _onClickPark() {
+        this.state.isPark = !this.state.isPark
+        if (this.state.isPark) {
+            this.state.isTransfer = false
+            this.state.isAddParticipant = false
+            this.state.isContacts = false
+            this.state.isDialingPanel = true
+            this._loadParkSlots()
+        }
+    }
+
+    async _onClickParkSlot(slot) {
+        const call = this.session
+        const callSid = call?.params?.CallSid || this.call_sid
+        const words = _t("The call could not be parked. You are still on it.")
+        this.state.isPark = false
+        try {
+            const result = await this.orm.call('connect.park_slot', 'park_call', [
+                this._callControlPayload(callSid, {slot: slot.slot})])
+            if (!result?.success) {
+                this._callControlFailed(result, words)
+                return
+            }
+        } catch (error) {
+            console.warn('Connect: park failed:', error)
+            this._callControlFailed(error, words)
+            return
+        }
+        this.notify(_t("Parked on slot %s", slot.slot), {sticky: false, type: 'success'})
+        this.audioNotification.play('park')
+        this.bc.postMessage({event: "tbcPark", params: {slot: slot.slot}})
+        // If the leg dropped during the wait, the panel may be on another call by now.
+        if (this.session === call) {
+            this.endCall()
+        }
+    }
+
+    async _onClickRetrieve(slot) {
+        const words = _t("The call on slot %s could not be retrieved.", slot.slot)
+        try {
+            const result = await this.orm.call('connect.park_slot', 'unpark_call', [slot.slot])
+            if (!result?.success) {
+                this._callControlFailed(result, words)
+                return
+            }
+        } catch (error) {
+            console.warn('Connect: retrieve failed:', error)
+            this._callControlFailed(error, words)
+            return
+        }
+        this.notify(_t("Ringing you for slot %s", slot.slot), {sticky: false, type: 'success'})
     }
 
     _onClickAddParticipant(ev) {

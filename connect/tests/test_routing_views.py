@@ -8,10 +8,10 @@ from odoo.tests import TransactionCase, tagged
 NOUN_MENUS = {
     'connect.menu_connect_numbers': ('friendly_name', 'label', 'destination', 'callflow', 'callflow_id'),
     'connect.menu_connect_callflows': ('ring_users', 'voicemail_enabled'),
-    'connect.menu_connect_extens': ('dst',),
+    'connect.menu_connect_extens': ('dst', 'is_published'),
     'connect.menu_connect_callerids': (
         'friendly_name', 'callerid_type', 'status', 'validation_code', 'is_default', 'callerid_users'),
-    'connect.menu_connect_message_configuration': ('destination',),
+    'connect.menu_connect_message_configuration': ('destination', 'default_values'),
 }
 
 

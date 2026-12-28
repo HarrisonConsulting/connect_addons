@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import json
 import logging
+import time
 from datetime import timedelta
 
 from odoo import fields, models, api
@@ -192,7 +193,10 @@ class Call(models.Model):
 
     @api.model
     def voicetel_fetch_call_prices_batch(self):
-        """Cron job: fetch prices for finished calls that have none yet."""
+        """Cron job: fetch prices for finished calls that have none yet.
+
+        A run reads at most 50 calls, newest first, and stops after 30 seconds.
+        """
         if not self.env['connect.settings'].sudo().get_param(
             'voicetel_fetch_call_prices'
         ):
@@ -207,9 +211,14 @@ class Call(models.Model):
                     '>=',
                     fields.Datetime.now() - timedelta(days=30),
                 ),
-            ]
+            ],
+            order='id desc',
+            limit=50,
         )
+        deadline = time.monotonic() + 30
         for call in calls_to_fetch:
+            if time.monotonic() >= deadline:
+                break
             try:
                 if self._voicetel_fetch_call_price(call, call.voicetel_call_sid):
                     call.write({'voicetel_is_price_fetched': True})

@@ -476,8 +476,16 @@
     }
   }
 
+  // The strip takes its room from the keypad, whose rows shrink as they do
+  // beside a suggestion list, so every key stays on screen.
+  &:has(.o_parked_calls) .o_keypad {
+    min-height: 136px;
+    grid-template-rows: repeat(4, minmax(32px, 57px));
+  }
+
   .o_parked_calls {
-    max-height: 120px;
+    flex-shrink: 0;
+    max-height: 96px;
     overflow: auto;
     padding: 4px 8px;
     border-top: 1px solid var(--Phone-border);
@@ -491,11 +499,21 @@
       padding: 2px 0;
     }
 
+    .o_parked_slot {
+      white-space: nowrap;
+    }
+
     .o_parked_who {
       flex: 1;
       min-width: 0;
       display: flex;
       flex-direction: column;
+
+      > * {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
 
       small {
         color: var(--Phone-muted);

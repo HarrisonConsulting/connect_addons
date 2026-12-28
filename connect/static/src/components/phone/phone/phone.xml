@@ -328,7 +328,7 @@
                 <div t-if="canPark and state.parkedSlots.length" class="o_parked_calls">
                     <span class="fw-bold small">Parked calls</span>
                     <div t-foreach="state.parkedSlots" t-as="slot" t-key="slot.slot" class="o_parked_call">
-                        <span class="fw-bold" t-out="slot.slot"/>
+                        <span class="o_parked_slot fw-bold">Slot <t t-out="slot.slot"/></span>
                         <span class="o_parked_who">
                             <span t-out="slot.caller"/>
                             <small><t t-out="slot.parked_by"/> · <t t-out="parkedFor(slot)"/></small>

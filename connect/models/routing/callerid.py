@@ -13,7 +13,7 @@ class ConnectCallerIdMixin(models.AbstractModel):
     friendly_name = fields.Char(required=True, help='Name shown for this caller ID.')
     number = fields.Char(required=True, help='Number presented to the people called.')
     callerid_type = fields.Selection(
-        [('outgoing_callerid', 'CallerID'), ('number', 'DID Number')],
+        [('outgoing_callerid', 'Verified number'), ('number', 'Own number')],
         required=True, default='outgoing_callerid',
         help='Whether this is a verified caller ID or one of the numbers the account owns.')
     is_default = fields.Boolean(string='Default',

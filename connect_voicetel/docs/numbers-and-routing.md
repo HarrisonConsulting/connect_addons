@@ -34,11 +34,11 @@ to extension 101. Click-to-call to a short number works the same way.
 
 **Connect ▸ Configuration ▸ Telephony ▸ Caller IDs ▸ VoiceTel** holds:
 
-- **DID Number** entries, synced from the account's own numbers (always
+- **Own number** entries, synced from the account's own numbers (always
   usable);
-- **CallerID** entries, external numbers that must be verified first.
+- **Verified number** entries, external numbers that must be verified first.
 
-Create a CallerID entry with the number in E.164 form and press
+Create a verified-number entry with the number in E.164 form and press
 **Validate**. VoiceML calls the number and asks for the **validation code**
 shown on the form; once entered, the status callback marks the entry
 **validated**. Only a validated caller ID can be the **Default**.

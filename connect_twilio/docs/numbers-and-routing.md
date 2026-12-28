@@ -73,8 +73,8 @@ Manage the numbers your users present on outbound external calls under
 |-------|-------------|
 | **Friendly Name** | Label. |
 | **Number** | E.164, unique, **must start with `+`**. |
-| **Type** (`callerid_type`) | **CallerID** — an external number verified through Twilio validation; **DID Number** — a Twilio-owned incoming number mirrored here by sync (no validation needed). |
-| **Default** | One caller ID may be the default. It must belong to the active account and is used for users without a personal caller ID. A CallerID-type record must be **validated** first. |
+| **Type** (`callerid_type`) | **Verified number** — an external number verified through Twilio validation; **Own number** — a Twilio-owned incoming number mirrored here by sync (no validation needed). |
+| **Default** | One caller ID may be the default. It must belong to the active account and is used for users without a personal caller ID. A verified-number record must be **validated** first. |
 | **SID** | Twilio OutgoingCallerID SID. |
 | **Users** | Users assigned this caller ID. |
 

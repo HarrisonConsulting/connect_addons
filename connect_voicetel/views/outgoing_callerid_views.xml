@@ -29,20 +29,26 @@
                         <h1><field name="number"/></h1>
                     </div>
                     <group name="routing">
-                        <group string="Routing">
+                        <group name="callerid" string="Caller ID">
                             <field name="friendly_name" string="Name"/>
+                            <field name="callerid_type" string="Type"/>
+                            <field name="status" widget="badge" readonly="1"
+                                   decoration-success="status == 'validated'"
+                                   decoration-warning="status == 'not validated'"
+                                   decoration-danger="status == 'validation failed'"
+                                   invisible="callerid_type != 'outgoing_callerid'"/>
+                            <field name="validation_code" readonly="1"
+                                   invisible="callerid_type != 'outgoing_callerid' or status == 'validated' or not validation_code"/>
+                        </group>
+                        <group string="Routing">
                             <field name="is_default"/>
-                            <field name="callerid_users" widget="many2many_tags"/>
+                            <field name="callerid_users" string="Users" widget="many2many_tags"/>
                         </group>
                     </group>
                     <notebook>
-                        <page name="provider" string="Provider">
+                        <page name="provider" string="Provider" groups="base.group_no_one">
                             <group>
-                                <field name="callerid_type"/>
-                                <field name="status" readonly="1"/>
-                                <field name="validation_code"
-                                       invisible="callerid_type != 'outgoing_callerid' or status == 'validated'"/>
-                                <field name="sid" readonly="1" groups="base.group_no_one"/>
+                                <field name="sid" readonly="1"/>
                             </group>
                         </page>
                     </notebook>

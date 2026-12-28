@@ -24,19 +24,15 @@
                         <h1><field name="number"/></h1>
                     </div>
                     <group name="routing">
-                        <group string="Routing">
+                        <group name="callerid" string="Caller ID">
                             <field name="friendly_name" string="Name"/>
+                            <field name="callerid_type" string="Type"/>
+                        </group>
+                        <group string="Routing">
                             <field name="is_default"/>
-                            <field name="callerid_users" widget="many2many_tags"/>
+                            <field name="callerid_users" string="Users" widget="many2many_tags"/>
                         </group>
                     </group>
-                    <notebook>
-                        <page name="provider" string="Provider">
-                            <group>
-                                <field name="callerid_type"/>
-                            </group>
-                        </page>
-                    </notebook>
                 </sheet>
             </form>
         </field>

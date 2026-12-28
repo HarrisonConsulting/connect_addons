@@ -106,6 +106,15 @@ class TestOneDialer(_Common, TransactionCase):
         plain = new_test_user(self.env, login='vt_one_plain', groups='base.group_user')
         self.assertFalse(self.env['connect.user'].with_user(plain)._voicetel_client_token('tab-1'))
 
+    def test_the_stored_password_reads_for_administrators_and_is_not_offered_for_export(self):
+        with self.assertRaises(AccessError):
+            self.person.with_user(self.person.user).read(['voicetel_password'])
+        self.assertNotIn('voicetel_password', self.Mine.fields_get())
+        admin = new_test_user(self.env, login='vt_one_admin', groups='base.group_user,connect.group_admin')
+        Admin = self.env['connect.user'].with_user(admin)
+        self.assertEqual(Admin.browse(self.person.id).voicetel_password, 'digest-vt_one')
+        self.assertIs(Admin.fields_get(['voicetel_password'])['voicetel_password']['exportable'], False)
+
     def test_a_phone_turned_off_gets_no_credential(self):
         self.Settings.set_param('voicetel_phone_enabled', False)
         self.assertEqual(self.Mine.get_client_token('tab-1'), {'token': False})

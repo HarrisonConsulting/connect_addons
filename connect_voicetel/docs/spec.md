@@ -114,8 +114,8 @@ Fields: `voicetel_username` (UNIQUE, alphanumeric), `originate_provider` /
 `message_provider` `selection_add=[('voicetel', 'VoiceTel')]`,
 `voicetel_exten` (M2O `connect.voicetel.exten`), `voicetel_exten_number`
 (related, stored, in `_pbx_number_fields()`), `voicetel_outgoing_callerid`,
-`voicetel_sid` (credential SID), `voicetel_password` (groups admin + user,
-never masked), `voicetel_domain` (M2O domain, cascade), `voicetel_sip_enabled`,
+`voicetel_sid` (credential SID), `voicetel_password` (group admin,
+never masked, not offered for export), `voicetel_domain` (M2O domain, cascade), `voicetel_sip_enabled`,
 `voicetel_ring_timeout`, `voicetel_phone_enabled`, `voicetel_ring_volume`,
 `voicetel_mask_call_number`, `voicetel_call_popup_is_enabled`,
 `voicetel_call_popup_is_sticky`, `voicetel_uri` (computed

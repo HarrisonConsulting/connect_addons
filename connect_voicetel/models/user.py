@@ -158,6 +158,10 @@ class User(models.Model):
     voicetel_password = fields.Char(
         string='VoiceTel SIP Password',
         groups="connect.group_admin",
+        exportable=False,
+        help='SIP digest password the browser phone and desk phones register '
+             'with. Connect administrators can read it; a person gets only '
+             'their own, at sign-in.',
     )
     # set null, not cascade: deleting a domain must not delete the
     # connect.user rows (and with them every other provider's account).

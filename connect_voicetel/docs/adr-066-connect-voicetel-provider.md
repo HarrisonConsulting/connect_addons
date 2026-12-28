@@ -136,9 +136,9 @@ the per-user `originate_provider`/`message_provider` keys would both read
 5. **The SIP password is stored readable by its owner, not masked.** The
    Twilio module masks the credential password after creating it because the
    web phone used a JWT. Here the browser needs the digest password, so
-   `voicetel_password` keeps its value (`groups` admin + user, the core
+   `voicetel_password` keeps its value (`groups` admin only, and the core
    record rules keep a `connect.user` private to its owner) and reaches the
-   browser only through `connect.user.get_client_token`, which
+   owner's browser only through `connect.user.get_client_token`, which
    answers for the calling user alone — the ADR-032 decision 4 pattern. A
    blank password on enable is generated server-side.
 

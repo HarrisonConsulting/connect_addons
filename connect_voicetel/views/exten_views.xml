@@ -41,7 +41,7 @@
     </record>
 
     <record id="action_voicetel_exten" model="ir.actions.act_window">
-        <field name="name">Extensions</field>
+        <field name="name">VoiceTel Extensions</field>
         <field name="res_model">connect.voicetel.exten</field>
         <field name="view_mode">list,form</field>
         <field name="path">voicetel-exten</field>

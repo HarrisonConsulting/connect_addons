@@ -39,7 +39,7 @@
     </record>
 
     <record id="action_voicetel_message_configuration" model="ir.actions.act_window">
-        <field name="name">Message Configuration</field>
+        <field name="name">VoiceTel Messaging Configuration</field>
         <field name="res_model">connect.voicetel.message_configuration</field>
         <field name="view_mode">list,form</field>
         <field name="path">voicetel-message-configuration</field>

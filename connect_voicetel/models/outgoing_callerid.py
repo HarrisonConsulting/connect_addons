@@ -147,7 +147,7 @@ class OutgoingCallerID(models.Model):
                     'type': 'ir.actions.act_window',
                     'res_model': self._name,
                     'view_mode': 'list',
-                    'name': 'Outgoing CallerIds',
+                    'name': 'VoiceTel Caller IDs',
                 }
             else:
                 logger.error('Validate request error: %s', e)

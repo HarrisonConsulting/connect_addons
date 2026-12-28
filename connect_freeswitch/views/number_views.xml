@@ -71,7 +71,7 @@
     </record>
 
     <record id="action_freeswitch_number" model="ir.actions.act_window">
-        <field name="name">Numbers</field>
+        <field name="name">FreeSWITCH Numbers</field>
         <field name="res_model">connect.freeswitch.number</field>
         <field name="view_mode">list,form</field>
         <field name="path">freeswitch-number</field>

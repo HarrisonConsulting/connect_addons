@@ -131,6 +131,7 @@ class Recording(models.Model):
     _rec_name = 'id'
     _archive_field = 'recording_attachment'
     _provider_delete_setting = 'delete_provider_recording'
+    _carrier_cron = 'connect.cron_delete_provider_recordings'
     _order = 'id desc'
 
     _TRANSCRIPTION_MODEL = 'whisper-1'
@@ -531,7 +532,7 @@ class Recording(models.Model):
             and rec._provider_owns_copy()
             and rec._archive_queueable())
         if todo:
-            todo.write({'provider_delete_pending': True, 'provider_delete_error': False})
+            todo._enqueue_carrier_copy()
 
     def _ingest_archive_copy(self):
         """Pull the carrier audio into the attachment when that is the archive.

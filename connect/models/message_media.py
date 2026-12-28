@@ -25,6 +25,7 @@ class MessageMedia(models.Model):
     _order = 'sequence, id'
     _archive_field = 'content'
     _provider_delete_setting = 'delete_provider_media'
+    _carrier_cron = 'connect.cron_archive_message_media'
 
     message_id = fields.Many2one(
         'connect.message', required=True, ondelete='cascade', index=True,
@@ -59,7 +60,7 @@ class MessageMedia(models.Model):
             and rec._archive_queueable()
             and settings._is_trusted_media_url(rec.media_url))
         if todo:
-            todo.write({'provider_delete_pending': True, 'provider_delete_error': False})
+            todo._enqueue_carrier_copy()
 
     def _served_type(self):
         """The media type this record is sent as, or '' when it must be a download."""

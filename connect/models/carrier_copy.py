@@ -1,8 +1,11 @@
 import logging
 import re
+from datetime import timedelta
 
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
+
+from ..tools.cron import wake_cron
 
 logger = logging.getLogger(__name__)
 
@@ -29,13 +32,15 @@ class CarrierCopy(models.AbstractModel):
     the carrier. A model names the binary field that holds its archive in
     ``_archive_field`` and the setting that switches the delete on in
     ``_provider_delete_setting``. It supplies ``_ingest_archive_copy`` and
-    ``_queue_provider_delete``.
+    ``_queue_provider_delete``, and names the cron that works its queue in
+    ``_carrier_cron``.
     """
     _name = 'connect.carrier.copy'
     _description = 'Carrier Copy'
 
     _archive_field = None
     _provider_delete_setting = None
+    _carrier_cron = None
 
     provider_deleted_at = fields.Datetime(
         string='Removed from carrier', readonly=True, copy=False,
@@ -110,6 +115,11 @@ class CarrierCopy(models.AbstractModel):
     def _queue_provider_delete(self):
         raise NotImplementedError
 
+    def _enqueue_carrier_copy(self):
+        """Queue these copies for the carrier cron and wake it."""
+        self.write({'provider_delete_pending': True, 'provider_delete_error': False})
+        wake_cron(self.env, self._carrier_cron)
+
     def _ingest_archive_copy(self):
         """Pull the carrier bytes into the archive. Returns True when it wrote them."""
         raise NotImplementedError
@@ -173,6 +183,7 @@ class CarrierCopy(models.AbstractModel):
             ('provider_delete_pending', '=', True),
             ('provider_deleted_at', '=', False),
         ], order='provider_delete_attempts, id', limit=limit)
+        out_of_time = False
         for rec in pending:
             try:
                 with self.env.cr.savepoint():
@@ -196,7 +207,10 @@ class CarrierCopy(models.AbstractModel):
                     'provider_delete_error': reason[:250],
                 })
             if not cron._commit_progress(1):
+                out_of_time = True
                 break
+        if out_of_time or len(pending) == limit:
+            wake_cron(self.env, self._carrier_cron, fields.Datetime.now() + timedelta(minutes=1))
 
     def action_retry_provider_delete(self):
         if not self.env.user.has_group('connect.group_admin'):

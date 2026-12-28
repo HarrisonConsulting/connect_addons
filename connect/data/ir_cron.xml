@@ -27,7 +27,7 @@
         </record>
         <record id="cron_delete_provider_recordings" model="ir.cron">
             <field name="name">Connect: delete archived recordings at the carrier</field>
-            <field name="interval_number">5</field>
+            <field name="interval_number">15</field>
             <field name="interval_type">minutes</field>
             <field name="model_id" ref="model_connect_recording"/>
             <field name="code">model._cron_delete_provider_recordings()</field>
@@ -43,7 +43,7 @@
         </record>
         <record id="cron_archive_message_media" model="ir.cron">
             <field name="name">Connect: archive message media and delete it at the carrier</field>
-            <field name="interval_number">5</field>
+            <field name="interval_number">15</field>
             <field name="interval_type">minutes</field>
             <field name="model_id" ref="model_connect_message_media"/>
             <field name="code">model._cron_archive_message_media()</field>

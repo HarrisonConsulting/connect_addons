@@ -9,6 +9,8 @@ INTERVALS = {
     'cron_contact_seal_ledger': ((1, 'minutes'), (5, 'minutes')),
     'cron_redact_recordings': ((1, 'minutes'), (15, 'minutes')),
     'cron_transcribe_recordings': ((2, 'minutes'), (10, 'minutes')),
+    'cron_delete_provider_recordings': ((5, 'minutes'), (15, 'minutes')),
+    'cron_archive_message_media': ((5, 'minutes'), (15, 'minutes')),
 }
 
 

@@ -80,3 +80,17 @@ class TestRecordingWake(CronWakeCase):
         recording._redaction_failed('No audio to silence yet')
         self.assertEqual(
             self._new_triggers(xmlid, before).mapped('call_at'), [recording.redaction_next_at])
+
+
+@tagged('post_install', '-at_install')
+class TestCarrierCopyWake(CronWakeCase):
+
+    def test_queued_copies_wake_their_carrier_cron(self):
+        recording = self.env['connect.recording'].with_context(skip_transcription=True).create(
+            {'status': 'completed'})
+        media = self.env['connect.message.media']
+        for records in (recording, media):
+            xmlid = records._carrier_cron
+            before = self._triggers(xmlid)
+            records._enqueue_carrier_copy()
+            self.assertTrue(self._new_triggers(xmlid, before))

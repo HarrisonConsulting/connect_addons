@@ -61,7 +61,7 @@ class Inbound(models.Model):
         help="The people this call's browser ring rings, on the step it is on. Only they may accept or decline it. "
              'Someone an earlier step rang is not among them.')
     callflow_id = fields.Many2one(
-        'connect.apidaze.callflow', string='Callflow', readonly=True, ondelete='set null',
+        'connect.apidaze.callflow', string='Call Flow', readonly=True, ondelete='set null',
         help='The callflow this call followed. Empty when the number had none.')
     route = fields.Json(
         readonly=True,

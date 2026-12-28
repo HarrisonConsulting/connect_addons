@@ -49,7 +49,7 @@ class Number(models.Model):
              'incoming call rings one of them: the earliest account here with one approved SIP phone on '
              'this application.')
     callflow_id = fields.Many2one(
-        'connect.apidaze.callflow', string='Callflow', index=True, ondelete='restrict',
+        'connect.apidaze.callflow', string='Call Flow', index=True, ondelete='restrict',
         help='What an incoming call to this number does, step by step, in place of ringing one '
              'assigned person. It has to be on the same application as the number.')
     listed = fields.Boolean(

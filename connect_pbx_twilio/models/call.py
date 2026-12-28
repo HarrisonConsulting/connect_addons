@@ -8,7 +8,7 @@ class ConnectCall(models.Model):
     _inherit = 'connect.call'
 
     callflow_id = fields.Many2one(
-        'connect.twilio.callflow', ondelete='set null', string='Callflow',
+        'connect.twilio.callflow', ondelete='set null', string='Call Flow',
         index=True, readonly=True,
         help='Provider callflow that routed this call to voicemail.',
     )

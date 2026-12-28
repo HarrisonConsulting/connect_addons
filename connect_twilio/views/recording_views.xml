@@ -43,7 +43,7 @@
                         groups="connect.group_user" invisible="twilio_control != 'hangup' or not twilio_audio_paused"/>
             </xpath>
             <page name="twilio" position="inside">
-                <group name="twilio_recordings" string="Recordings" invisible="not twilio_root_sid and not recording_ids">
+                <group name="twilio_recordings" string="Recordings" invisible="not twilio_root_sid and not (call_sid and recording_ids)">
                     <button name="action_twilio_recover_audio" type="object" string="Check recordings"
                             groups="connect.group_admin" invisible="not twilio_root_sid or twilio_remote_deleted"/>
                     <field name="recording_ids" nolabel="1" colspan="2" readonly="1" invisible="not recording_ids">

@@ -27,7 +27,7 @@
                        groups="connect.group_user" invisible="not twilio_live_tools"/>
             </xpath>
             <xpath expr="//page[@name='channels']" position="after">
-                <page name="twilio" string="Twilio" invisible="not twilio_root_sid and not recording_ids">
+                <page name="twilio" string="Twilio" invisible="not twilio_root_sid and not (call_sid and recording_ids)">
                     <group string="Call details" invisible="not twilio_root_sid">
                         <field name="twilio_root_sid" groups="base.group_no_one"/>
                         <field name="twilio_stream_result" invisible="not twilio_stream_result" groups="connect.group_user"/>

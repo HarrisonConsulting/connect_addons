@@ -25,18 +25,24 @@ class ConnectPortalConsole(PortalOwlController):
     @http.route('/connect-portal/softphone/token', type='jsonrpc', auth='user', website=True)
     @portal_route_guard
     def softphone_token(self, **kw):
-        """Mint a Twilio client token for the portal agent.
+        """Mint the portal agent's softphone credential.
 
         Gated by the same portal access check as every other route (vs. a raw
         call_kw to connect.user, which would require granting the portal group
         ACL on connect.user). Issuance itself runs sudo and is scoped to the
         current user inside get_client_token.
 
+        ``scripts`` lists what the agent's provider asks the page to load
+        before the softphone registers, so this module names no provider's
+        files and a database without that provider loads nothing of it.
+
         The issuing ``uid`` is returned so the softphone can detect a pop-out
         that outlived a logout: on a token refresh under a *different* session
         the uid won't match the one captured at setup, and the softphone tears
         down instead of silently re-registering the Device as the new user."""
-        result = request.env['connect.user'].sudo().get_client_token()
+        ConnectUser = request.env['connect.user'].sudo()
+        result = ConnectUser.get_client_token()
         if isinstance(result, dict):
-            result = dict(result, uid=request.env.user.id)
+            result = dict(result, uid=request.env.user.id,
+                          scripts=ConnectUser._softphone_scripts())
         return result

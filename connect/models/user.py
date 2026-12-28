@@ -231,6 +231,17 @@ class User(models.Model):
         return {'token': False}
 
     @api.model
+    def _softphone_scripts(self):
+        """URLs of the scripts a page loads before it registers the current
+        user's softphone outside the backend phone, which loads its
+        transport's own.
+
+        Provider modules override this: they answer when _get_phone_provider()
+        returns their key, otherwise they fall through to super().
+        """
+        return []
+
+    @api.model
     def _phone_line_identity(self, tool):
         """What makes a tool a line of its own.
 

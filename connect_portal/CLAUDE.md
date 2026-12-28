@@ -36,8 +36,10 @@ this module closes are presentation + a security boundary, not engine logic:
   and compiles into both `web.assets_backend` (backend softphone) and
   `web.assets_frontend` (this module's portal console) — authored once.
 - **Softphone**: a dedicated minimal `PortalSoftphone` (Twilio Device:
-  register / accept / hang-up / mute) reusing the vendored SDK and the widened
-  `connect.user.get_client_token()`. Audio only — the reservation lifecycle
+  register / accept / hang-up / mute) on the widened
+  `connect.user.get_client_token()`. It loads the scripts the agent's provider
+  names through `connect.user._softphone_scripts()`, returned with the token,
+  so this module names no provider file. Audio only — the reservation lifecycle
   stays with the WorkConsole + dispatcher (no parallel state machine).
 
 Domain relaxations (`connect.user.user`, `voicemail_box.member_ids`,
@@ -71,7 +73,7 @@ All gated by `@portal_route_guard` (`_can_access_connect_portal`).
 | jsonrpc | `/connect-portal/voicemail/get` | Single voicemail (scoped) |
 | jsonrpc | `/connect-portal/voicemail/update` | Set stage / self-assign |
 | jsonrpc | `/connect-portal/mailbox/config` | Toggle email-to-voicemail |
-| jsonrpc | `/connect-portal/softphone/token` | Mint a Twilio client token (gated) |
+| jsonrpc | `/connect-portal/softphone/token` | Mint the agent's softphone credential, with the scripts its provider loads (gated) |
 
 Reused unchanged from `connect_enqueue` (already `auth='user'`): `/connect_enqueue/agent/*`, `/connect_enqueue/work/*`, `/connect_enqueue/chat/*`, `/connect_enqueue/email/*`.
 

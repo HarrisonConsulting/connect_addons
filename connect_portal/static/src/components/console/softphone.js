@@ -269,8 +269,12 @@ export class PortalSoftphone extends Component {
             this._afterStateChange();
             return;
         }
+        // The agent's provider names its scripts with the token, so this module
+        // loads nothing from a provider that is not installed.
         try {
-            await loadJS("/connect_twilio/static/src/lib/twilio.min.js");
+            for (const url of tokenData.scripts || []) {
+                await loadJS(url);
+            }
         } catch (e) {
             this._fail("Could not load the telephony library.");
             return;

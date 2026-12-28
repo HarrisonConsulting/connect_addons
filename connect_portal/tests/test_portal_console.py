@@ -56,11 +56,16 @@ class TestPortalConsole(HttpCase):
 
     def test_softphone_token_route_gated(self):
         """The softphone fetches its token from a portal_route_guard-gated
-        route (not raw call_kw), so connect.user needs no portal ACL."""
+        route (not raw call_kw), so connect.user needs no portal ACL, and the
+        scripts to load come with it from the agent's provider."""
         self.authenticate('consagent@example.com', 'consagent@example.com')
         resp = self.url_open(
             '/connect-portal/softphone/token',
             data=json.dumps({'jsonrpc': '2.0', 'method': 'call', 'params': {}}),
             headers={'Content-Type': 'application/json'})
         self.assertEqual(resp.status_code, 200)
-        self.assertIsInstance(resp.json().get('result'), dict)
+        result = resp.json().get('result')
+        self.assertIsInstance(result, dict)
+        self.assertEqual(
+            result.get('scripts'),
+            self.env['connect.user'].with_user(self.user).sudo()._softphone_scripts())

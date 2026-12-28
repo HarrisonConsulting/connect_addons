@@ -38,6 +38,7 @@ from . import test_single_line_token_keys
 from . import test_originate_kwargs
 from . import test_phone_lines_twilio
 from . import test_capabilities_twilio
+from . import test_softphone_scripts
 from . import test_line_call_twilio
 from . import test_tool_rights_twilio
 from . import test_failed_mint_twilio

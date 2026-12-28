@@ -5,6 +5,29 @@ import {loadJS} from "@web/core/assets"
 import {registry} from "@web/core/registry"
 import {TelephonyTransport, TelephonyCall} from "@connect/components/phone/phone/transports/telephony_transport"
 
+export const TWILIO_SDK_URL = '/connect_twilio/static/src/lib/twilio.min.js'
+
+/**
+ * Quiets the rejections the vendored SDK leaves unhandled and that mean
+ * nothing to the person on the call:
+ *   - AbortError: an audio play/pause race.
+ *   - InvalidArgumentError "Device not found": AudioHelper._updateDevices()
+ *     fires setTimeout(_setInputDevice('default')) with no .catch() when a
+ *     devicechange leaves no 'default' input device enumerated.
+ * The SDK stays on the page once loaded, and so does this listener; adding
+ * the same listener again is a no-op.
+ */
+export function ignoreBenignSdkRejection(event) {
+    const error = event.reason
+    if (error instanceof DOMException && error.name === 'AbortError') {
+        event.preventDefault()
+        return
+    }
+    if (error?.name === 'InvalidArgumentError' && error.message?.includes('Device not found')) {
+        event.preventDefault()
+    }
+}
+
 /**
  * Wraps a Twilio Voice SDK Call (the object handed to us by Device#connect()
  * and by the Device 'incoming' event) behind the TelephonyCall contract.
@@ -109,7 +132,8 @@ export class TwilioTransport extends TelephonyTransport {
     static choosesAudioDevices = true
 
     static async loadDependencies() {
-        await loadJS('/connect_twilio/static/src/lib/twilio.min.js')
+        await loadJS(TWILIO_SDK_URL)
+        window.addEventListener('unhandledrejection', ignoreBenignSdkRejection)
     }
 
     /** 31009 and 31005 are the SDK's codes for a dead signalling connection. */

@@ -92,8 +92,8 @@ export class Phone extends Component {
         this.bus = this.props.bus
         // Identifies this tab across every get_client_token() call it makes
         // (initial mount in main.js, plus PhoneLine's reconnect/updateToken), for
-        // a provider whose credential is stateful per tab. Unused on the
-        // Twilio path (JWTs are stateless — no cross-tab collision).
+        // a provider whose credential is stateful per tab. A provider whose
+        // credential is stateless ignores it.
         this.browserSessionNonce = this.props.browserSessionNonce
         // Last-write-wins queue for connect.user.update_presence. The
         // method is async but every call site is fire-and-forget; concurrent
@@ -199,7 +199,7 @@ export class Phone extends Component {
             // are the phone's, which is ready as soon as any line is.
             lineStatuses: {},
             lastOperationError: false,
-            // Call quality metrics (from Twilio RTCStats samples)
+            // Call quality metrics, from the transport's 'quality' samples
             callQuality: 'unknown',  // 'excellent', 'good', 'fair', 'poor', 'unknown'
             callQualityMos: 0,
             callQualityJitter: 0,
@@ -257,7 +257,7 @@ export class Phone extends Component {
         this.heldCallId = null
         this.heldCallerId = null
         this.call_id = null
-        this.call_sid = null  // Twilio CallSid for the current call
+        this.call_sid = null  // The provider's reference for the current call
         this.recording_ref = null        // The provider's reference for the active recording
         this.recording_path = null       // Where the provider writes it, for those that need it to stop
         this._recordingControls = 0      // Presses so far, so an older state answer can be ignored
@@ -531,24 +531,6 @@ export class Phone extends Component {
         onMounted(() => {
             this._stopDeviceWatch = audioDeviceSource.onChange(() => this._refreshAudioDevices())
             this._refreshAudioDevices()
-            // Suppress benign unhandled rejections from the vendored Twilio SDK:
-            //   - AbortError: audio play/pause race conditions
-            //   - InvalidArgumentError "Device not found": AudioHelper._updateDevices()
-            //     fires setTimeout(_setInputDevice('default')) with no .catch() when a
-            //     devicechange leaves no 'default' input device enumerated.
-            this._twilioRejectionHandler = (event) => {
-                const error = event.reason
-                if (error instanceof DOMException && error.name === 'AbortError') {
-                    event.preventDefault()
-                    return
-                }
-                if (error?.name === 'InvalidArgumentError'
-                        && error.message?.includes('Device not found')) {
-                    event.preventDefault()
-                }
-            }
-            window.addEventListener('unhandledrejection', this._twilioRejectionHandler)
-
             // Setup audio unlock handler for browser autoplay restrictions
             setupAudioUnlock()
 
@@ -560,9 +542,9 @@ export class Phone extends Component {
             }
             this.busService.subscribe("reload_view", this._reloadViewHandler)
 
-            // When an auto-recording starts (record-from-answer-dual via TwiML), Twilio
-            // sends an in-progress callback that we relay here. Refresh state immediately
-            // so the UI shows "Recording" without waiting for retry polling to succeed.
+            // When a recording starts on its own, the provider's in-progress callback
+            // is relayed here. Refresh state immediately so the UI shows "Recording"
+            // without waiting for retry polling to succeed.
             this._recordingStartedHandler = () => {
                 if (this.call_sid) {
                     this._fetchRecordingState()
@@ -571,8 +553,8 @@ export class Phone extends Component {
             this.busService.subscribe("recording_started", this._recordingStartedHandler)
 
             // Handle tab visibility changes: when user returns to an idle tab,
-            // the browser may have closed IDB connections and Twilio websocket.
-            // Re-initialize the device if needed.
+            // the browser may have closed IDB connections and the transport's
+            // websocket. Each line resumes its transport if needed.
             this._visibilityHandler = () => {
                 if (!document.hidden && this.state.isActive) {
                     for (const line of this.lines) {
@@ -747,9 +729,9 @@ export class Phone extends Component {
                         self.sendDTMF(params.key)
                     }
                 } else if (event === 'tbcTransfer') {
-                    // Transfer is handled by backend via Twilio API, no SIP action needed
+                    // The server transfers the call through the provider; nothing to do here
                 } else if (event === 'tbcHold') {
-                    // Sync hold state from another tab (display only, no Twilio SDK call)
+                    // Sync hold state from another tab (display only, no transport call)
                     self.state.isOnHold = params.isOnHold
                     self.state.holdInProgress = false
                 } else if (event === 'tbcWaitingCall') {
@@ -758,8 +740,8 @@ export class Phone extends Component {
                     self.state.waitingCallerId = params.waitingCallerId || {}
                 } else if (event === 'tbcMicrophoneMute') {
                     if (self.session) {
-                        // Call.mute(bool) is the only mute primitive the transport interface
-                        // exposes; Twilio's Call never defines .unmute(), so calling it throws.
+                        // mute(bool) is the only mute primitive the TelephonyCall contract
+                        // exposes; a provider's call need not define .unmute().
                         self.session.mute(params.mute === true)
                     }
                     self.state.isMicrophoneMute = params.mute
@@ -793,7 +775,7 @@ export class Phone extends Component {
                         }
                     }
                 } else if (event === 'tbcRing') {
-                    // Ring handled by Twilio SDK on the tab that owns the session
+                    // The tab that owns the session rings through its transport
                 }
             }
             this.bc.postMessage({event: "tbcNewTab", params: {id: this.id}})
@@ -811,9 +793,6 @@ export class Phone extends Component {
             }
             if (this._recordingStartedHandler) {
                 this.busService.unsubscribe("recording_started", this._recordingStartedHandler)
-            }
-            if (this._twilioRejectionHandler) {
-                window.removeEventListener('unhandledrejection', this._twilioRejectionHandler)
             }
             if (this._visibilityHandler) {
                 document.removeEventListener('visibilitychange', this._visibilityHandler)
@@ -1303,10 +1282,9 @@ export class Phone extends Component {
 
     /**
      * Attach call quality monitoring to a Call. Listens for the transport's
-     * normalized 'quality' event (Twilio-only today — see TwilioCall, which
-     * maps its 'sample' (every ~1s with RTCStats)/'warning'/'warning-cleared'
-     * events into this shape; a transport that can't measure quality simply
-     * never emits it). Only updates state when quality level changes or
+     * normalized 'quality' event ({kind: 'sample'|'warning'|'warning-cleared'},
+     * see TelephonyCall); a transport that can't measure quality simply
+     * never emits it. Only updates state when quality level changes or
      * metrics shift meaningfully to avoid unnecessary re-renders.
      */
     _attachQualityMonitor(call) {

@@ -25,6 +25,10 @@ logger = logging.getLogger(__name__)
 SIP_TWILIO_EDGES = TWILIO_EDGES.copy()
 SIP_TWILIO_EDGES.insert(0, ['roaming', 'Global Low-latency Roaming'])
 
+# The vendored Twilio Voice SDK; static/src/transports/twilio_transport.js
+# loads the same file.
+TWILIO_SDK_URL = '/connect_twilio/static/src/lib/twilio.min.js'
+
 
 class User(models.Model):
     _inherit = 'connect.user'
@@ -810,6 +814,13 @@ class User(models.Model):
             if self.env.context.get('connect_tool_id'):
                 return {'error': 'Could not get a credential for a phone line.'}
             return {'error': 'Could not issue the web phone token. Check Twilio credentials and the phone application.'}
+
+    @api.model
+    def _softphone_scripts(self):
+        """The Twilio Voice SDK, the script the transport loads as well."""
+        if self._get_phone_provider() != 'twilio':
+            return super()._softphone_scripts()
+        return [TWILIO_SDK_URL]
 
     @api.model
     def _failed_mint_keeps_the_line(self, provider):

@@ -29,6 +29,9 @@
                     <field name="parked_at" invisible="not is_occupied"/>
                     <field name="park_duration" string="Duration (s)" widget="integer"
                            invisible="not is_occupied"/>
+                    <field name="retrieving_user" string="Ringing"/>
+                    <button name="action_unpark" type="object" string="Retrieve" class="btn-link"
+                            invisible="not is_occupied or retrieving_user"/>
                 </list>
             </field>
         </record>
@@ -38,6 +41,10 @@
             <field name="model">connect.park_slot</field>
             <field name="arch" type="xml">
                 <form create="false">
+                    <header>
+                        <button name="action_unpark" type="object" string="Retrieve" class="btn-primary"
+                                invisible="not is_occupied or retrieving_user"/>
+                    </header>
                     <sheet>
                         <div class="oe_title">
                             <h1><field name="name" string="Slot" readonly="1"/></h1>
@@ -54,6 +61,8 @@
                                 <field name="parked_by"/>
                                 <field name="parked_at"/>
                                 <field name="park_duration" string="Duration (s)"/>
+                                <field name="retrieving_user" string="Ringing" readonly="1"
+                                       invisible="not retrieving_user"/>
                             </group>
                         </group>
                         <group string="Carrier" groups="base.group_no_one"
@@ -61,6 +70,8 @@
                             <field name="caller_channel_sid"/>
                             <field name="conference_sid"/>
                             <field name="conference_name"/>
+                            <field name="retrieve_leg_ref"/>
+                            <field name="rang_back" string="Timed out"/>
                         </group>
                     </sheet>
                 </form>

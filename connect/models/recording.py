@@ -371,12 +371,14 @@ class Recording(models.Model):
         self.ensure_one()
         attempts = self.redaction_attempts + 1
         step = REDACTION_BACKOFF[min(attempts - 1, len(REDACTION_BACKOFF) - 1)]
+        next_at = fields.Datetime.now() + step
         self.with_context(recording_redaction=True).write({
             'redaction_state': 'failed',
             'redaction_note': note[:200],
             'redaction_attempts': attempts,
-            'redaction_next_at': fields.Datetime.now() + step,
+            'redaction_next_at': next_at,
         })
+        wake_cron(self.env, 'connect.cron_redact_recordings', next_at)
 
     def _redact_stored_audio(self):
         """Silence pause, stop and card data spans on the copy we keep.
@@ -460,6 +462,11 @@ class Recording(models.Model):
                         'Could not record the silencing failure for %s %s', self._name, rec.id)
             if not self.env['ir.cron']._commit_progress(1):
                 break
+        if len(todo) == limit:
+            wake_cron(self.env, 'connect.cron_redact_recordings',
+                      fields.Datetime.now() + timedelta(minutes=1))
+        if any(todo.exists().mapped('transcription_pending')):
+            wake_cron(self.env, 'connect.cron_transcribe_recordings')
 
     def action_redact_now(self):
         if not self.env.user.has_group('connect.group_admin'):
@@ -501,6 +508,10 @@ class Recording(models.Model):
                 self._mark_redaction_pending()
         if {'recording_attachment', 'media_url', 'status'}.intersection(vals):
             self._queue_provider_delete()
+        if vals.get('transcription_pending'):
+            at = fields.Datetime.to_datetime(vals.get('transcription_retry_at'))
+            wake_cron(self.env, 'connect.cron_transcribe_recordings',
+                      at if at and at > fields.Datetime.now() else None)
         return result
 
     # Carrier copy. A recording is pulled into our archive, verified there, and
@@ -1217,6 +1228,8 @@ class Recording(models.Model):
                 # mid-create cr.commit() that broke the caller transaction's
                 # atomicity. The flag is the cron's work queue instead.
                 recs.filtered(lambda r: r._auto_transcribe()).transcription_pending = True
+        if any(recs.mapped('transcription_pending')):
+            wake_cron(self.env, 'connect.cron_transcribe_recordings')
         for rec, (_vals, hits) in zip(recs, guarded):
             if hits:
                 rec._record_backstop_hits(hits)
@@ -1269,6 +1282,9 @@ class Recording(models.Model):
             if rec.exists() and rec.card_scan_state != 'error' and not waiting:
                 rec.transcription_pending = False
             self.env.cr.commit()
+        if len(pending) > limit:
+            wake_cron(self.env, 'connect.cron_transcribe_recordings',
+                      fields.Datetime.now() + timedelta(minutes=1))
 
     def _process_pending_transcription(self):
         self.ensure_one()

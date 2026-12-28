@@ -50,3 +50,33 @@ class TestContactSealWake(ContactCommon, CronWakeCase):
         before = self._triggers(xmlid)
         self.gate._decide(self.request())
         self.assertTrue(self._new_triggers(xmlid, before))
+
+
+@tagged('post_install', '-at_install')
+class TestRecordingWake(CronWakeCase):
+
+    def _recording(self, **values):
+        values.setdefault('status', 'completed')
+        return self.env['connect.recording'].with_context(skip_transcription=True).create(values)
+
+    def test_a_queued_transcription_wakes_the_cron(self):
+        xmlid = 'connect.cron_transcribe_recordings'
+        before = self._triggers(xmlid)
+        self._recording(transcription_pending=True)
+        self.assertTrue(self._new_triggers(xmlid, before))
+
+    def test_a_transcription_retry_wakes_the_cron_at_its_time(self):
+        xmlid = 'connect.cron_transcribe_recordings'
+        recording = self._recording()
+        before = self._triggers(xmlid)
+        retry_at = fields.Datetime.now() + timedelta(hours=1)
+        recording.write({'transcription_pending': True, 'transcription_retry_at': retry_at})
+        self.assertEqual(self._new_triggers(xmlid, before).mapped('call_at'), [retry_at])
+
+    def test_a_failed_silencing_wakes_the_cron_after_the_backoff(self):
+        xmlid = 'connect.cron_redact_recordings'
+        recording = self._recording()
+        before = self._triggers(xmlid)
+        recording._redaction_failed('No audio to silence yet')
+        self.assertEqual(
+            self._new_triggers(xmlid, before).mapped('call_at'), [recording.redaction_next_at])

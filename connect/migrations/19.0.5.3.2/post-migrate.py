@@ -7,6 +7,8 @@ interval here. An interval an administrator changed stays as it is.
 INTERVALS = {
     # xmlid name: ((old number, old type), (new number, new type))
     'cron_contact_seal_ledger': ((1, 'minutes'), (5, 'minutes')),
+    'cron_redact_recordings': ((1, 'minutes'), (15, 'minutes')),
+    'cron_transcribe_recordings': ((2, 'minutes'), (10, 'minutes')),
 }
 
 

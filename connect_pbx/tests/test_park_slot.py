@@ -425,6 +425,7 @@ class TestParkHoldMusic(ConnectTestCase):
             'source': 'external_url',
             'static_url': self.PARKED,
         })
+        self.audio.action_mark_reviewed()
 
     def _configure(self, park_audio, default_url):
         self.settings.set_param('park_hold_music_audio_id', park_audio.id if park_audio else False)

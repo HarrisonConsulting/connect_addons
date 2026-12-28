@@ -25,7 +25,6 @@
                     <group name="routing">
                         <group string="Routing">
                             <field name="dst" string="Destination"/>
-                            <field name="model_friendly" string="Type" readonly="1"/>
                         </group>
                     </group>
                     <notebook>

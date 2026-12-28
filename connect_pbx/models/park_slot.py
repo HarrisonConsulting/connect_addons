@@ -4,8 +4,9 @@ import logging
 from datetime import timedelta
 
 from odoo import fields, models, api
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import AccessError, LockError, UserError, ValidationError
 
+from odoo.addons.connect.models.channel import CALL_END_STATUSES
 from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 from odoo.addons.connect.tools.cron import wake_cron
 
@@ -21,7 +22,7 @@ class ParkSlot(models.Model):
                           help='Park slot number')
     call = fields.Many2one('connect.call', string='Parked Call', ondelete='set null',
                            help='The call currently parked in this slot')
-    caller_channel_sid = fields.Char(string='Caller Channel SID',
+    caller_channel_sid = fields.Char(string='Caller Channel SID', index=True,
                                      help='Carrier reference of the parked caller leg')
     conference_name = fields.Char(string='Conference Name',
                                   help='Name of the room the parked caller waits in')
@@ -37,6 +38,12 @@ class ParkSlot(models.Model):
                                  help='Display name of the parked caller')
     park_duration = fields.Integer(string='Duration (s)', compute='_compute_park_duration',
                                    help='How long the call has been parked in seconds')
+    retrieve_leg_ref = fields.Char(string='Retrieve Leg', index=True, copy=False,
+                                   help='Carrier reference of the leg ringing an agent to retrieve this call')
+    retrieving_user = fields.Many2one('res.users', string='Ringing', copy=False,
+                                      help='Agent being rung to retrieve this call')
+    rang_back = fields.Boolean(string='Timed Out', copy=False,
+                               help='The parked call timed out and the agent who parked it has been rung back')
 
     _name_unique = models.Constraint(
         'unique(name)',
@@ -59,8 +66,10 @@ class ParkSlot(models.Model):
 
     def _compute_caller_display(self):
         for rec in self:
-            if rec.call:
-                rec.caller_display = rec.call.partner.name if rec.call.partner else rec.call.caller or 'Unknown'
+            # The slot list is every agent's; the call may be another agent's.
+            call = rec.call.sudo()
+            if call:
+                rec.caller_display = call.partner.name if call.partner else call.caller or 'Unknown'
             else:
                 rec.caller_display = ''
 
@@ -159,48 +168,59 @@ class ParkSlot(models.Model):
         return None
 
     @api.model
-    def park_call(self, call_sid, slot_number):
-        """Park the current call on a numbered slot.
+    def park_call(self, payload):
+        """Park the other party of a softphone call on a numbered slot.
 
-        Moves the remote party into the slot's room with hold music, after
-        which the user's own leg ends. Any user can later pick up the call
-        from this slot.
+        `payload` is `{provider, channel_sid, slot}`, `channel_sid` naming the
+        user's own leg. The carrier moves the other party into the slot's room
+        with hold music; the softphone then ends the user's leg. Any user can
+        later pick up the call from this slot.
         """
-        slot_number = int(slot_number)
-        call, user_channel, other_channel = self.env['connect.call']._find_call_channels(call_sid)
-        if not call:
-            return {'success': False, 'error': 'Call not found'}
-        if not user_channel or not other_channel:
-            return {'success': False, 'error': 'Cannot identify call parties'}
+        payload = payload or {}
+        slot_number = int(payload.get('slot') or 0)
+        provider = payload.get('provider')
+        try:
+            channel = self.env['connect.channel']._softphone_recording_channel(payload)
+            channel._check_softphone_recording_active()
+            self.env['connect.carrier'].carrier_require('park_call', provider)
+            if not channel.call:
+                raise UserError('This call is not in the call log yet.')
+            leg_ref = channel._softphone_other_leg_ref(provider)
+        except (UserError, AccessError) as e:
+            return {'success': False, 'error': str(e)}
 
-        existing = self.search([('name', '=', slot_number), ('call', '!=', False)], limit=1)
-        if existing:
+        slot = self.sudo().search([('name', '=', slot_number)], limit=1)
+        if not slot:
+            return {'success': False, 'error': f'There is no slot {slot_number}.'}
+        try:
+            slot.lock_for_update()
+        except LockError:
+            return {'success': False, 'error': f'Slot {slot_number} is busy, try again.'}
+        if slot.call:
             return {'success': False, 'error': f'Slot {slot_number} is occupied'}
 
         try:
             # Record the slot before the carrier moves the leg: once it is
             # moved the caller sits in the room, and a slot pointing at it
             # must already exist whatever the carrier says next.
-            slot = self.search([('name', '=', slot_number)], limit=1)
-            if not slot:
-                slot = self.create({'name': slot_number})
             slot.write({
-                'call': call.id,
-                'caller_channel_sid': other_channel.sid,
+                'call': channel.call.id,
+                'caller_channel_sid': leg_ref,
                 'conference_name': 'park-{}'.format(slot_number),
-                'parked_by': self.env.user.id,
+                'parked_by': self.env.uid,
                 'parked_at': fields.Datetime.now(),
+                'rang_back': False,
             })
             try:
-                self.env['connect.carrier']._carrier_call(
-                    'park_call', slot._carrier_provider(), slot, other_channel.sid)
+                self.env['connect.carrier'].sudo()._carrier_call(
+                    'park_call', provider, slot, leg_ref)
             except Exception:
                 # Nothing moved, so the slot must not claim a caller.
                 slot._clear_slot()
                 raise
 
             logger.info('park_call: Call %s parked on slot %s by %s',
-                        call.id, slot_number, self.env.user.login)
+                        channel.call.id, slot_number, self.env.user.login)
             timeout = self.env['connect.settings'].sudo().get_param('park_timeout') or 0
             if timeout:
                 wake_cron(self.env, 'connect_pbx.ir_cron_park_timeout',
@@ -209,41 +229,51 @@ class ParkSlot(models.Model):
             return {'success': True, 'slot': slot_number}
 
         except Exception as e:
-            logger.exception('park_call: Failed to park call %s', call.id)
+            reraise_if_concurrency_retry(e)
+            logger.exception('park_call: Failed to park call %s', channel.call.id)
             return {'success': False, 'error': str(e)}
 
     @api.model
     def unpark_call(self, slot_number):
         """Pick up a parked call from a slot.
 
-        Rings the current user into the slot's room, reconnecting them with
-        the parked caller.
+        Rings the current user into the slot's room. The slot stays occupied
+        until that leg is answered.
         """
         slot_number = int(slot_number)
-        slot = self.search([('name', '=', slot_number), ('call', '!=', False)], limit=1)
-        if not slot:
+        slot = self.sudo().search([('name', '=', slot_number)], limit=1)
+        try:
+            slot.lock_for_update()
+        except LockError:
+            return {'success': False, 'error': f'Slot {slot_number} is busy, try again.'}
+        if not slot.call:
             return {'success': False, 'error': f'Slot {slot_number} is empty'}
 
         current_user = self.env.user.connect_user
         if not current_user:
             return {'success': False, 'error': 'User not configured for telephony'}
 
+        Carrier = self.env['connect.carrier'].sudo()
         try:
-            self.env['connect.carrier']._carrier_call(
-                'retrieve_call', slot._carrier_provider(), slot, current_user, None)
-            call_id = slot.call.id
-            slot.write({
-                'call': False,
-                'caller_channel_sid': False,
-                'conference_name': False,
-                'conference_sid': False,
-            })
-            logger.info('unpark_call: Slot %s picked up by %s (call %s)',
-                        slot_number, self.env.user.login, call_id)
+            provider = slot._carrier_provider()
+            if slot.retrieve_leg_ref:
+                # A lost status callback leaves the slot ringing nobody.
+                ended = (
+                    Carrier.carrier_capabilities(provider).get('leg_state')
+                    and Carrier._carrier_call(
+                        'leg_state', provider, slot.retrieve_leg_ref) is not None)
+                if not ended:
+                    return {'success': False, 'error': f'Slot {slot_number} is ringing {slot.retrieving_user.name}.'}
+            leg = Carrier._carrier_call(
+                'retrieve_call', provider, slot, current_user.sudo(), None)
+            slot.write({'retrieve_leg_ref': leg, 'retrieving_user': self.env.uid})
+            logger.info('unpark_call: Slot %s is ringing %s (call %s)',
+                        slot_number, self.env.user.login, slot.call.id)
             self.env['connect.settings'].connect_reload_view('connect.park_slot')
-            return {'success': True}
+            return {'success': True, 'slot': slot_number}
 
         except Exception as e:
+            reraise_if_concurrency_retry(e)
             logger.exception('unpark_call: Failed to unpark slot %s', slot_number)
             return {'success': False, 'error': str(e)}
 
@@ -257,7 +287,28 @@ class ParkSlot(models.Model):
             'conference_sid': False,
             'parked_by': False,
             'parked_at': False,
+            'retrieve_leg_ref': False,
+            'retrieving_user': False,
+            'rang_back': False,
         })
+
+    @api.model
+    def _on_leg_status(self, sid, status):
+        """Follow a carrier leg a slot names: the parked caller or the retrieving agent."""
+        if not sid:
+            return
+        for slot in self.sudo().search([
+                ('call', '!=', False), '|',
+                ('caller_channel_sid', '=', sid), ('retrieve_leg_ref', '=', sid)]):
+            if sid == slot.caller_channel_sid and status in CALL_END_STATUSES:
+                slot._clear_slot()  # the parked caller hung up
+            elif sid == slot.retrieve_leg_ref and status == 'in-progress':
+                slot._clear_slot()  # an agent picked it up
+            elif sid == slot.retrieve_leg_ref and status in CALL_END_STATUSES:
+                slot.write({'retrieve_leg_ref': False, 'retrieving_user': False})
+            else:
+                continue
+            self.env['connect.settings'].connect_reload_view('connect.park_slot')
 
     def action_unpark(self):
         """Button action to pick up a parked call from the UI."""
@@ -265,23 +316,29 @@ class ParkSlot(models.Model):
         result = self.unpark_call(self.name)
         if not result.get('success'):
             raise UserError(result.get('error', 'Failed to pick up call'))
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'display_notification',
+            'params': {'type': 'success', 'message': f'Ringing you for slot {self.name}'},
+        }
 
     @api.model
     def check_park_timeouts(self):
-        """Cron job: check for parked calls that have exceeded the timeout.
+        """Cron job: ring back, once, the agent who parked a call past the timeout.
 
-        For each timed-out slot:
-        1. Attempt to ring back the user who parked the call
-        2. If that fails, clear the slot (caller remains in conference)
+        The slot stays occupied while the caller waits, answered or not.
         """
+        self.check_access('write')
         timeout = self.env['connect.settings'].sudo().get_param('park_timeout') or 0
         if not timeout:
             return
 
         cutoff = fields.Datetime.now() - timedelta(seconds=timeout)
-        timed_out = self.search([
+        timed_out = self.sudo().search([
             ('call', '!=', False),
             ('parked_at', '<=', cutoff),
+            ('rang_back', '=', False),
+            ('retrieve_leg_ref', '=', False),
         ])
 
         if not timed_out:
@@ -292,33 +349,39 @@ class ParkSlot(models.Model):
                         slot.name, slot.parked_by.login if slot.parked_by else 'unknown',
                         slot.call.id)
             parker = slot.parked_by
+            values = {'rang_back': True}
             if parker and parker.connect_user:
                 try:
-                    self.env['connect.carrier']._carrier_call(
+                    values['retrieve_leg_ref'] = self.env['connect.carrier'].sudo()._carrier_call(
                         'retrieve_call', slot._carrier_provider(), slot,
                         parker.connect_user, None,
                         announce=f'Parked call on slot {slot.name} has timed out.')
+                    values['retrieving_user'] = parker.id
                     logger.info('check_park_timeouts: Ring-back sent to %s for slot %s',
                                 parker.login, slot.name)
-                except Exception:
+                except Exception as e:
+                    reraise_if_concurrency_retry(e)
                     logger.exception(
                         'check_park_timeouts: Failed to ring back %s for slot %s',
                         parker.login, slot.name)
-            # The ring-back is a new leg, so the slot is cleared either way.
-            slot._clear_slot()
+            else:
+                logger.warning(
+                    'check_park_timeouts: Nobody to ring back for slot %s', slot.name)
+            slot.write(values)
 
         # Notify all connect users of the change
         self.env['connect.settings'].connect_reload_view('connect.park_slot')
 
     @api.model
-    def get_parked_calls(self):
-        """Get list of all parked calls for UI display."""
-        slots = self.search([('call', '!=', False)])
+    def get_park_slots(self):
+        """Every slot for the softphone, as display strings."""
+        self.check_access('read')
         return [{
             'slot': s.name,
-            'caller': s.caller_display,
-            'parked_by': s.parked_by.name if s.parked_by else '',
-            'parked_at': s.parked_at.isoformat() if s.parked_at else '',
-            'call_id': s.call.id,
+            'occupied': bool(s.call),
+            'caller': s.caller_display or '',
+            'parked_by': s.parked_by.name or '',
+            'parked_at': s.parked_at.isoformat() if s.call and s.parked_at else '',
             'park_duration': s.park_duration,
-        } for s in slots]
+            'ringing': s.retrieving_user.name or '',
+        } for s in self.sudo().search([], order='name')]

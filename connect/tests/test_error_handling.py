@@ -385,47 +385,6 @@ class TestSettingsErrorHandling(ConnectTestCase):
 
 
 @tagged('post_install', '-at_install')
-class TestParkSlotOccupied(ConnectTestCase):
-    """Test park slot double-parking prevention."""
-
-    def test_park_slot_occupied_prevents_double_park(self):
-        """Can't park two calls in the same slot."""
-        ParkSlot = self.env['connect.park_slot']
-
-        existing_call = self._create_test_call(
-            direction='incoming', status='in-progress')
-        self._ensure_park_slot(1, call=existing_call.id)
-
-        new_call = self._create_test_call(
-            direction='incoming', status='in-progress')
-        user_ch = self.env['connect.channel'].create({
-            'call': new_call.id,
-            'sid': 'CAuser_park2_' + 'u' * 20,
-            'caller': new_call.called,
-            'called': new_call.caller,
-            'status': 'in-progress',
-            'technical_direction': 'outbound-api',
-        })
-        other_ch = self.env['connect.channel'].create({
-            'call': new_call.id,
-            'sid': 'CAother_park2_' + 'o' * 19,
-            'caller': new_call.caller,
-            'called': new_call.called,
-            'status': 'in-progress',
-            'technical_direction': 'inbound',
-        })
-
-        with patch.object(
-            self.env['connect.call'].__class__, '_find_call_channels',
-            return_value=(new_call, user_ch, other_ch),
-        ):
-            result = ParkSlot.park_call('CAxxx', '1')
-
-        self.assertFalse(result['success'])
-        self.assertIn('occupied', result['error'].lower())
-
-
-@tagged('post_install', '-at_install')
 class TestNumberSyncErrors(ConnectTestCase):
     """Test number sync handles Twilio API errors."""
 

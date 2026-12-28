@@ -26,9 +26,10 @@ from odoo.exceptions import UserError
 #       moves the caller's leg out of the room onto `program`
 #   park_call(slot, leg_ref)
 #       moves leg `leg_ref` into room slot.conference_name with the slot's
-#       hold program
-#   retrieve_call(slot, connect_user, caller_id)
-#       rings `connect_user` into the room of `slot`
+#       hold program; the softphone ends the parking agent's own leg
+#   retrieve_call(slot, connect_user, caller_id) -> leg_ref
+#       rings `connect_user` into the room of `slot` and returns the new leg's
+#       carrier reference
 CARRIER_ACTIONS = (
     'hold_loop', 'offer_leg', 'cancel_leg', 'bridge_winner', 'drop_loser',
     'redirect_leg', 'leg_state',

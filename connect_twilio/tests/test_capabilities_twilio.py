@@ -25,13 +25,14 @@ class TestCapabilitiesTwilio(TwilioTestCommon):
     def test_recording_is_off_until_the_company_turns_it_on(self):
         self.env.company.connect_panel_recording = False
         caps = self.env['connect.channel'].softphone_capabilities('twilio')
-        self.assertEqual({action for action, on in caps.items() if not on}, {
+        self.assertEqual({action for action in ACTIONS if not caps[action]}, {
             'recording_state', 'recording_start', 'recording_pause',
             'recording_resume', 'recording_stop'})
 
     def test_all_on(self):
         caps = self.env['connect.channel'].softphone_capabilities('twilio')
-        self.assertEqual(caps, dict.fromkeys(ACTIONS, True))
+        self.assertEqual({action: caps[action] for action in ACTIONS},
+                         dict.fromkeys(ACTIONS, True))
 
     def test_a_twilio_line_says_so(self):
         @api.model
@@ -50,4 +51,5 @@ class TestCapabilitiesTwilio(TwilioTestCommon):
             groups='base.group_user,connect.group_user')
         lines = self.env['connect.user'].with_user(odoo_user).get_phone_lines('tab')['lines']
         self.assertEqual(len(lines), 1)
-        self.assertEqual(lines[0]['capabilities'], dict.fromkeys(ACTIONS, True))
+        self.assertEqual({action: lines[0]['capabilities'][action] for action in ACTIONS},
+                         dict.fromkeys(ACTIONS, True))

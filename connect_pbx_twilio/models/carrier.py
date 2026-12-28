@@ -36,6 +36,9 @@ class ConnectCarrier(models.AbstractModel):
 
     @api.model
     def _carrier_park_call_twilio(self, slot, leg_ref):
+        channel = self.env['connect.channel'].sudo().search([('sid', '=', leg_ref)], limit=1)
+        if channel.twilio_room_id:
+            raise UserError('Use the conference controls on the call card.')
         response = VoiceResponse()
         announcement = slot._park_announcement()
         if announcement:
@@ -54,7 +57,7 @@ class ConnectCarrier(models.AbstractModel):
         )
         response.append(dial)
         client = self.env['connect.settings'].get_client()
-        # The redirect also ends the parking user's own <Dial>.
+        # Only the other party moves; the softphone ends the parking user's leg.
         client.calls(leg_ref).update(twiml=str(response))
 
     @api.model
@@ -73,10 +76,10 @@ class ConnectCarrier(models.AbstractModel):
         )
         response.append(dial)
         client = self.env['connect.settings'].get_client()
-        client.calls.create(
+        return client.calls.create(
             to='client:{}'.format(connect_user.get_client_identity()),
             from_=caller_id,
             twiml=str(response),
             status_callback=self._twilio_park_status_url(),
             status_callback_event=['initiated', 'answered', 'completed'],
-        )
+        ).sid

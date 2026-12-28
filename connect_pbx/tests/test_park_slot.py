@@ -2,11 +2,12 @@
 """Tests for connect.park_slot model (call parking)."""
 
 from datetime import timedelta
-from unittest.mock import patch, MagicMock, PropertyMock
+from unittest.mock import patch, MagicMock
+from uuid import uuid4
 
 from odoo import fields
-from odoo.exceptions import ValidationError
-from odoo.tests import tagged
+from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tests import new_test_user, tagged
 from odoo.tools import mute_logger
 from odoo.addons.connect.tests.common import ConnectTestCase
 
@@ -43,6 +44,16 @@ class TestParkSlotComputed(ConnectTestCase):
         )
         slot = self._ensure_park_slot(4, call=call.id)
         self.assertEqual(slot.caller_display, '+15551234567')
+
+    def test_caller_display_of_another_users_call(self):
+        """A plain user sees who waits in a slot holding a call they cannot read."""
+        reader = new_test_user(
+            self.env, login='park-reader-%s' % uuid4().hex,
+            groups='base.group_user,connect.group_user')
+        call = self._create_test_call(
+            direction='incoming', status='in-progress', caller='+15551230000')
+        slot = self._ensure_park_slot(8, call=call.id)
+        self.assertEqual(slot.with_user(reader).caller_display, '+15551230000')
 
     def test_caller_display_empty(self):
         """Caller display is empty string when no call linked."""
@@ -145,222 +156,256 @@ class TestSyncSlots(ConnectTestCase):
         self.assertTrue(all(n in remaining_numbers for n in range(1, 6)))
 
 
+class ParkCase(ConnectTestCase):
+    """A fake carrier that parks, two plain Connect users and a real inbound call."""
+
+    def setUp(self):
+        super().setUp()
+        Carrier = type(self.env['connect.carrier'])
+        self.park = MagicMock()
+        self.retrieve = MagicMock(return_value='LEG-retrieve')
+        self.leg_state = MagicMock(return_value=None)
+        self.carrier_patchers = {}
+        for name, double in (('_carrier_park_call_fake', self.park),
+                             ('_carrier_retrieve_call_fake', self.retrieve),
+                             ('_carrier_leg_state_fake', self.leg_state)):
+            patcher = patch.object(Carrier, name, double, create=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+            self.carrier_patchers[name] = patcher
+        self.agent = self._connect_user('park-agent')
+        self.other = self._connect_user('park-other')
+        self.call = self.env['connect.call'].create(
+            {'status': 'in-progress', 'direction': 'incoming', 'caller': '+15551230001'})
+        Channel = self.env['connect.channel']
+        self.caller_leg = Channel.create({
+            'call': self.call.id, 'sid': 'CA' + uuid4().hex, 'status': 'in-progress',
+            'technical_direction': 'inbound'})
+        self.agent_leg = Channel.create({
+            'call': self.call.id, 'sid': 'CA' + uuid4().hex, 'status': 'in-progress',
+            'parent_channel': self.caller_leg.id, 'called_user': self.agent.id,
+            'technical_direction': 'outbound-dial'})
+        self.Slot = self.env['connect.park_slot']
+        self.settings = self.env['connect.settings'].sudo()
+        self.settings.set_param('park_timeout', 0)
+
+    def _connect_user(self, login):
+        user = new_test_user(
+            self.env, login='%s-%s' % (login, uuid4().hex),
+            groups='base.group_user,connect.group_user')
+        ConnectUser = self.env['connect.user']
+        values = {name: False for name in ('sip_enabled', 'client_enabled', 'voicetel_sip_enabled')
+                  if name in ConnectUser._fields}
+        ConnectUser.with_context(
+            no_clear_cache=True, no_twilio_create=True, no_voicetel_create=True,
+        ).create(dict(values, user=user.id))
+        return user
+
+    def _payload(self, slot, leg=None, provider='fake'):
+        return {'provider': provider, 'channel_sid': (leg or self.agent_leg).sid, 'slot': slot}
+
+    def _park(self, slot, user=None, **kwargs):
+        return self.Slot.with_user(user or self.agent).park_call(self._payload(slot, **kwargs))
+
+    def _slot(self, number):
+        return self.Slot.search([('name', '=', number)], limit=1)
+
+    def _occupy(self, number, **values):
+        return self._ensure_park_slot(number, **dict({
+            'call': self.call.id, 'caller_channel_sid': self.caller_leg.sid,
+            'conference_name': 'park-%s' % number, 'parked_by': self.agent.id,
+            'parked_at': fields.Datetime.now(), 'retrieve_leg_ref': False,
+            'retrieving_user': False, 'rang_back': False}, **values))
+
+
 @tagged('post_install', '-at_install')
-class TestParkCall(ConnectTestCase):
-    """Test park_call workflow."""
+class TestParkCall(ParkCase):
 
-    def _make_channels(self, call):
-        """Create user and other-party channels for a call."""
-        user_ch = self.env['connect.channel'].create({
-            'call': call.id,
-            'sid': 'CAuser' + 'u' * 28,
-            'caller': call.called,
-            'called': call.caller,
-            'status': 'in-progress',
-            'technical_direction': 'outbound-api',
-        })
-        other_ch = self.env['connect.channel'].create({
-            'call': call.id,
-            'sid': 'CAother' + 'o' * 27,
-            'caller': call.caller,
-            'called': call.called,
-            'status': 'in-progress',
-            'technical_direction': 'inbound',
-        })
-        return user_ch, other_ch
+    def test_the_leg_owner_parks_the_other_party(self):
+        self.settings.set_param('park_timeout', 120)
+        result = self._park(2)
+        self.assertEqual(result, {'success': True, 'slot': 2})
+        slot = self._slot(2)
+        self.assertEqual(slot.call, self.call)
+        self.assertEqual(slot.caller_channel_sid, self.caller_leg.sid)
+        self.assertEqual(slot.parked_by, self.agent)
+        self.park.assert_called_once()
+        self.assertEqual(self.park.call_args.args, (slot, self.caller_leg.sid))
+        cron = self.env.ref('connect_pbx.ir_cron_park_timeout')
+        self.assertTrue(self.env['ir.cron.trigger'].sudo().search([
+            ('cron_id', '=', cron.id),
+            ('call_at', '=', slot.parked_at + timedelta(seconds=120))]))
 
-    def test_park_call_not_found(self):
-        """Returns error when _find_call_channels cannot find the call."""
-        ParkSlot = self.env['connect.park_slot']
-
-        with patch.object(
-            self.env['connect.call'].__class__, '_find_call_channels',
-            return_value=(None, None, None),
-        ):
-            result = ParkSlot.park_call('CA_nonexistent', '1')
-
-        self.assertFalse(result['success'])
-        self.assertEqual(result['error'], 'Call not found')
-
-    def test_park_call_no_parties(self):
-        """Returns error when call is found but channels are not."""
-        ParkSlot = self.env['connect.park_slot']
-        call = self._create_test_call(direction='incoming', status='in-progress')
-
-        with patch.object(
-            self.env['connect.call'].__class__, '_find_call_channels',
-            return_value=(call, None, None),
-        ):
-            result = ParkSlot.park_call('CAxxx', '2')
-
-        self.assertFalse(result['success'])
-        self.assertEqual(result['error'], 'Cannot identify call parties')
-
-    def test_park_call_slot_occupied(self):
-        """Returns error when target slot already has a parked call."""
-        ParkSlot = self.env['connect.park_slot']
-        existing_call = self._create_test_call(direction='incoming', status='in-progress')
-        self._ensure_park_slot(3, call=existing_call.id)
-
-        new_call = self._create_test_call(direction='incoming', status='in-progress')
-        user_ch, other_ch = self._make_channels(new_call)
-
-        with patch.object(
-            self.env['connect.call'].__class__, '_find_call_channels',
-            return_value=(new_call, user_ch, other_ch),
-        ):
-            result = ParkSlot.park_call('CAxxx', '3')
-
+    def test_an_occupied_slot_is_refused(self):
+        self._occupy(3)
+        result = self._park(3)
         self.assertFalse(result['success'])
         self.assertIn('Slot 3 is occupied', result['error'])
+        self.park.assert_not_called()
 
-    def test_park_call_without_park_carrier_claims_no_slot(self):
-        """A carrier that does not offer call park leaves the slot empty."""
-        ParkSlot = self.env['connect.park_slot']
-        call = self._create_test_call(direction='incoming', status='in-progress')
-        user_ch, other_ch = self._make_channels(call)
-
-        with patch.object(
-            self.env['connect.call'].__class__, '_find_call_channels',
-            return_value=(call, user_ch, other_ch),
-        ), patch.object(type(ParkSlot), '_carrier_provider', return_value=False), \
-                mute_logger('odoo.addons.connect_pbx.models.park_slot'):
-            result = ParkSlot.park_call('CAxxx', '4')
-
+    def test_a_missing_slot_number_is_refused(self):
+        result = self._park(99)
         self.assertFalse(result['success'])
-        slot = ParkSlot.search([('name', '=', 4)], limit=1)
-        self.assertFalse(slot.call)
+        self.assertIn('no slot 99', result['error'])
+        self.park.assert_not_called()
 
-@tagged('post_install', '-at_install')
-class TestUnparkCall(ConnectTestCase):
-    """Test unpark_call workflow."""
-
-    def _park_slot(self, slot_number, call=None):
-        """Helper to occupy a park slot."""
-        if not call:
-            call = self._create_test_call(direction='incoming', status='in-progress')
-        return self._ensure_park_slot(
-            slot_number,
-            call=call.id,
-            caller_channel_sid='CAparked' + 'p' * 26,
-            conference_name=f'park-{slot_number}',
-            parked_by=self.env.user.id,
-        ), call
-
-    def test_unpark_call_empty_slot(self):
-        """Returns error when slot has no parked call."""
-        ParkSlot = self.env['connect.park_slot']
-        result = ParkSlot.unpark_call('9')
+    def test_another_users_leg_is_refused(self):
+        result = self._park(2, user=self.other)
         self.assertFalse(result['success'])
-        self.assertIn('Slot 9 is empty', result['error'])
+        self.assertFalse(self._slot(2).call)
+        self.park.assert_not_called()
 
-    def test_unpark_call_no_connect_user(self):
-        """Returns error when current user has no connect_user."""
-        ParkSlot = self.env['connect.park_slot']
-        self._park_slot(5)
-
-        with patch.object(
-            type(self.env.user), 'connect_user',
-            new_callable=PropertyMock,
-            return_value=self.env['connect.user'],
-        ):
-            result = ParkSlot.unpark_call('5')
-
+    def test_a_carrier_without_park_claims_no_slot(self):
+        result = self._park(2, provider='none')
         self.assertFalse(result['success'])
-        self.assertEqual(result['error'], 'User not configured for telephony')
+        self.assertIn('does not offer park call', result['error'])
+        self.assertFalse(self._slot(2).call)
 
-@tagged('post_install', '-at_install')
-class TestCheckParkTimeouts(ConnectTestCase):
-    """Test check_park_timeouts cron method."""
+    def test_a_carrier_failure_frees_the_slot(self):
+        self.park.side_effect = Exception('carrier down')
+        with mute_logger('odoo.addons.connect_pbx.models.park_slot'):
+            result = self._park(2)
+        self.assertFalse(result['success'])
+        self.assertIn('carrier down', result['error'])
+        self.assertFalse(self._slot(2).call)
 
-    def _park_slot_timed(self, slot_number, seconds_ago):
-        """Helper to create a slot parked N seconds ago.
-
-        Reuses an existing slot with the same number if present (from init()),
-        otherwise creates a new one.
-        """
-        call = self._create_test_call(direction='incoming', status='in-progress')
-        parked_at = fields.Datetime.now() - timedelta(seconds=seconds_ago)
-        ParkSlot = self.env['connect.park_slot']
-        existing = ParkSlot.search([('name', '=', slot_number)], limit=1)
-        if existing:
-            existing.write({
-                'call': call.id,
-                'caller_channel_sid': 'CAparked' + 'p' * 26,
-                'conference_name': f'park-{slot_number}',
-                'parked_by': self.env.user.id,
-                'parked_at': parked_at,
-            })
-            return existing, call
-        return ParkSlot.create({
-            'name': slot_number,
-            'call': call.id,
-            'caller_channel_sid': 'CAparked' + 'p' * 26,
-            'conference_name': f'park-{slot_number}',
-            'parked_by': self.env.user.id,
-            'parked_at': parked_at,
-        }), call
-
-    def test_timeout_disabled(self):
-        """No action when park_timeout is 0."""
-        ParkSlot = self.env['connect.park_slot']
-        self._park_slot_timed(1, 600)
-
-        with patch.object(
-            self.env['connect.settings'].__class__, 'get_param',
-            side_effect=lambda param, default=False: 0 if param == 'park_timeout' else default,
-        ):
-            ParkSlot.check_park_timeouts()
-
-        # Slot should still be occupied
-        slot = ParkSlot.search([('name', '=', 1)], limit=1)
-        self.assertTrue(slot.call)
-
-    def test_no_timeout_for_recent_park(self):
-        """Recently parked call is not timed out."""
-        ParkSlot = self.env['connect.park_slot']
-        slot, call = self._park_slot_timed(1, 60)  # Only 60 seconds ago
-
-        with patch.object(
-            self.env['connect.settings'].__class__, 'get_param',
-            side_effect=lambda param, default=False: 300 if param == 'park_timeout' else default,
-        ):
-            ParkSlot.check_park_timeouts()
-
-        # Slot should still be occupied
-        self.assertTrue(slot.call)
+    def test_an_ended_leg_is_refused(self):
+        self.agent_leg.status = 'completed'
+        result = self._park(2)
+        self.assertFalse(result['success'])
+        self.assertIn('only during an active call', result['error'])
 
 
 @tagged('post_install', '-at_install')
-class TestGetParkedCalls(ConnectTestCase):
-    """Test get_parked_calls API."""
+class TestUnparkCall(ParkCase):
 
-    def test_get_parked_calls_empty(self):
-        """Returns empty list when no slots are occupied."""
-        ParkSlot = self.env['connect.park_slot']
-        result = ParkSlot.get_parked_calls()
-        self.assertEqual(result, [])
+    def setUp(self):
+        super().setUp()
+        patcher = patch.object(type(self.Slot), '_carrier_provider', return_value='fake')
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.slot = self._occupy(4)
 
-    def test_get_parked_calls_with_data(self):
-        """Returns list of dicts with correct structure for occupied slots."""
-        ParkSlot = self.env['connect.park_slot']
-        call = self._create_test_call(
-            direction='incoming', status='in-progress',
-            partner=self.partner_1.id,
-            caller='+15551234567',
-        )
-        slot = self._ensure_park_slot(7, call=call.id, parked_by=self.env.user.id)
+    def _unpark(self, user=None):
+        return self.Slot.with_user(user or self.other).unpark_call(4)
 
-        result = ParkSlot.get_parked_calls()
-        self.assertEqual(len(result), 1)
+    def test_retrieve_keeps_the_slot_while_ringing(self):
+        self.assertEqual(self._unpark(), {'success': True, 'slot': 4})
+        self.assertEqual(self.slot.call, self.call)
+        self.assertEqual(self.slot.retrieve_leg_ref, 'LEG-retrieve')
+        self.assertEqual(self.slot.retrieving_user, self.other)
 
-        entry = result[0]
-        self.assertEqual(entry['slot'], 7)
-        self.assertEqual(entry['caller'], 'Test Partner')
-        self.assertEqual(entry['parked_by'], self.env.user.name)
-        self.assertEqual(entry['call_id'], call.id)
-        self.assertTrue(entry['parked_at'])  # ISO timestamp string
-        self.assertIn('park_duration', entry)
+    def test_an_answered_retrieve_clears_the_slot(self):
+        self._unpark()
+        self.Slot._on_leg_status('LEG-retrieve', 'in-progress')
+        self.assertFalse(self.slot.call)
+        self.assertFalse(self.slot.retrieve_leg_ref)
+
+    def test_an_unanswered_retrieve_leaves_the_caller_parked(self):
+        self._unpark()
+        self.Slot._on_leg_status('LEG-retrieve', 'no-answer')
+        self.assertEqual(self.slot.call, self.call)
+        self.assertFalse(self.slot.retrieve_leg_ref)
+        self.assertFalse(self.slot.retrieving_user)
+
+    def test_a_ringing_slot_is_refused_until_the_leg_has_ended(self):
+        self._unpark()
+        result = self._unpark(self.agent)
+        self.assertFalse(result['success'])
+        self.assertIn('is ringing %s' % self.other.name, result['error'])
+        self.leg_state.return_value = 'no-answer'
+        self.assertTrue(self._unpark(self.agent)['success'])
+        self.assertEqual(self.slot.retrieving_user, self.agent)
+
+    def test_a_user_without_a_connect_user_is_refused(self):
+        stranger = new_test_user(
+            self.env, login='park-stranger-%s' % uuid4().hex,
+            groups='base.group_user,connect.group_user')
+        result = self._unpark(stranger)
+        self.assertEqual(result, {'success': False, 'error': 'User not configured for telephony'})
+        self.retrieve.assert_not_called()
+
+    def test_the_parked_caller_hanging_up_frees_the_slot(self):
+        self.env['connect.channel'].process_channel_event(
+            {'sid': self.caller_leg.sid, 'status': 'completed'})
+        self.assertFalse(self.slot.call)
+
+
+@tagged('post_install', '-at_install')
+class TestCheckParkTimeouts(ParkCase):
+
+    def setUp(self):
+        super().setUp()
+        patcher = patch.object(type(self.Slot), '_carrier_provider', return_value='fake')
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.settings.set_param('park_timeout', 300)
+        for slot in self.Slot.search([('call', '!=', False)]):
+            slot._clear_slot()
+
+    def _timed(self, seconds, **values):
+        return self._occupy(5, parked_at=fields.Datetime.now() - timedelta(seconds=seconds), **values)
+
+    def test_a_timed_out_call_rings_the_parker_back_once(self):
+        slot = self._timed(400)
+        self.Slot.check_park_timeouts()
+        self.assertTrue(slot.rang_back)
+        self.assertEqual(slot.retrieve_leg_ref, 'LEG-retrieve')
+        self.assertEqual(slot.retrieving_user, self.agent)
+        self.assertEqual(slot.call, self.call)
+        self.Slot._on_leg_status('LEG-retrieve', 'no-answer')
+        self.Slot.check_park_timeouts()
+        self.retrieve.assert_called_once()
+
+    def test_a_parker_without_telephony_keeps_the_caller_parked(self):
+        stranger = new_test_user(self.env, login='park-gone-%s' % uuid4().hex)
+        slot = self._timed(400, parked_by=stranger.id)
+        with mute_logger('odoo.addons.connect_pbx.models.park_slot'):
+            self.Slot.check_park_timeouts()
+        self.assertTrue(slot.rang_back)
+        self.assertEqual(slot.call, self.call)
+        self.retrieve.assert_not_called()
+
+    def test_a_recent_park_is_left_alone(self):
+        slot = self._timed(60)
+        self.Slot.check_park_timeouts()
+        self.assertFalse(slot.rang_back)
+        self.retrieve.assert_not_called()
+
+
+@tagged('post_install', '-at_install')
+class TestParkAccess(ParkCase):
+
+    def test_a_plain_user_lists_another_users_parked_call(self):
+        self._occupy(6)
+        rows = self.Slot.with_user(self.other).get_park_slots()
+        row = next(row for row in rows if row['slot'] == 6)
+        self.assertTrue(row['occupied'])
+        self.assertEqual(row['caller'], '+15551230001')
+        self.assertEqual(row['parked_by'], self.agent.name)
+        self.assertFalse(row['ringing'])
+
+    def test_a_plain_user_cannot_edit_or_delete_a_slot(self):
+        slot = self._occupy(6).with_user(self.agent)
+        with self.assertRaises(AccessError):
+            slot.write({'caller_channel_sid': 'CAother'})
+        with self.assertRaises(AccessError):
+            slot.unlink()
+
+    def test_retrieving_an_empty_slot_from_the_list_raises(self):
+        with self.assertRaises(UserError):
+            self._ensure_park_slot(9, call=False).action_unpark()
+
+
+@tagged('post_install', '-at_install')
+class TestParkCapability(ParkCase):
+
+    def test_park_needs_both_carrier_actions(self):
+        Channel = self.env['connect.channel']
+        self.assertTrue(Channel.softphone_capabilities('fake')['park'])
+        self.carrier_patchers['_carrier_retrieve_call_fake'].stop()
+        self.assertFalse(Channel.softphone_capabilities('fake')['park'])
+        self.assertFalse(Channel.softphone_capabilities(False)['park'])
 
 
 @tagged('post_install', '-at_install')

@@ -9,6 +9,7 @@ from . import settings
 from . import voicemail_stage
 from . import voicemail_box
 from . import park_slot
+from . import channel
 from . import conversation
 from . import documentation
 from . import scheduled_call

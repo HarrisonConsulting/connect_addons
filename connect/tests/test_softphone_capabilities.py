@@ -36,8 +36,9 @@ class TestSoftphoneCapabilities(TransactionCase):
 
     def _on(self, provider=FAKE):
         caps = self.Channel.softphone_capabilities(provider)
-        self.assertEqual(set(caps), ACTIONS)
-        return {action for action, able in caps.items() if able}
+        # An extension adds its own keys; core answers for these.
+        self.assertLessEqual(ACTIONS, set(caps))
+        return {action for action in ACTIONS if caps[action]}
 
     def test_no_methods_no_capabilities(self):
         self.assertEqual(self._on(), set())

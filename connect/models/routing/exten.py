@@ -61,7 +61,7 @@ class ConnectExtenMixin(models.AbstractModel):
     def _get_name(self):
         for rec in self:
             try:
-                rec.name = "{} <{}>".format(rec.number, rec.dst.name if rec.dst else '')
+                rec.name = "{} <{}>".format(rec.number, rec.dst.name) if rec.dst else rec.number
             except Exception:
                 logger.exception('Exten name error:')
                 rec.name = 'See Odoo Error Log'

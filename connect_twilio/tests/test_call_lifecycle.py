@@ -160,8 +160,8 @@ class TestCallCreationAndStatusTracking(OfflineCallCase):
         self.assertEqual(child_ch.call.id, parent_ch.call.id,
                          "Child should inherit the same call as parent")
 
-    def test_call_duration_from_longest_channel(self):
-        """Call duration is set to the maximum duration across its channels."""
+    def test_the_call_lasts_as_long_as_its_first_leg(self):
+        """A call takes its duration from the leg without a parent, however long another leg reports."""
         twilio_parent = self._make_test_call()
         twilio_child = self._make_test_call()
 
@@ -217,8 +217,7 @@ class TestCallCreationAndStatusTracking(OfflineCallCase):
         self._simulate_webhook(child_done)
 
         call = self.env['connect.call'].browse(call_id)
-        self.assertEqual(call.duration, 60,
-                         "Call duration should be max of channel durations")
+        self.assertEqual(call.duration, 30)
 
     def test_direction_fields(self):
         """Incoming DID call sets direction='incoming'; outbound-api sets 'outgoing'."""

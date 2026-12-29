@@ -1057,6 +1057,10 @@ class Queue(models.Model):
             ], order='id desc', limit=1)
         tool = self.env['connect.tool'].sudo().search(
             [('adapter', '=', provider)], limit=1) if provider else None
+        if provider and not tool:
+            logger.warning(
+                '[dispatcher] event=carrier_tool_missing queue_id=%s '
+                'provider=%s', self.id, provider)
         if not task:
             task_required = [
                 (0, 0, {

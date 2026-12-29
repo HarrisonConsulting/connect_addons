@@ -91,6 +91,7 @@ from .queue import (
     test_phase5_isolation,
     test_171_smes,
     test_call_filters,
+    test_overflow,
 )
 from .campaign import (
     test_callout_contact,

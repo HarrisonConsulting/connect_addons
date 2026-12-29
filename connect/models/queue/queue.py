@@ -1019,7 +1019,7 @@ class Queue(models.Model):
     # ------------------------------------------------------------------
 
     def _admit_inbound_task(self, leg_ref, caller_number=None, from_uri=None,
-                            provider=None):
+                            provider=None, entering=False):
         """Idempotently resolve (or create) the task for an inbound voice
         caller on leg `leg_ref` of `provider`, and establish its room name.
 
@@ -1028,6 +1028,11 @@ class Queue(models.Model):
         no leg, and a task created for it could never be matched by a
         webhook and abandoned, so it would age to the front of the queue
         and absorb offers no agent can answer.
+
+        A caller the queue has overflowed keeps their task while they still
+        ask how to hold: queueing them again would ring agents for someone
+        who is leaving a message. One who is `entering` the queue anew on the
+        same leg gets a new task.
 
         The room name is set BEFORE any agent is offered the call, so the
         caller and every agent leg meet in the same room.
@@ -1044,6 +1049,12 @@ class Queue(models.Model):
             ('queue_id', '=', self.id),
             ('state', 'in', ('pending', 'offered', 'assigned')),
         ], limit=1)
+        if not task and not entering:
+            task = Task.search([
+                ('caller_sid', '=', leg_ref),
+                ('queue_id', '=', self.id),
+                ('state', '=', 'timed_out'),
+            ], order='id desc', limit=1)
         tool = self.env['connect.tool'].sudo().search(
             [('adapter', '=', provider)], limit=1) if provider else None
         if not task:
@@ -1091,7 +1102,8 @@ class Queue(models.Model):
         Carrier.carrier_require('offer_leg', provider)
         queue = self.sudo()
         task = queue._admit_inbound_task(
-            event.leg_ref, event.caller, event.caller, provider=provider)
+            event.leg_ref, event.caller, event.caller, provider=provider,
+            entering=True)
         if not task:
             return tuple(p for p in (
                 queue._queue_prompt('please_hold'), neutral.Pause(5)) if p)

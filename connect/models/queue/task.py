@@ -31,6 +31,9 @@ from odoo.addons.connect.models.channel import CALL_END_STATUSES
 
 _logger = logging.getLogger(__name__)
 
+# The states of a task whose caller is waiting for an agent.
+HOLDING = ('pending', 'offered')
+
 
 # DB-level invariant: entered_at is immutable once set (fairness invariant I1).
 # Installed via _auto_init() and dropped via uninstall_hook in
@@ -596,12 +599,19 @@ class ConnectTask(models.Model):
     # ------------------------------------------------------------------
 
     def request_callback(self, caller_number=None):
-        """The caller opted into callback-in-queue: mint the PIN, then
-        deliver it. Single live entry point for BOTH the callback-offer
-        IVR (connect.queue.on_callback_choice) and the `callback` overflow action
-        (_overflow)."""
+        """The holding caller chose a callback: mint the PIN, end the hold,
+        withdraw the open offers and deliver the PIN.
+
+        The caller hangs up on this, so the task leaves the queue as timed
+        out until the PIN is redeemed. False when the caller no longer
+        holds, such as when an agent has just accepted the call.
+        """
         self.ensure_one()
+        if not self._claim_holding():
+            return False
         self._mint_callback_pin(caller_number)
+        self.write({'state': 'timed_out', 'ended_at': fields.Datetime.now()})
+        self._revoke_open_reservations()
         self._deliver_callback_pin()
         return self
 
@@ -792,11 +802,12 @@ class ConnectTask(models.Model):
     def _revoke_open_reservations(self):
         """Close every still-open reservation on this task as 'revoked'.
 
-        Used when the caller abandons while holding: ringing/Reserved agents
-        must stop and return to Ready. 'revoked' (not 'declined'/'timed_out')
-        cancels the outstanding carrier dial legs, returns the agent to Ready,
-        and is NOT counted toward auto-Not-Ready. Re-dispatch is a no-op
-        because the caller has set the task to a terminal state first.
+        Used when the caller stops holding (abandons, overflows or takes a
+        callback): ringing/Reserved agents must stop and return to Ready.
+        'revoked' (not 'declined'/'timed_out') cancels the outstanding
+        carrier dial legs, returns the agent to Ready, and is NOT counted
+        toward auto-Not-Ready. Re-dispatch is a no-op because the task is
+        already in a terminal state.
         """
         self.ensure_one()
         # Iterate in ascending agent_id order. res._close takes
@@ -818,6 +829,43 @@ class ConnectTask(models.Model):
                     '[reservation] event=revoke_on_abandon_failed '
                     'reservation_id=%s task_id=%s', res.id, self.id)
 
+    def _claim_holding(self):
+        """Decide what happens to a holding caller next, alone.
+
+        True when the caller still holds. The task and its open offers then
+        stay locked until this transaction ends, so an agent accepting, a
+        hangup and an overflow at the same instant have one winner. Whoever
+        waited here on a change that has since committed gets a
+        serialization failure on the row locks, before any carrier is asked
+        to move a leg, and the replayed request reads the new state.
+
+        Locks follow the ordering rule in models/agent.py: the task, its
+        offered agents in ascending id, then the rows.
+        """
+        self.ensure_one()
+        from .agent import LOCK_NS, TASK_LOCK_NS
+        cr = self.env.cr
+        cr.execute("SELECT pg_advisory_xact_lock(%s, %s)",
+                   (TASK_LOCK_NS, self.id))
+        self.env.flush_all()
+        cr.execute(
+            "SELECT agent_id FROM connect_task_reservation "
+            "WHERE task_id = %s AND state IN ('offered', 'accepted') "
+            "ORDER BY agent_id", (self.id,))
+        for (agent_id,) in cr.fetchall():
+            cr.execute("SELECT pg_advisory_xact_lock(%s, %s)",
+                       (LOCK_NS, agent_id))
+        cr.execute("SELECT id FROM connect_task WHERE id = %s "
+                   "FOR NO KEY UPDATE", (self.id,))
+        cr.execute(
+            "SELECT r.id FROM connect_task_reservation r "
+            "JOIN connect_agent a ON a.id = r.agent_id "
+            "WHERE r.task_id = %s AND r.state IN ('offered', 'accepted') "
+            "ORDER BY a.id FOR NO KEY UPDATE", (self.id,))
+        self.invalidate_recordset(
+            ['state', 'callback_requested', 'reservation_ids'])
+        return self.state in HOLDING and not self.callback_requested
+
     def _abandon_while_holding(self, reason='caller_left_conference'):
         """Mark a still-holding task abandoned (caller left before bridge).
 
@@ -829,36 +877,10 @@ class ConnectTask(models.Model):
         short-abandon SL exclusion is preserved without extra bookkeeping.
         """
         self.ensure_one()
-        # Concurrency guard. On call-end TWO abandon signals fire as separate
-        # HTTP requests near-simultaneously: the conference participant-leave
-        # webhook (_on_caller_exit) and the caller-leg terminal
-        # callstatus (channel.on_call_status backup). Both UPDATE the same
-        # connect.task + connect.task.reservation rows under REPEATABLE READ ->
-        # Postgres SerializationFailure -> 500. Take a transaction-scoped
-        # advisory lock keyed on the TASK id FIRST, before any state read/write,
-        # so the second caller blocks until the first commits, then re-reads
-        # state='abandoned' and no-ops cleanly.
-        #
-        # TASK_LOCK_NS is a DISTINCT namespace from LOCK_NS (which keys on
-        # agent.id): a task-id lock in LOCK_NS could collide with an agent-id
-        # lock when task.id == agent.id. _revoke_open_reservations / res._close
-        # re-take this same task lock (a same-transaction re-acquisition,
-        # granted immediately) and then the per-agent LOCK_NS — the module
-        # lock-ordering rule in models/agent.py (B-06) — so there is no
-        # self-deadlock here.
-        from .agent import TASK_LOCK_NS
-        self.env.cr.execute(
-            "SELECT pg_advisory_xact_lock(%s, %s)",
-            (TASK_LOCK_NS, self.id),
-        )
-        # Re-read state under the lock: a concurrent abandon that committed
-        # while we waited is invisible to our ORM cache from before the lock.
-        self.invalidate_recordset(['state', 'callback_requested'])
-        # A caller who successfully requested a callback (callback_requested)
-        # also hangs up their holding leg — that is a deliberate exit, NOT an
-        # abandonment. Bail so the callback is not corrupted to 'abandoned'
-        # (which would also revoke its reservations and strand the callback).
-        if self.state not in ('pending', 'offered') or self.callback_requested:
+        # The room's participant-leave and the caller leg's own end arrive as
+        # two requests at once; the claim lets one of them abandon. A caller
+        # who took a callback also hangs up, which is no abandonment.
+        if not self._claim_holding():
             return False
         now = fields.Datetime.now()
         # Terminal state FIRST so reservation revocation's re-dispatch no-ops
@@ -868,15 +890,6 @@ class ConnectTask(models.Model):
             'abandoned_at': now,
             'ended_at': now,
         })
-        # Land the abandon write before the savepoint-wrapped revocation below.
-        # Since B-06, res._close serializes on TASK_LOCK_NS first, so sibling
-        # closes of THIS task block on the lock above rather than racing this
-        # write. But task-row writers that hold no task lock still exist
-        # (_accept's atomic claim UPDATE, dispatcher offer bookkeeping);
-        # flushing here keeps any such conflict a clean, retryable 40001
-        # (propagating to the HTTP/job retry) instead of a 25P02 laundered at
-        # the savepoint entry inside the revocation loop.
-        self.env.flush_all()
         self._revoke_open_reservations()
         _logger.info(
             '[webhooks] event=caller_abandoned_holding task_id=%s '
@@ -1071,16 +1084,14 @@ class ConnectTask(models.Model):
             # rather than silently dropping them.
             try:
                 self._overflow()
-            except Exception:
+            except Exception as exc:
+                reraise_if_concurrency_retry(exc)
                 _logger.exception(
                     '[dispatcher] event=hunt_exhausted_overflow_failed '
                     'task_id=%s', self.id)
         if self.state in ('pending', 'offered'):
-            # Non-voice tasks, and the `callback` overflow branch, do not set
-            # a terminal state themselves. Stamp one so the task leaves the
-            # pending pool; `callback` keeps its minted PIN, and a
-            # redemption (verify_pin_and_rejoin) resets state to 'pending'
-            # for a fresh hunt.
+            # Non-voice tasks have no caller to overflow. Stamp a terminal
+            # state so the task leaves the pending pool.
             self.sudo().write({
                 'state': 'timed_out',
                 'ended_at': fields.Datetime.now(),

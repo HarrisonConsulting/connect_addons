@@ -1,0 +1,362 @@
+# -*- coding: utf-8 -*-
+"""A caller stops holding: every open offer is withdrawn, no agent is blamed
+for it, and an agent answering at that instant either wins or loses whole."""
+
+import threading
+import time
+from contextlib import contextmanager
+from datetime import timedelta
+from unittest.mock import patch
+
+import psycopg2.errors
+
+from odoo import SUPERUSER_ID, api, fields
+from odoo.modules.registry import DummyRLock, Registry
+from odoo.tests import TransactionCase, tagged
+from odoo.tools import mute_logger
+
+from odoo.addons.connect.tools import carrier as neutral
+
+PROVIDER = 'stand-in'
+
+
+def make_agents(env, tag):
+    """Two agents, each with an Odoo user of their own."""
+    agents = env['connect.agent']
+    for number in range(2):
+        login = '%s-%d' % (tag, number)
+        odoo_user = env['res.users'].with_context(no_reset_password=True).create({
+            'name': login, 'login': '%s@example.com' % login})
+        connect_user = env['connect.user'].with_context(
+            no_twilio_create=True, no_voicetel_create=True).create(
+                {'user': odoo_user.id})
+        agents += agents.create({'connect_user_id': connect_user.id})
+    return agents
+
+
+def make_call(env, tag, agents):
+    """A caller past their queue's maximum wait, ringing `agents`."""
+    queue = env['connect.queue'].create({
+        'name': tag, 'task_channel': 'voice', 'strategy': 'ring_all',
+        'max_wait_time': 30, 'overflow_action': 'voicemail',
+        'auto_not_ready_consecutive_declines': 1,
+    })
+    now = fields.Datetime.now()
+    # Created as offered, so nothing is dispatched to anyone else.
+    task = env['connect.task'].create({
+        'queue_id': queue.id, 'caller_sid': tag, 'caller_number': '+15550100',
+        'state': 'offered', 'entered_at': now - timedelta(seconds=60)})
+    task._ensure_conference_name()
+    reserved = env.ref('connect.activity_reserved')
+    for number, agent in enumerate(agents):
+        agent._apply_transition(reserved.id)
+        leg = '%s-leg-%d' % (tag, number)
+        reservation = env['connect.task.reservation'].create({
+            'task_id': task.id, 'agent_id': agent.id, 'offered_at': now,
+            'timeout_at': now + timedelta(seconds=30), 'agent_call_sid': leg})
+        env['connect.channel'].create({
+            'sid': leg, 'status': 'ringing', 'is_queue_agent_dial': True,
+            'queue_entry_id': task.id, 'reservation_id': reservation.id})
+        task.current_reservation_id = reservation
+    env.flush_all()
+    return task
+
+
+class OverflowCase(TransactionCase):
+
+    def setUp(self):
+        super().setUp()
+        self.calls = []
+
+        def carrier_call(carrier, capability, provider, *args):
+            self.calls.append((capability,) + args)
+            if capability == 'hold_loop':
+                return args[2]
+            return self.answer(capability)
+
+        for target, name, value in (
+                ('connect.carrier', '_carrier_call', carrier_call),
+                ('connect.task', '_carrier_provider', lambda task: PROVIDER),
+                ('connect.dispatcher', 'dispatch_task', lambda *a, **k: False),
+                ('connect.dispatcher', 'dispatch_for_agent', lambda *a, **k: False)):
+            patcher = patch.object(type(self.env[target]), name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def answer(self, capability):
+        return True
+
+    def asked(self):
+        """What the carrier was asked to do, in order."""
+        return [call[0] for call in self.calls]
+
+
+@tagged('post_install', '-at_install')
+class TestOverflow(OverflowCase):
+
+    def setUp(self):
+        super().setUp()
+        self.env = self.env(su=True)
+        self.ready = self.env.ref('connect.activity_ready')
+        self.task = make_call(self.env, 'OVF', make_agents(self.env, 'OVF'))
+        self.queue = self.task.queue_id
+        self.offers = self.task.reservation_ids
+
+    def assertWithdrawn(self):
+        self.assertEqual(self.offers.mapped('state'), ['closed'] * 2)
+        self.assertEqual(self.offers.mapped('outcome'), ['revoked'] * 2)
+        self.assertEqual(self.offers.agent_id.activity_id, self.ready)
+        legs = [leg for call in self.calls if call[0] == 'cancel_leg'
+                for leg in call[2].mapped('sid')]
+        self.assertEqual(sorted(legs), ['OVF-leg-0', 'OVF-leg-1'])
+
+    def test_overflow_stops_the_ringing_phones(self):
+        """The caller is moved before any agent leg is ended, and a leg's
+        later end is nobody's decline."""
+        self.queue.on_hold(PROVIDER, self.task)
+        self.assertEqual(self.task.state, 'timed_out')
+        self.assertWithdrawn()
+        self.assertEqual(self.asked(), [
+            'redirect_leg', 'cancel_leg', 'cancel_leg', 'hold_loop'])
+        Channel = self.env['connect.channel']
+        for leg in Channel.search([('reservation_id', 'in', self.offers.ids)]):
+            Channel._close_reservation_for_agent_leg(leg, 'completed')
+        self.assertEqual(self.offers.mapped('outcome'), ['revoked'] * 2)
+        self.assertEqual(self.offers.agent_id.activity_id, self.ready)
+
+    def test_agent_who_joins_after_the_overflow_is_dropped_blameless(self):
+        self.task._overflow()
+        self.assertEqual(
+            self.task._on_agent_joined(PROVIDER, 'OVF-leg-0', 'room'),
+            'agent_dropped')
+        self.assertEqual(self.task.state, 'timed_out')
+        self.assertWithdrawn()
+
+    def test_accepted_caller_does_not_overflow(self):
+        self.assertTrue(self.offers[0]._accept())
+        self.calls.clear()
+        self.assertFalse(self.task._overflow())
+        self.assertEqual(self.task.state, 'assigned')
+        self.assertEqual(self.offers[0].state, 'accepted')
+        self.assertFalse(self.calls)
+
+    def test_caller_who_could_not_be_moved_is_moved_again(self):
+        def refuse(capability):
+            if capability == 'redirect_leg':
+                raise ValueError('carrier down')
+            return True
+
+        with patch.object(self, 'answer', refuse), self.assertLogs(
+                'odoo.addons.connect.models.queue.carrier_events', 'ERROR') as logs:
+            program = self.queue.on_hold(PROVIDER, self.task)
+        self.assertIn('event=overflow_move_failed', logs.output[0])
+        self.assertEqual(program, (neutral.Pause(5), neutral.Redirect()))
+        self.assertWithdrawn()
+        self.calls.clear()
+        again = self.queue._admit_inbound_task('OVF')
+        self.assertEqual(again, self.task, 'the caller is not queued twice')
+        self.queue.on_hold(PROVIDER, again)
+        self.assertEqual(self.asked(), ['hold_loop'], 'the move is landing')
+        self.calls.clear()
+        self.task.ended_at -= timedelta(seconds=6)
+        self.queue.on_hold(PROVIDER, again)
+        self.assertEqual(self.asked(), ['redirect_leg', 'hold_loop'])
+
+    def test_overflowed_caller_can_enter_the_queue_again(self):
+        self.task._overflow()
+        again = self.queue._admit_inbound_task('OVF', entering=True)
+        self.assertNotEqual(again, self.task)
+        self.assertEqual(again.state, 'pending')
+        self.assertEqual(self.queue._admit_inbound_task('OVF'), again)
+
+    def test_callback_overflow_ends_the_hold_and_keeps_the_pin(self):
+        self.queue.overflow_action = 'callback'
+        self.queue.on_hold(PROVIDER, self.task)
+        self.assertEqual(self.task.state, 'timed_out')
+        self.assertWithdrawn()
+        self.assertEqual(self.asked().count('originate_callback'), 1)
+        rejoined = self.env['connect.task'].verify_pin_and_rejoin(
+            self.task.callback_pin, '+15550100', call_sid='OVF-again')
+        self.assertEqual(rejoined, self.task)
+        self.assertEqual(self.task.state, 'pending')
+
+    def test_chosen_callback_stops_the_ringing_phones(self):
+        program = self.queue.on_callback_choice(PROVIDER, self.task, '1')
+        self.assertEqual(program[-1], neutral.Hangup())
+        self.assertEqual(self.task.state, 'timed_out')
+        self.assertWithdrawn()
+
+    def test_callback_chosen_after_an_agent_accepted_joins_the_agent(self):
+        self.assertTrue(self.offers[0]._accept())
+        event = neutral.CarrierEvent(
+            kind='gather_result', leg_ref='OVF', digits='1')
+        self.assertEqual(
+            self.env['connect.task']._task_for_event(event), self.task)
+        program = self.queue.on_callback_choice(PROVIDER, self.task, '1')
+        self.assertIsInstance(program[0], neutral.Park)
+        self.assertEqual(program[0].room, self.task.conference_name)
+        self.assertFalse(self.task.callback_pin)
+        self.assertEqual(self.task.state, 'assigned')
+
+
+@tagged('post_install', '-at_install')
+class TestOverflowRace(OverflowCase):
+    """Two workers, each with its own transaction, on one committed caller."""
+
+    TAG = 'OVFRACE'
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        with cls.committed() as env:
+            cls.agent_ids = make_agents(env, cls.TAG).ids
+        cls.addClassCleanup(cls._remove_agents)
+
+    def setUp(self):
+        super().setUp()
+        # The suite holds the registry lock, which a second worker needs.
+        patcher = patch.object(Registry, '_lock', DummyRLock())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        with self.committed() as env:
+            self.task_id = make_call(
+                env, self.TAG, env['connect.agent'].browse(self.agent_ids)).id
+        self.addCleanup(self._remove_call)
+
+    @classmethod
+    @contextmanager
+    def committed(cls):
+        with cls.registry.cursor() as cr:
+            yield api.Environment(cr, SUPERUSER_ID, {})
+
+    @classmethod
+    def _remove_agents(cls):
+        with cls.committed() as env:
+            agents = env['connect.agent'].browse(cls.agent_ids)
+            connect_users = agents.connect_user_id
+            users = connect_users.user
+            agents.unlink()
+            connect_users.with_context(
+                no_twilio_create=True, no_voicetel_create=True).unlink()
+            users.unlink()
+
+    def _remove_call(self):
+        with self.committed() as env:
+            tasks = env['connect.task'].search([('caller_sid', '=', self.TAG)])
+            queue = tasks.queue_id
+            env['connect.channel'].search(
+                [('queue_entry_id', 'in', tasks.ids)]).unlink()
+            tasks.unlink()
+            queue.unlink()
+
+    @contextmanager
+    def worker(self):
+        with self.committed() as env:
+            env.cr.execute("SET LOCAL lock_timeout = '20s'")
+            yield env['connect.task'].browse(self.task_id)
+
+    def hold(self, task):
+        """The caller's hold request, held past the queue's maximum wait."""
+        queue = task.queue_id
+        return queue.on_hold(PROVIDER, queue._admit_inbound_task(self.TAG))
+
+    def join(self, task):
+        """The room's report that the first agent's leg joined."""
+        return task._on_agent_joined(PROVIDER, self.TAG + '-leg-0', 'room')
+
+    def race(self, first, second):
+        """`second` reads the caller while they still hold, then acts while
+        `first` is deciding. Its request is replayed the way the HTTP layer
+        replays it. Returns both results and how often `second` was refused.
+        """
+        result, refused, broken, pid = [], [], [], []
+        started, go = threading.Event(), threading.Event()
+
+        def request():
+            with self.worker() as task:
+                self.assertIn(task.state, (
+                    'assigned', 'timed_out') if refused else ('offered',))
+                task.env.cr.execute('SELECT pg_backend_pid()')
+                pid[:] = task.env.cr.fetchone()
+                started.set()
+                go.wait(20)
+                result.append(second(task))
+
+        def run():
+            try:
+                while not result:
+                    try:
+                        request()
+                    except psycopg2.errors.SerializationFailure as exc:
+                        refused.append(type(exc).__name__)
+                        result.clear()
+                        if len(refused) > 3:
+                            raise
+            except Exception as exc:
+                broken.append(exc)
+                started.set()
+
+        thread = threading.Thread(target=run, daemon=True)
+        with mute_logger('odoo.sql_db'):
+            thread.start()
+            self.assertTrue(started.wait(20))
+            self.assertFalse(broken)
+            with self.worker() as task:
+                won = first(task)
+                task.env.flush_all()
+                go.set()
+                self._await_blocked(pid[0])
+                before = len(self.calls)
+            thread.join(30)
+        self.assertFalse(thread.is_alive())
+        self.assertFalse(broken)
+        return won, result[-1], refused, self.calls[before:]
+
+    def _await_blocked(self, pid):
+        """Return once backend `pid` waits for a lock."""
+        with self.committed() as env:
+            cr = env.cr
+            for _attempt in range(200):
+                cr.execute('SELECT 1 FROM pg_locks WHERE pid = %s AND NOT granted',
+                           (pid,))
+                if cr.fetchone():
+                    return
+                time.sleep(0.05)
+        self.fail('the second worker never waited for the first')
+
+    def outcome(self):
+        with self.worker() as task:
+            return (task.state, sorted(
+                (offer.outcome or offer.state, offer.agent_id.activity_id.id)
+                for offer in task.reservation_ids))
+
+    def test_overflow_wins_over_a_simultaneous_answer(self):
+        _won, joined, refused, late = self.race(self.hold, self.join)
+        self.assertEqual(refused, ['SerializationFailure'])
+        self.assertEqual(joined, 'agent_dropped')
+        self.assertEqual([call[0] for call in late], ['drop_loser'])
+        ready = self.env.ref('connect.activity_ready').id
+        self.assertEqual(self.outcome(), (
+            'timed_out', [('revoked', ready), ('revoked', ready)]))
+        self.assertEqual(self.asked().count('redirect_leg'), 1)
+
+    def test_answer_wins_over_a_simultaneous_overflow(self):
+        """The caller is never moved away from the agent who has them."""
+        joined, _program, refused, late = self.race(self.join, self.hold)
+        self.assertEqual(joined, 'agent_won')
+        self.assertEqual(refused, ['SerializationFailure'])
+        self.assertEqual([(call[0], call[2]) for call in late],
+                         [('hold_loop', 'hold')])
+        self.assertNotIn('redirect_leg', self.asked())
+        self.assertEqual(self.outcome(), ('assigned', sorted([
+            ('accepted', self.env.ref('connect.activity_talking').id),
+            ('revoked', self.env.ref('connect.activity_ready').id)])))
+
+    def test_two_overflows_move_the_caller_once(self):
+        _first, _second, refused, late = self.race(self.hold, self.hold)
+        self.assertEqual(refused, ['SerializationFailure'])
+        self.assertEqual([call[0] for call in late], ['hold_loop'])
+        self.assertEqual(self.outcome()[0], 'timed_out')
+        with self.worker() as task:
+            self.assertEqual(task.search_count(
+                [('caller_sid', '=', self.TAG)]), 1)

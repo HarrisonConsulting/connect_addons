@@ -18,14 +18,17 @@ from odoo.addons.connect.tools import carrier as neutral
 from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 
 from .queue import QUEUE_PROMPTS
+from .task import HOLDING
 
 _logger = logging.getLogger(__name__)
-
-HOLDING = ('pending', 'offered')
 
 # How long a caller's own leg may sit outside the room after the queue moved
 # it there (overflow, callback offer) before leaving the room reads as a hangup.
 REDIRECT_GRACE_SECONDS = 180
+
+# A caller who still asks how to hold this long after the queue ended the hold
+# was never moved out of the room.
+OVERFLOW_RETRY_SECONDS = 5
 
 
 class ConnectTask(models.Model):
@@ -71,9 +74,12 @@ class ConnectTask(models.Model):
         if event.kind in ('callback_status', 'amd_result'):
             return Task.search(
                 [('outbound_call_sid', '=', event.leg_ref)], limit=1)
+        # An agent can accept while the caller answers the callback offer.
+        states = HOLDING + (
+            ('assigned',) if event.kind == 'gather_result' else ())
         return Task.search([
             ('caller_sid', '=', event.leg_ref),
-            ('state', 'in', HOLDING),
+            ('state', 'in', states),
         ], limit=1)
 
     # ------------------------------------------------------------------
@@ -268,26 +274,43 @@ class ConnectTask(models.Model):
     def _overflow(self):
         """Give the holding caller the queue's overflow treatment.
 
-        `callback` keeps the task open with a PIN the caller redeems to
-        rejoin at the saved position; `voicemail` and `hangup` end the task
-        as timed out. The carrier then moves the caller's leg to the
-        treatment.
+        The task ends as timed out; `callback` also mints a PIN the caller
+        redeems to rejoin at the saved position. The caller's leg is moved
+        before the open offers are withdrawn, because the room can end with
+        an agent leg that has just joined it. A caller an agent has already
+        accepted stays with that agent; one who overflowed but is still in
+        the room is only moved again.
         """
         self.ensure_one()
         queue = self.queue_id
-        if queue.overflow_action == 'callback':
-            self.request_callback(self.caller_number)
-        else:
+        callback = queue.overflow_action == 'callback'
+        ending = self._claim_holding()
+        if ending:
+            if callback:
+                self._mint_callback_pin(self.caller_number)
             self.write({
                 'state': 'timed_out',
                 'ended_at': fields.Datetime.now(),
             })
-        _logger.info(
-            'Task %s overflow handled: action=%s, wait=%ss',
-            self.id, queue.overflow_action, queue.max_wait_time)
-        return self.env['connect.carrier']._carrier_call(
-            'redirect_leg', self._carrier_provider(), self, 'overflow',
-            queue.sudo()._redirect_program(self, 'overflow'))
+            _logger.info(
+                'Task %s overflow handled: action=%s, wait=%ss',
+                self.id, queue.overflow_action, queue.max_wait_time)
+        elif self.state != 'timed_out':
+            return False
+        try:
+            moved = self.env['connect.carrier']._carrier_call(
+                'redirect_leg', self._carrier_provider(), self, 'overflow',
+                queue.sudo()._redirect_program(self, 'overflow'))
+        except Exception as exc:
+            reraise_if_concurrency_retry(exc)
+            _logger.exception(
+                '[queue] event=overflow_move_failed task_id=%s', self.id)
+            moved = False
+        if ending:
+            self._revoke_open_reservations()
+            if callback:
+                self._deliver_callback_pin()
+        return moved
 
     @api.private
     @api.model
@@ -524,14 +547,14 @@ class ConnectQueue(models.Model):
 
         '1' takes the callback: the PIN is minted and delivered on a call
         placed back to the caller, who hears the confirmation and is hung
-        up on. Anything else returns the caller to the room.
+        up on. Anything else, or an agent who accepted meanwhile, returns
+        the caller to the room.
         """
         self.ensure_one()
-        if (digits or '').strip() != '1':
+        if (digits or '').strip() != '1' or not task.request_callback():
             return (neutral.Park(
                 room=task._ensure_conference_name(),
                 wait_event='hold:%d' % self.id, end_on_exit=True),)
-        task.request_callback()
         _logger.info(
             '[queue] event=callback_requested task_id=%s queue_id=%s '
             'provider=%s', task.id, self.id, provider)
@@ -558,6 +581,10 @@ class ConnectQueue(models.Model):
                     'wait=%ss max=%ss', task.id, self.id, int(held),
                     self.max_wait_time)
                 return 'overflow'
+        if task.state == 'timed_out':
+            ended_at = task.ended_at or task.entered_at
+            since = (fields.Datetime.now() - ended_at).total_seconds()
+            return 'overflow' if since >= OVERFLOW_RETRY_SECONDS else 'hold'
         if (not task.is_bridge and task.callback_offer_eligible
                 and self._prompt_audio('callback_offer_audio_id')):
             _logger.info(

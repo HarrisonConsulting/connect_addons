@@ -25,3 +25,4 @@ from . import test_ready_liveness
 from . import test_callback_chain
 from . import test_lock_ordering
 from . import test_work_tab_row
+from . import test_leg_reports

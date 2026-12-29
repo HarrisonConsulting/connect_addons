@@ -59,7 +59,11 @@ class Channel(models.Model):
               * no-answer/failed inside the grace window → unreachable
               * no-answer/failed after it → timed_out (rang out)
               * canceled/busy/completed → declined
+
+        A carrier reports a leg as the webhook user, who has no rights to the
+        agent activities, so the queue does its own work as the system.
         """
+        self, channel = self.sudo(), channel.sudo()
         terminal = ('completed', 'busy', 'failed', 'no-answer', 'canceled')
         res = channel.reservation_id
         if not res and channel.sid:
@@ -174,6 +178,7 @@ class Channel(models.Model):
         The agent leg may still be alive (still ringing the softphone);
         'revoked' cancels those carrier legs.
         """
+        self = self.sudo()
         task = self.env['connect.task'].sudo().search([
             ('caller_sid', '=', caller_sid),
             ('state', 'in', ('pending', 'offered', 'assigned')),
@@ -237,6 +242,7 @@ class Channel(models.Model):
         """
         if not connect_user:
             return
+        self = self.sudo()
         try:
             agent = self.env['connect.agent'].sudo().search(
                 [('connect_user_id', '=', connect_user.id)], limit=1)

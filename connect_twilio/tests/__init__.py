@@ -84,6 +84,7 @@ from .queue import (
     test_callback_chain,
     test_lock_ordering,
     test_work_tab_row,
+    test_leg_reports,
 )
 from .campaign import (
     test_callout,

@@ -442,7 +442,8 @@ class ConnectTaskReservation(models.Model):
                         with self.env.cr.savepoint():
                             self.agent_id._apply_transition(
                                 ready.id, source='dispatch')
-                    except Exception:
+                    except Exception as exc:
+                        reraise_if_concurrency_retry(exc)
                         _logger.exception(
                             '[reservation] event=close_transition_failed '
                             'reservation_id=%s agent_id=%s',
@@ -532,7 +533,8 @@ class ConnectTaskReservation(models.Model):
             with self.env.cr.savepoint():
                 self.agent_id._apply_transition(
                     acw.id, source='dispatch', allow_no_reason=True)
-        except Exception:
+        except Exception as exc:
+            reraise_if_concurrency_retry(exc)
             _logger.exception(
                 '[reservation] event=connected_teardown_acw_failed '
                 'reservation_id=%s agent_id=%s', self.id, self.agent_id.id)
@@ -718,7 +720,8 @@ class ConnectTaskReservation(models.Model):
             _logger.warning(
                 '[reservation] event=auto_not_ready agent_id=%s threshold=%s',
                 self.agent_id.id, threshold)
-        except Exception:
+        except Exception as exc:
+            reraise_if_concurrency_retry(exc)
             _logger.exception(
                 '[reservation] event=auto_not_ready_failed agent_id=%s',
                 self.agent_id.id)

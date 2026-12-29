@@ -6,7 +6,7 @@ import requests
 import struct
 from unittest.mock import Mock, patch
 
-from odoo.tests import tagged
+from odoo.tests import new_test_user, tagged
 from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.tests.common import ConnectTestCase
@@ -157,6 +157,7 @@ class TestAudioReferrerSelectionInvariant(ConnectTestCase):
         with self.assertRaisesRegex(ValidationError, r'draft or archived'):
             self.env['connect.user'].create({
                 'username': 'invariantDraftCreate',
+                'user': new_test_user(self.env, login='invariantDraftCreate').id,
                 'domain': self.user_domain.id,
                 'greeting_audio_id': self.draft_audio.id,
             })
@@ -165,6 +166,7 @@ class TestAudioReferrerSelectionInvariant(ConnectTestCase):
         with self.assertRaisesRegex(ValidationError, r'draft or archived'):
             self.env['connect.user'].create({
                 'username': 'invariantArchivedCreate',
+                'user': new_test_user(self.env, login='invariantArchivedCreate').id,
                 'domain': self.user_domain.id,
                 'greeting_audio_id': self.archived_audio.id,
             })
@@ -172,6 +174,7 @@ class TestAudioReferrerSelectionInvariant(ConnectTestCase):
     def test_create_accepts_reviewed_audio(self):
         user = self.env['connect.user'].create({
             'username': 'invariantReviewedCreate',
+            'user': new_test_user(self.env, login='invariantReviewedCreate').id,
             'domain': self.user_domain.id,
             'greeting_audio_id': self.reviewed_audio.id,
         })
@@ -180,6 +183,7 @@ class TestAudioReferrerSelectionInvariant(ConnectTestCase):
     def test_write_rejects_swapping_to_draft(self):
         user = self.env['connect.user'].create({
             'username': 'invariantSwapDraft',
+            'user': new_test_user(self.env, login='invariantSwapDraft').id,
             'domain': self.user_domain.id,
             'greeting_audio_id': self.reviewed_audio.id,
         })
@@ -239,6 +243,7 @@ class TestAudioResetToDraft(ConnectTestCase):
         audio = self._make('reviewed')
         self.env['connect.user'].create({
             'username': 'resetWithRef',
+            'user': new_test_user(self.env, login='resetWithRef').id,
             'domain': self._connect_domain().id,
             'greeting_audio_id': audio.id,
         })

@@ -740,6 +740,9 @@ class ConnectTask(models.Model):
             #   caller_redirected_at
             #                  redirect stamp of the original leg; stale, it
             #                  would mask a REAL hangup of the new leg.
+            #   overflow_move_failed_at / overflow_move_unknown
+            #                  a failed move of the original leg; stale, it
+            #                  would overflow the new hold at once.
             #   callback_requested
             #                  its only purpose is to stop the deliberate
             #                  post-request hangup from being booked as an
@@ -760,6 +763,8 @@ class ConnectTask(models.Model):
                 'unreachable_since': False,
                 'candidates_empty_since': False,
                 'caller_redirected_at': False,
+                'overflow_move_failed_at': False,
+                'overflow_move_unknown': False,
                 'callback_requested': False,
             }
             if call_sid:

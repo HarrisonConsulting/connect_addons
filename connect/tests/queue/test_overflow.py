@@ -424,9 +424,11 @@ class TestOverflow(OverflowCase):
         self.assertEqual(self.task.state, 'timed_out')
         self.assertWithdrawn()
         self.assertEqual(self.asked().count('originate_callback'), 1)
+        self.task.overflow_move_failed_at = fields.Datetime.now()
         rejoined = self.env['connect.task'].verify_pin_and_rejoin(
             self.task.callback_pin, '+15550100', call_sid='OVF-again')
         self.assertEqual(rejoined, self.task)
+        self.assertFalse(self.task.overflow_move_failed_at)
         self.assertEqual(self.task.state, 'pending')
 
     def test_chosen_callback_stops_the_ringing_phones(self):

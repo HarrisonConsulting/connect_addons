@@ -6,7 +6,7 @@ installed on the new table, skill / capacity filters work, and the
 short_abandon compute is correct.
 """
 
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import new_test_user, TransactionCase, tagged
 from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.tests.queue.common import set_capacity
@@ -25,6 +25,7 @@ class TestPhase2Task(TransactionCase):
             'subdomain': 'phase2task',
         })
         cls.user = cls.env['connect.user'].create({
+            'user': new_test_user(cls.env, login='agent_' + 'p2tuser').id,
             'username': 'p2tuser',
             'domain': cls.domain.id,
             'sip_enabled': False,

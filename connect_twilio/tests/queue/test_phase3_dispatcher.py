@@ -13,7 +13,7 @@ Verifies:
 from datetime import timedelta
 
 from odoo import fields
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import new_test_user, TransactionCase, tagged
 
 from odoo.addons.connect.tests.queue.common import set_capacity
 
@@ -31,6 +31,7 @@ class TestPhase3Dispatcher(TransactionCase):
             'subdomain': 'p3disp',
         })
         cls.user_a = cls.env['connect.user'].create({
+            'user': new_test_user(cls.env, login='agent_' + 'p3da').id,
             'username': 'p3da', 'domain': cls.domain.id,
             'sip_enabled': False, 'client_enabled': True,
         })

@@ -8,8 +8,9 @@ re-dispatch, auto-Not-Ready threshold.
 from datetime import timedelta
 
 from odoo import fields
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import new_test_user, TransactionCase, tagged
 
+from odoo.tools import mute_logger
 from odoo.addons.connect.tests.queue.common import set_capacity
 
 import psycopg2.errors
@@ -28,6 +29,7 @@ class TestPhase2Reservation(TransactionCase):
             'subdomain': 'p2res',
         })
         cls.user = cls.env['connect.user'].create({
+            'user': new_test_user(cls.env, login='agent_' + 'p2ruser').id,
             'username': 'p2ruser',
             'domain': cls.domain.id,
             'sip_enabled': False,
@@ -85,7 +87,7 @@ class TestPhase2Reservation(TransactionCase):
                 'timeout_at': timeout_at,
             })
         # Attempt a second open reservation — must fail.
-        with self.assertRaises((psycopg2.errors.ExclusionViolation, Exception)):
+        with mute_logger('odoo.sql_db'), self.assertRaises(psycopg2.errors.UniqueViolation):
             with self.cr.savepoint():
                 self.env['connect.task.reservation'].create({
                     'task_id': task2.id,

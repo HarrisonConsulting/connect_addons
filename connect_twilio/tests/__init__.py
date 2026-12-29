@@ -27,7 +27,7 @@ from . import live_common
 from . import test_live_twilio
 from . import test_live_messaging
 from . import test_live_sip
-from . import test_live_call_lifecycle
+from . import test_call_lifecycle
 from . import test_s3_utils
 from . import test_s3_settings
 from . import test_s3_credentials

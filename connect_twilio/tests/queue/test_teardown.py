@@ -26,7 +26,7 @@ import psycopg2
 from psycopg2 import errorcodes
 
 from odoo import fields
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import new_test_user, TransactionCase, tagged
 
 
 class _FakePgError(psycopg2.OperationalError):
@@ -73,6 +73,7 @@ class TestConnectedCallTeardown(TransactionCase):
         # labels' underscores so the agent fixtures create cleanly.
         user = cls.env['connect.user'].with_context(
             no_twilio_create=True).create({
+                'user': new_test_user(cls.env, login='agent_' + username.replace('_', '')).id,
                 'username': username.replace('_', ''),
                 'domain': cls.domain.id,
                 'sip_enabled': False,

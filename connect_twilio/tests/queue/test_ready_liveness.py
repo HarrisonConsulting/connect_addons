@@ -19,7 +19,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from odoo import fields
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import new_test_user, TransactionCase, tagged
 
 
 @tagged('post_install', '-at_install')
@@ -49,7 +49,7 @@ class TestReadyLiveness(TransactionCase):
             no_twilio_create=True).create({
                 'username': username, 'domain': self.domain.id,
                 'sip_enabled': True, 'client_enabled': False,
-                'user': odoo_user.id if odoo_user else False,
+                'user': (odoo_user or new_test_user(self.env, login='agent_' + username)).id,
             })
         agent = self.Agent.create({
             'connect_user_id': user.id,

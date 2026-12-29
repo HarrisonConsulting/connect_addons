@@ -13,7 +13,7 @@ from datetime import timedelta
 
 from odoo import fields
 from odoo.exceptions import ValidationError
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import new_test_user, TransactionCase, tagged
 
 
 @tagged('post_install', '-at_install')
@@ -35,6 +35,7 @@ class TestACDDefects(TransactionCase):
     def _make_agent(self, username):
         user = self.env['connect.user'].with_context(
             no_twilio_create=True).create({
+                'user': new_test_user(self.env, login='agent_' + username).id,
                 'username': username,
                 'domain': self.domain.id,
                 'sip_enabled': False,

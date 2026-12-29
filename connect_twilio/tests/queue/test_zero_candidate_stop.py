@@ -21,7 +21,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from odoo import fields
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import new_test_user, TransactionCase, tagged
 
 
 @tagged('post_install', '-at_install')
@@ -57,6 +57,7 @@ class TestZeroCandidateStop(TransactionCase):
     def _ready_agent(cls, username):
         user = cls.env['connect.user'].with_context(
             no_twilio_create=True).create({
+                'user': new_test_user(cls.env, login='agent_' + username).id,
                 'username': username, 'domain': cls.domain.id,
                 'sip_enabled': False, 'client_enabled': True,
             })
@@ -269,6 +270,7 @@ class TestUnreachableHoldCap(TransactionCase):
     def _agent(self, username):
         user = self.env['connect.user'].with_context(
             no_twilio_create=True).create({
+                'user': new_test_user(self.env, login='agent_' + username).id,
                 'username': username, 'domain': self.domain.id,
                 'sip_enabled': False, 'client_enabled': True,
             })

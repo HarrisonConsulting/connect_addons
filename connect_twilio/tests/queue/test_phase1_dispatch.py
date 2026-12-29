@@ -6,7 +6,7 @@ _get_available_agents now reads agent.activity_id directly; the legacy field
 names remain as compute readers for external callers.
 """
 
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import new_test_user, TransactionCase, tagged
 
 
 @tagged('post_install', '-at_install')
@@ -22,6 +22,7 @@ class TestPhase1Dispatch(TransactionCase):
             'subdomain': 'dispatch',
         })
         cls.user = cls.env['connect.user'].create({
+            'user': new_test_user(cls.env, login='agent_' + 'dispatcher').id,
             'username': 'dispatcher',
             'domain': cls.domain.id,
             'sip_enabled': False,

@@ -38,7 +38,6 @@ class TestPhase1Tour(HttpCase):
             [('user', '=', admin.id)], limit=1)
         if cls.connect_user:
             cls.connect_user.write({
-                'domain': cls.domain.id,
                 'sip_enabled': False,
                 'client_enabled': True,
             })

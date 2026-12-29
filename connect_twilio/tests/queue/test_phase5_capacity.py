@@ -10,8 +10,9 @@ from datetime import timedelta
 import psycopg2.errors
 
 from odoo import fields
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import new_test_user, TransactionCase, tagged
 
+from odoo.tools import mute_logger
 from odoo.addons.connect.tests.queue.common import set_capacity
 
 
@@ -28,6 +29,7 @@ class TestPhase5Capacity(TransactionCase):
             'subdomain': 'p5cap',
         })
         cls.user = cls.env['connect.user'].create({
+            'user': new_test_user(cls.env, login='agent_' + 'p5cuser').id,
             'username': 'p5cuser',
             'domain': cls.domain.id,
             'sip_enabled': False,
@@ -70,10 +72,9 @@ class TestPhase5Capacity(TransactionCase):
         self.assertNotEqual(v.channel, c.channel)
 
     def test_two_open_voice_rejected(self):
-        """Per-(agent, channel) EXCLUDE rejects two open voice reservations."""
+        """An agent holds one open voice reservation at a time."""
         self._open_reservation(self.voice_q, 'CAP3', channel='voice')
-        with self.assertRaises(
-                (psycopg2.errors.ExclusionViolation, Exception)):
+        with mute_logger('odoo.sql_db'), self.assertRaises(psycopg2.errors.UniqueViolation):
             with self.cr.savepoint():
                 self._open_reservation(
                     self.voice_q, 'CAP4', channel='voice')

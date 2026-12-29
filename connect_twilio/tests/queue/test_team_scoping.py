@@ -27,7 +27,7 @@ set membership. Precedent: ``tests/test_171_smes.py:134-140``.
 from datetime import timedelta
 
 from odoo import Command, fields
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import new_test_user, TransactionCase, tagged
 
 
 @tagged('post_install', '-at_install')
@@ -166,6 +166,7 @@ class TestTeamScoping(TransactionCase):
     @classmethod
     def _mk_agent(cls, login, teams):
         u = cls.env['connect.user'].create({
+            'user': new_test_user(cls.env, login='agent_' + login.replace('_', '')).id,
             'username': login.replace('_', ''),
             'domain': cls.domain.id,
             'sip_enabled': False,
@@ -490,6 +491,7 @@ class TestTeamScoping(TransactionCase):
         # Use admin as the supervisor_id actor; sup_sales reads via
         # the team join because agent_sales is in team_sales.
         admin_cuser = self.env['connect.user'].create({
+            'user': new_test_user(self.env, login='agent_' + 'tsadminpbx').id,
             'username': 'tsadminpbx',
             'domain': self.domain.id,
             'sip_enabled': False,
@@ -515,6 +517,7 @@ class TestTeamScoping(TransactionCase):
     def test_supervisor_audit_unrelated_rows_invisible(self):
         Audit = self.env['connect.supervisor.audit'].sudo()
         admin_cuser = self.env['connect.user'].create({
+            'user': new_test_user(self.env, login='agent_' + 'tsadminpbx2').id,
             'username': 'tsadminpbx2',
             'domain': self.domain.id,
             'sip_enabled': False,

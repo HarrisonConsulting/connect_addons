@@ -7,7 +7,7 @@ decision, reservation lifecycle, and sanitization helper.
 
 import logging
 
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import new_test_user, TransactionCase, tagged
 
 from odoo.addons.connect.models.queue.dispatcher import _sanitize_payload
 
@@ -27,6 +27,7 @@ class TestPhase2Observability(TransactionCase):
             'subdomain': 'p2obs',
         })
         cls.user = cls.env['connect.user'].create({
+            'user': new_test_user(cls.env, login='agent_' + 'p2ouser').id,
             'username': 'p2ouser', 'domain': cls.domain.id,
             'sip_enabled': False, 'client_enabled': True,
         })

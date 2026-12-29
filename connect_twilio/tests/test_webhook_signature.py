@@ -238,9 +238,15 @@ class TestWebhookSignature(HttpCase):
         settings.invalidate_model(['api_url'])
         domain = self.env['connect.twilio.domain'].with_context(no_twilio_create=True).create({
             'friendly_name': 'Signed WhatsApp', 'subdomain': 'signedwhatsapp'})
-        sender = self.env['connect.whatsapp_sender'].create({'number': '+12025550180', 'status': 'ONLINE'})
-        self.pbx_user.write({'username': 'signedagent', 'domain': domain.id, 'client_enabled': True,
-                             'whatsapp_sender_id': sender.id})
+        application = self.env['connect.twilio.twiml'].with_context(install_mode=True).create({
+            'name': 'Signed WhatsApp', 'sid': 'AP' + uuid4().hex})
+        sender = self.env['connect.whatsapp_sender'].create({
+            'number': '+12025550180', 'sid': 'XE' + uuid4().hex, 'status': 'ONLINE',
+            'voice_application': application.id})
+        self.pbx_user.user.group_ids += self.env.ref('connect.group_user')
+        self.pbx_user.with_context(no_twilio_create=True).write({
+            'username': 'signedagent', 'domain': domain.id, 'client_enabled': True,
+            'originate_provider': 'twilio', 'whatsapp_sender_id': sender.id})
         caller = 'client:' + self.pbx_user.get_client_identity()
         target = '+12025550187'
         data = {'Caller': caller, 'From': caller, 'AccountSid': account, 'Direction': 'inbound',
@@ -433,6 +439,7 @@ class TestValidateTwilioRequest(TransactionCase):
         return SimpleNamespace(
             url=url or self.test_url,
             path='/twilio/webhook/status',
+            query_string=b'',
             headers={'X-Twilio-Signature': signature},
         )
 

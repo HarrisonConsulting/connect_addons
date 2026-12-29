@@ -12,7 +12,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from odoo import fields
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import new_test_user, TransactionCase, tagged
 
 
 @tagged('post_install', '-at_install')
@@ -21,6 +21,7 @@ class TestHuntCap(TransactionCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        cls.tool = cls.env['connect.tool'].create({'name': 'Hunt cap line', 'adapter': 'twilio'})
         cls.domain = cls.env['connect.twilio.domain'].with_context(
             no_twilio_create=True,
         ).create({
@@ -28,6 +29,7 @@ class TestHuntCap(TransactionCase):
             'subdomain': 'huntcap',
         })
         cls.connect_user = cls.env['connect.user'].create({
+            'user': new_test_user(cls.env, login='agent_' + 'huntcapa').id,
             'username': 'huntcapa', 'domain': cls.domain.id,
             'sip_enabled': False, 'client_enabled': True,
         })
@@ -49,7 +51,7 @@ class TestHuntCap(TransactionCase):
 
     def _task(self, **vals):
         """Create a task with the agent offline so create() does not dispatch."""
-        base = {'queue_id': self.queue.id, 'caller_sid': 'CAhuntcap'}
+        base = {'queue_id': self.queue.id, 'caller_sid': 'CAhuntcap', 'tool_id': self.tool.id}
         base.update(vals)
         return self.env['connect.task'].create(base)
 

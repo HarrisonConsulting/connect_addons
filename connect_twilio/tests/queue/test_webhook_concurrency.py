@@ -24,7 +24,7 @@ from datetime import timedelta
 import psycopg2.errors
 
 from odoo import fields
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import new_test_user, TransactionCase, tagged
 
 from odoo.addons.connect_twilio.controllers.queue_webhooks import (
     QueueWebhookController,
@@ -56,6 +56,7 @@ class TestWebhookConcurrencyReraise(TransactionCase):
             })
         user = cls.env['connect.user'].with_context(
             no_twilio_create=True).create({
+                'user': new_test_user(cls.env, login='agent_' + 'a08agent').id,
                 'username': 'a08agent',
                 'domain': cls.domain.id,
                 'sip_enabled': False,
@@ -95,7 +96,7 @@ class TestWebhookConcurrencyReraise(TransactionCase):
             'queue_id': self.queue.id, 'caller_sid': 'CA_a08_route'})
         ctrl = QueueWebhookController()
         kw = {
-            'FriendlyName': f'task-abcd1234-{task.id}',
+            'FriendlyName': task._ensure_conference_name(),
             'ConferenceSid': 'CF_a08',
             'StatusCallbackEvent': 'participant-leave',
             'CallSid': 'CA_a08_route',
@@ -117,7 +118,7 @@ class TestWebhookConcurrencyReraise(TransactionCase):
             'queue_id': self.queue.id, 'caller_sid': 'CA_a08_route2'})
         ctrl = QueueWebhookController()
         kw = {
-            'FriendlyName': f'task-abcd1234-{task.id}',
+            'FriendlyName': task._ensure_conference_name(),
             'ConferenceSid': 'CF_a08b',
             'StatusCallbackEvent': 'participant-leave',
             'CallSid': 'CA_a08_route2',

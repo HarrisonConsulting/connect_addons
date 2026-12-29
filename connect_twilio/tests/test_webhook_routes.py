@@ -6,6 +6,7 @@ from xml.etree import ElementTree
 
 from twilio.request_validator import RequestValidator
 from twilio.rest import Client
+from twilio.twiml.voice_response import VoiceResponse
 
 from odoo.addons.connect.system_parameters import set_system_param
 from odoo.tests import HttpCase, new_test_user, tagged
@@ -223,7 +224,9 @@ class TestWebhookRoutes(HttpCase):
             path = '%s/call_action/%s' % (model, flow.id)
             reply = ElementTree.fromstring(self._post(path, dict(self.voice, DialCallStatus='busy')))
             self.assertIn('/twilio/webhook/vm_recordingstatus', reply.find('Record').get('recordingStatusCallback'))
-            self.assertEqual(reply.findtext('Say'), flow.voicemail_prompt)
+            prompt = VoiceResponse()
+            flow.get_voicemail_prompt_message(prompt)
+            self.assertEqual(reply.findtext('Say'), ElementTree.fromstring(str(prompt)).findtext('Say'))
         self.assertIsNotNone(ElementTree.fromstring(self._post('callaction', self.voice)).find('Hangup'))
         self.assertEqual(self.env['connect.channel'].search_count([('sid', '=', self.voice['CallSid'])]), 1)
         self.http.assert_not_called()

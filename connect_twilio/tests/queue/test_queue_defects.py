@@ -18,7 +18,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from odoo import fields
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import new_test_user, TransactionCase, tagged
 
 
 @tagged('post_install', '-at_install')
@@ -34,6 +34,7 @@ class TestQueueDefects(TransactionCase):
             'subdomain': 'qdefects',
         })
         cls.connect_user = cls.env['connect.user'].create({
+            'user': new_test_user(cls.env, login='agent_' + 'qdefectsa').id,
             'username': 'qdefectsa', 'domain': cls.domain.id,
             'sip_enabled': False, 'client_enabled': True,
         })
@@ -115,6 +116,7 @@ class TestQueueDefects(TransactionCase):
         caller who was already gone."""
         task, res = self._offered_task('CAqdefects_ringall')
         other_user = self.env['connect.user'].create({
+            'user': new_test_user(self.env, login='agent_' + 'qdefectsb').id,
             'username': 'qdefectsb', 'domain': self.domain.id,
             'sip_enabled': False, 'client_enabled': True,
         })

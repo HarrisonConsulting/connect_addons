@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from odoo import fields
 from odoo.exceptions import UserError, ValidationError
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import new_test_user, TransactionCase, tagged
 from odoo.tools import mute_logger
 
 
@@ -22,6 +22,7 @@ class TestPhase1Agent(TransactionCase):
             'subdomain': 'phase1',
         })
         cls.user = cls.env['connect.user'].create({
+            'user': new_test_user(cls.env, login='agent_' + 'phase1agent').id,
             'username': 'phase1agent',
             'domain': cls.domain.id,
             'sip_enabled': False,
@@ -45,6 +46,7 @@ class TestPhase1Agent(TransactionCase):
 
     def test_new_agent_seeded_with_offline_log(self):
         u = self.env['connect.user'].create({
+            'user': new_test_user(self.env, login='agent_' + 'phase1seed').id,
             'username': 'phase1seed',
             'domain': self.domain.id,
             'sip_enabled': False,
@@ -290,6 +292,7 @@ class TestPhase1Agent(TransactionCase):
         # Make 200 distinct agents to fill the table — keep the test fast.
         users = self.env['connect.user'].create([
             {
+                'user': new_test_user(self.env, login='agent_' + f'sk{i:04d}').id,
                 'username': f'sk{i:04d}',
                 'domain': self.domain.id,
                 'sip_enabled': False,
@@ -304,6 +307,9 @@ class TestPhase1Agent(TransactionCase):
         ])
         # ANALYZE so the planner has accurate stats.
         self.env.cr.execute('ANALYZE connect_agent_skill')
+        # A table this small is cheaper to read whole; ask for the index.
+        self.env.cr.execute('SET LOCAL enable_seqscan = off')
+        self.addCleanup(self.env.cr.execute, 'SET LOCAL enable_seqscan = on')
         self.env.cr.execute(
             "EXPLAIN SELECT id FROM connect_agent_skill "
             "WHERE skill_id = %s AND level >= '3'",

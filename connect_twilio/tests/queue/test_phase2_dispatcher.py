@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Dispatcher tests — connect.dispatcher lifecycle and dispatch logic."""
 
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import new_test_user, TransactionCase, tagged
 
 from odoo.addons.connect.tests.queue.common import set_capacity
 
@@ -19,10 +19,12 @@ class TestPhase2Dispatcher(TransactionCase):
             'subdomain': 'p2disp',
         })
         cls.user_a = cls.env['connect.user'].create({
+            'user': new_test_user(cls.env, login='agent_' + 'p2da').id,
             'username': 'p2da', 'domain': cls.domain.id,
             'sip_enabled': False, 'client_enabled': True,
         })
         cls.user_b = cls.env['connect.user'].create({
+            'user': new_test_user(cls.env, login='agent_' + 'p2db').id,
             'username': 'p2db', 'domain': cls.domain.id,
             'sip_enabled': False, 'client_enabled': True,
         })
@@ -55,10 +57,10 @@ class TestPhase2Dispatcher(TransactionCase):
 
     def test_eligible_includes_ready_agent(self):
         Dispatcher = self.env['connect.dispatcher']
-        self.agent_a.set_activity(self.ready.id)
         task = self.env['connect.task'].create({
             'queue_id': self.queue.id, 'caller_sid': 'CSeligible',
         })
+        self.agent_a.set_activity(self.ready.id)
         candidates = Dispatcher._candidate_agents_for_task(task)
         self.assertIn(self.agent_a, candidates)
 
@@ -66,11 +68,11 @@ class TestPhase2Dispatcher(TransactionCase):
         """ring_all on non-bridge tasks logs warning and treats as longest_idle."""
         self.queue.write({'strategy': 'ring_all'})
         Dispatcher = self.env['connect.dispatcher']
-        self.agent_a.set_activity(self.ready.id)
-        self.agent_b.set_activity(self.ready.id)
         task = self.env['connect.task'].create({
             'queue_id': self.queue.id, 'caller_sid': 'CSringall',
         })
+        self.agent_a.set_activity(self.ready.id)
+        self.agent_b.set_activity(self.ready.id)
         candidates = Dispatcher._candidate_agents_for_task(task)
         ranked = Dispatcher._rank_candidates(candidates, task)
         # The rank should return a list (single agent first under longest_idle).

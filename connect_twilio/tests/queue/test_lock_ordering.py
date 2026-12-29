@@ -29,7 +29,7 @@ from unittest.mock import patch
 
 from odoo import fields
 from odoo.sql_db import Cursor
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import new_test_user, TransactionCase, tagged
 
 from odoo.addons.connect.models.queue.agent import LOCK_NS, TASK_LOCK_NS
 
@@ -50,6 +50,7 @@ class TestAbandonCloseLockOrdering(TransactionCase):
         cls.agents = cls.env['connect.agent']
         for i in range(3):
             user = cls.env['connect.user'].create({
+                'user': new_test_user(cls.env, login='agent_' + ('b06lockagent%s' % i)).id,
                 'username': 'b06lockagent%s' % i,
                 'domain': cls.domain.id,
                 'sip_enabled': False,

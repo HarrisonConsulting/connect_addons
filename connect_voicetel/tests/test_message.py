@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from odoo.exceptions import AccessError, UserError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged, new_test_user
 
 from .common import VoiceTelTestCommon
@@ -216,6 +216,25 @@ class TestVoiceTelMessageContact(VoiceTelTestCommon):
                 self.shared_phone, 'hi from us', res_id=partner.id,
                 res_model='res.partner', outgoing_callerid=self.line.number)
         return Message.sudo().search([('message_sid', '=', sid)])
+
+    def test_a_national_number_is_sent_in_international_form_or_refused(self):
+        self.env.company.country_id = self.env.ref('base.us')
+        self.ann.country_id = self.env.ref('base.uk')
+        sent = SimpleNamespace(sid='SMnational', account_sid='AC', num_media=0, error_code=None, error_message=None)
+        Message = self.env['connect.message']
+        with patch.object(type(self.env['connect.settings']), '_get_message_provider', return_value='voicetel'), \
+                patch.object(type(Message), 'voicetel_client_send', autospec=True, return_value=sent) as carrier:
+            message = Message.send('020 7946 0018', 'hi', res_model='res.partner', res_id=self.ann.id,
+                                   outgoing_callerid=self.line.number)
+            self.assertEqual((carrier.call_args.args[1], message.to_number), ('+442079460018',) * 2)
+            Message.send('(202) 555-0143', 'hi', outgoing_callerid=self.line.number)
+            self.assertEqual(carrier.call_args.args[1], '+12025550143')
+            carrier.reset_mock()
+            self.env.company.country_id = self.env.ref('base.uk')
+            for typed in ('(202) 555-0143', '12345', '+12025550143 x4'):
+                with self.subTest(typed=typed), self.assertRaises(ValidationError):
+                    Message.send(typed, 'hi', outgoing_callerid=self.line.number)
+            carrier.assert_not_called()
 
     def _send_earlier(self, partner, sid):
         """A text sent from `partner` an hour before the next one."""

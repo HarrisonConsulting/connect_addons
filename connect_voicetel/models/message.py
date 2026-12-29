@@ -304,6 +304,8 @@ class ConnectMessage(models.Model):
                     'You dont have an outgoing callerid number!'
                 )
             sender = number.number
+        contact = self.env['res.partner'].browse(res_id if res_model == 'res.partner' else False)
+        recipient = message_data['to_number'] = self.env['connect.user'].text_recipient(recipient, contact, sender)
         message = self.voicetel_client_send(recipient, sender, body)
         if not message:
             raise ValidationError(

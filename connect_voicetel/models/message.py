@@ -401,7 +401,19 @@ class ConnectMessage(models.Model):
         except Exception as error:
             raise ValidationError(self._provider_refusal(error)) from error
 
+    def _check_retry_provider(self, provider):
+        super()._check_retry_provider(provider)
+        if provider and provider != 'voicetel' and any(rec.voicetel_account_sid for rec in self):
+            raise ValidationError('Select the original messaging provider before retrying.')
+
     def action_retry(self):
+        if not any(rec.status == 'failed' for rec in self):
+            return super().action_retry()
+        provider = self.env['connect.settings']._get_message_provider()
+        # The whole selection, before the first message goes out.
+        self._check_retry_provider(provider)
+        if provider != 'voicetel':
+            return super().action_retry()
         for rec in self:
             if rec.status != 'failed':
                 continue
@@ -418,7 +430,6 @@ class ConnectMessage(models.Model):
             except UserError:
                 # A refusal (validation, access, or another provider's send
                 # gate) is the answer to the retry, not a failure to log.
-                raise
                 raise
             except Exception as e:
                 logger.exception(

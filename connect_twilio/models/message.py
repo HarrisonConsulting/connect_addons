@@ -642,8 +642,8 @@ class ConnectMessage(models.Model):
             if any(rec.account_sid or rec.messaging_service_sid for rec in self):
                 self._check_retry_provider(provider)
             return super().action_retry()
-        self.ensure_one()
         self._check_retry_provider('twilio')
+        self.ensure_one()
         account = self.env['connect.settings'].get_param('account_sid')
         if self.account_sid and self.account_sid != account:
             raise ValidationError('Select the original Twilio account before retrying.')

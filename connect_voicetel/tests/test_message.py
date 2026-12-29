@@ -168,6 +168,49 @@ class TestVoiceTelMessageSend(VoiceTelTestCommon):
         with self.assertRaises(AccessError):
             self._send(res_model='res.partner', res_id=self.private_partner.id)
 
+    def _provider(self, provider):
+        return patch.object(type(self.env['connect.settings']), '_get_message_provider',
+                            return_value=provider)
+
+    def _failed(self, **values):
+        return self.env['connect.message'].create({
+            'to_number': '+15559990000', 'from_number': self.mine.number,
+            'body': 'Retry me', 'status': 'failed', **values})
+
+    def test_retry_sends_through_voicetel_when_it_is_the_provider(self):
+        failed = self._failed(voicetel_account_sid='AC') | self._failed()
+        with self._provider('voicetel'), \
+                patch.object(type(self.env['connect.message']), 'send') as send:
+            failed.action_retry()
+        self.assertEqual(send.call_count, 2)
+
+    def test_retry_hands_over_when_another_provider_sends(self):
+        failed = self._failed()
+        with self._provider('another'), \
+                patch.object(type(self.env['connect.message']), 'send') as send:
+            failed.action_retry()
+        send.assert_not_called()
+
+    def test_retry_refuses_a_voicetel_message_for_another_provider(self):
+        failed = self._failed(voicetel_account_sid='AC')
+        with self._provider('another'), \
+                patch.object(type(self.env['connect.message']), 'send') as send, \
+                self.assertRaisesRegex(ValidationError, 'original messaging provider'):
+            failed.action_retry()
+        send.assert_not_called()
+
+    def test_retry_refuses_a_selection_that_mixes_providers(self):
+        Message = self.env['connect.message']
+        if 'messaging_service_sid' not in Message._fields:
+            self.skipTest('Needs a second messaging provider.')
+        mixed = self._failed(voicetel_account_sid='AC') | self._failed(account_sid='AC' + '3' * 32)
+        for provider in ('voicetel', 'twilio'):
+            with self.subTest(provider=provider), self._provider(provider), \
+                    patch.object(type(Message), 'send') as send:
+                with self.assertRaisesRegex(ValidationError, 'original messaging provider'):
+                    mixed.action_retry()
+                send.assert_not_called()
+
     def test_retry_raises_a_send_gate_refusal_without_logging_a_failure(self):
         class GateRefusal(UserError):
             """Stands in for another provider's send gate refusal."""
@@ -175,8 +218,9 @@ class TestVoiceTelMessageSend(VoiceTelTestCommon):
         failed = self.env['connect.message'].create({
             'to_number': '+15559990000', 'from_number': self.mine.number,
             'body': 'Retry me', 'status': 'failed'})
-        with patch.object(type(self.env['connect.message']), 'send',
-                          side_effect=GateRefusal('refused')), \
+        with self._provider('voicetel'), \
+                patch.object(type(self.env['connect.message']), 'send',
+                             side_effect=GateRefusal('refused')), \
                 self.assertNoLogs('odoo.addons.connect_voicetel.models.message', 'ERROR'), \
                 self.assertRaises(GateRefusal):
             failed.action_retry()

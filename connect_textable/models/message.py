@@ -211,13 +211,27 @@ class ConnectMessage(models.Model):
             recipient, body, res_id=res_id, res_model=res_model,
             sender=outgoing_callerid, idempotency_key=kwargs.get('idempotency_key'))
 
+    def _check_retry_provider(self, provider):
+        super()._check_retry_provider(provider)
+        if provider and provider != 'textable' and any(rec.textable_number_id for rec in self):
+            raise ValidationError('Select the original messaging provider before retrying.')
+
+    def action_retry(self):
+        if (not any(rec.status == 'failed' for rec in self)
+                or self.env['connect.settings']._get_message_provider() != 'textable'):
+            return super().action_retry()
+        self._check_retry_provider('textable')
+        if not all(rec.textable_number_id for rec in self):
+            raise ValidationError('Write a new message to send this text through Textable.')
+        return self.action_textable_retry()
+
     def action_textable_retry(self):
         """Send failed Textable messages again through their own number, as
         the current user and through the same gate. Only a definite failure
         is retried: a message whose outcome is unknown is never sent again.
 
-        Core's Retry is hidden on Textable messages: the other carriers'
-        action_retry would resend through the current user's provider.
+        Core's Retry is hidden on Textable messages: it answers for the
+        current user's provider, while these go out through their own number.
         """
         for rec in self:
             if not (rec.textable_number_id and rec.status == 'failed'

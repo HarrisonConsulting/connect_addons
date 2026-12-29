@@ -8,7 +8,7 @@ from unittest.mock import patch
 import requests
 from urllib3.exceptions import NewConnectionError
 
-from odoo.exceptions import AccessError, UserError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.sql_db import db_connect
 from odoo.tests import new_test_user, tagged
 from odoo.tests.test_cursor import TestCursor
@@ -586,6 +586,27 @@ class TestTextableSend(TextableSendCase):
         self._retry(first, FakeTextable(200))
         self.assertRecordValues(
             Decision.search([]) - before - sent, [{'origin_key': 'textable', 'channel': 'sms'}])
+
+    def test_core_retry_answers_only_for_textable_messages(self):
+        ours = self._send(CONTACT, 'Refused by the carrier', FakeTextable(400))
+        other = self.env['connect.message'].create({
+            'to_number': CONTACT, 'from_number': '+15550003009', 'body': 'Not ours', 'status': 'failed'})
+        settings = type(self.env['connect.settings'])
+        fake = FakeTextable(200)
+        with fake.installed(), patch.object(settings, '_get_message_provider', return_value='textable'):
+            for selection in (other, ours | other):
+                with self.assertRaisesRegex(ValidationError, 'Write a new message'):
+                    selection.action_retry()
+        self.assertEqual(fake.calls, [])
+        with self.enter_registry_test_mode(), fake.installed(), \
+                patch.object(settings, '_get_message_provider', return_value='textable'):
+            ours.with_user(self.sender_user).action_retry()
+        self.assertEqual(len(fake.calls), 1)
+
+    def test_another_provider_refuses_a_textable_message(self):
+        ours = self._send(CONTACT, 'Refused by the carrier', FakeTextable(400))
+        with self.assertRaisesRegex(ValidationError, 'original messaging provider'):
+            ours._check_retry_provider('another')
 
     def test_core_retry_is_hidden_on_textable_messages(self):
         arch = self.env['connect.message'].get_view(view_type='form')['arch']

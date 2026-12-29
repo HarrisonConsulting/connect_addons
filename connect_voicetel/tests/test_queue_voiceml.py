@@ -124,6 +124,14 @@ class VoiceTelQueueCase(TransactionCase):
             'CallSid': sid, 'CallStatus': status, 'Caller': CALLER,
             'Called': DID, 'To': DID, 'Direction': 'inbound', 'CallDuration': '5'})
 
+    def commit_carrier_work(self):
+        """Run the carrier requests waiting for the commit, and only those."""
+        waiting = [act for act in self.env.cr.postcommit._funcs
+                   if act.__module__ == self.Carrier._voicetel_after_commit.__func__.__module__]
+        self.env.cr.postcommit.clear()
+        for act in waiting:
+            act()
+
     def updates(self):
         """(sid, status or document) of every live-call update sent."""
         return [(args[0], args[1].status or args[1].twiml)
@@ -207,6 +215,8 @@ class TestVoiceTelQueue(VoiceTelQueueCase):
         self._ring_two()
         self.room_event('join', 'CAleg1')
         self.leg_status('CAleg1', 'completed')
+        self.client.conferences.end.assert_not_called()
+        self.commit_carrier_work()
         self.client.conferences.end.assert_called_once_with('CFroom')
         reservation = self.env['connect.channel'].sudo().search(
             [('sid', '=', 'CAleg1')]).reservation_id
@@ -411,14 +421,37 @@ class TestVoiceTelLateAgent(VoiceTelQueueCase):
         alone in a new room, which the caller's exit does not end."""
         self.assertEqual(self.join('CAleg1'), 'agent_won')
         self.leg_status('CAcaller', 'completed')
+        self.commit_carrier_work()
         self.assertEqual(self.voiceml.calls['CAleg1'], 'completed')
         self.assertEqual(self.task.state, 'completed')
+
+    def test_no_request_is_sent_before_the_commit_or_after_a_rollback(self):
+        self.join('CAleg1')
+        self.voiceml.requests.clear()
+        self.leg_status('CAcaller', 'completed')
+        self.assertFalse(self.voiceml.requests)
+        # A rollback clears the work that waited for the commit.
+        self.env.cr.postcommit.clear()
+        self.commit_carrier_work()
+        self.assertFalse(self.voiceml.requests)
+
+    def test_a_refused_end_is_logged_without_the_caller_number(self):
+        self.join('CAleg1')
+        self.leg_status('CAcaller', 'completed')
+        self.voiceml.calls['CAleg1'] = 'completed'
+        with self.assertLogs('odoo.addons.connect_voicetel.models.carrier', 'INFO') as logged:
+            self.commit_carrier_work()
+        output = '\n'.join(logged.output)
+        self.assertIn('event=voicetel_leg_end_failed sid=CAleg1 status=completed error=NotFoundError', output)
+        self.assertIn('event=agent_leg_of_gone_caller sid=CAleg1 ended=False', output)
+        self.assertNotIn(CALLER.lstrip('+'), output)
 
     def test_agent_leg_already_over_is_left_alone(self):
         self.join('CAleg1')
         self.leg_status('CAleg1', 'completed')
         self.voiceml.requests.clear()
         self.leg_status('CAcaller', 'completed')
+        self.commit_carrier_work()
         self.assertFalse(self.voiceml.requests)
 
 

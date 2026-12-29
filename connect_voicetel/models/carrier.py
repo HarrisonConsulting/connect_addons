@@ -380,45 +380,63 @@ class ConnectCarrier(models.AbstractModel):
             try:
                 client.calls.update(sid, UpdateCallRequest(Status=status))
                 return True
-            except Exception:
-                continue
+            except Exception as error:
+                _logger.info(
+                    '[carrier] event=voicetel_leg_end_failed sid=%s status=%s '
+                    'error=%s', sid, status, type(error).__name__)
         return False
 
     @api.model
+    def _voicetel_after_commit(self, act):
+        """Run `act(client)` once this transaction commits.
+
+        The queue's locks are released by then, so a slow carrier holds up no
+        other event of the call, and a rolled-back transaction sends nothing.
+        `act` must not use the database or raise.
+        """
+        try:
+            client = self._voicetel_client()
+        except Exception as error:
+            _logger.warning(
+                '[carrier] event=voicetel_client_unavailable error=%s',
+                type(error).__name__)
+            return
+        self.env.cr.postcommit.add(lambda: act(client))
+
+    @api.model
     def _voicetel_end_agent_legs(self, channels):
-        """End connected agent legs whose caller is gone.
+        """End connected agent legs whose caller is gone, after commit.
 
         The caller's exit normally ends the room and the leg with it, so a
         refusal here usually means the leg is already over.
         """
-        if not channels:
+        sids = channels.mapped('sid')
+        if not sids:
             return
-        try:
-            client = self._voicetel_client()
-        except Exception:
-            _logger.exception(
-                '[reservation] event=end_agent_legs_no_client sids=%s',
-                channels.mapped('sid'))
-            return
-        for channel in channels:
-            ended = self._voicetel_end_leg(client, channel.sid)
-            _logger.info(
-                '[reservation] event=agent_leg_of_gone_caller sid=%s ended=%s',
-                channel.sid, ended)
+
+        def end_legs(client):
+            for sid in sids:
+                ended = self._voicetel_end_leg(client, sid)
+                _logger.info(
+                    '[reservation] event=agent_leg_of_gone_caller sid=%s ended=%s',
+                    sid, ended)
+        self._voicetel_after_commit(end_legs)
 
     @api.model
     def _voicetel_end_room(self, task):
-        """End the task's room, so a caller is not left alone in it."""
-        if not task.conference_sid:
-            return False
-        try:
-            self._voicetel_client().conferences.end(task.conference_sid)
-            return True
-        except Exception:
-            _logger.warning(
-                '[carrier] event=voicetel_room_end_failed task_id=%s room=%s',
-                task.id, task.conference_sid, exc_info=True)
-            return False
+        """End the task's room after commit, so a caller is not left alone in it."""
+        task_id, room = task.id, task.conference_sid
+        if not room:
+            return
+
+        def end_room(client):
+            try:
+                client.conferences.end(room)
+            except Exception as error:
+                _logger.warning(
+                    '[carrier] event=voicetel_room_end_failed task_id=%s '
+                    'room=%s error=%s', task_id, room, type(error).__name__)
+        self._voicetel_after_commit(end_room)
 
     # ------------------------------------------------------------------
     # Actions

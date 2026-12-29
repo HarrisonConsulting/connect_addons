@@ -128,6 +128,9 @@ class CallOut(models.Model):
         required=True, default='draft',
         help="The current campaign stage (e.g., running, paused, done) governing the active dialing loop.",
     )
+    pause_reason = fields.Char(
+        readonly=True, copy=False,
+        help="Why the campaign paused by itself. Empty when a person paused it.")
     gather_input = fields.Boolean(help="Enables interactive response gathering, transitioning the outbound call into an active IVR menu.")
     gather_input_type = fields.Selection(
         string='Input Type',
@@ -221,12 +224,12 @@ class CallOut(models.Model):
 
     def run(self):
         self.ensure_one()
-        self.status = 'running'
+        self.write({'status': 'running', 'pause_reason': False})
         self._dial_up_to_cap()
 
     def pause(self):
         self.ensure_one()
-        self.status = 'paused'
+        self.write({'status': 'paused', 'pause_reason': False})
 
     def reset(self):
         self.ensure_one()
@@ -299,7 +302,7 @@ class CallOut(models.Model):
         self.sudo().create_log_message(
             'Number {} not called: {} The contact stays due.'.format(number, reason))
         if not self._in_flight_contacts():
-            self.status = 'paused'
+            self.write({'status': 'paused', 'pause_reason': reason})
             self.sudo().create_log_message('Campaign paused. Check its audio, then run it again.')
         return False
 

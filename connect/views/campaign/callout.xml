@@ -44,6 +44,12 @@
                     <widget name="web_ribbon" title="Archived" bg_color="bg-danger"
                             invisible="active"/>
                     <field name="active" invisible="1"/>
+                    <div class="alert alert-warning" role="alert"
+                         invisible="status != 'paused' or not pause_reason">
+                        <strong>This campaign paused itself.</strong>
+                        <field name="pause_reason" nolabel="1" class="oe_inline ms-1"/>
+                        Check its audio, then select Run to call the contacts still due.
+                    </div>
                     <div class="oe_title">
                         <h1>
                             <label class="oe_edit_only" for="name"/>

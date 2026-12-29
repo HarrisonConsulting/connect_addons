@@ -159,10 +159,13 @@ class TestCalloutAudioIntegration(TransactionCase):
                     self.assertEqual((contact.status, contact.current_attempt, contact.call_sid), ('queued', 0, False))
                     self.assertIn('cannot be played', contact.error_message)
                     self.assertEqual(campaign.status, 'paused')
+                    self.assertIn('cannot be played', campaign.pause_reason)
                     self.assertEqual(campaign.get_next_contact(), contact)
                     campaign.run()
                     client.calls.create.assert_called_once()
-                self.assertEqual((campaign.status, contact.current_attempt), ('running', 1))
+                self.assertEqual((campaign.status, campaign.pause_reason, contact.current_attempt),
+                                 ('running', False, 1))
+                self.assertFalse(contact.error_message)
 
     def test_a_held_contact_waits_for_the_next_sweep_and_nobody_is_dialled_twice(self):
         campaign = self._make_campaign(max_concurrent_calls=2)
@@ -210,6 +213,28 @@ class TestCalloutAudioIntegration(TransactionCase):
             first.status = 'blocked'
             self._report(first, 'completed')
             self.assertEqual(self._dialled(client), [first.phone_number, second.phone_number])
+
+    def test_run_after_the_repair_calls_only_the_contacts_still_due(self):
+        campaign = self._make_campaign(max_concurrent_calls=1)
+        disclosure = self._disclosure(campaign)
+        first, second, third = self._contacts(campaign, 3)
+        with self._mock_twilio() as client:
+            campaign.run()
+            with self._unplayable(disclosure):
+                self._report(first, 'completed')
+            self.assertEqual(campaign.status, 'paused')
+            self.assertTrue(campaign.pause_reason)
+            campaign.run()
+            self._report(second, 'completed')
+            self._report(third, 'completed')
+            self.assertEqual(self._dialled(client), [first.phone_number, second.phone_number, third.phone_number])
+        self.assertEqual((campaign.status, campaign.pause_reason), ('done', False))
+
+    def test_a_pause_by_a_person_carries_no_reason(self):
+        campaign = self._make_campaign()
+        campaign.pause_reason = 'The recording notice cannot be played.'
+        campaign.pause()
+        self.assertEqual((campaign.status, campaign.pause_reason), ('paused', False))
 
     def test_an_empty_message_is_not_a_message(self):
         campaign = self._make_campaign()

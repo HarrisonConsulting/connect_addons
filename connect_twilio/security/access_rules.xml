@@ -436,6 +436,12 @@
         <field name="domain_force">[(1, '=', 1)] if user.has_group('connect.group_admin') or user.has_group('connect.group_webhook') else [('twilio_company_id', 'in', company_ids + [False]), ('twilio_unmatched', '=', False)]</field>
     </record>
 
+    <record id="rule_twilio_message_media_company" model="ir.rule">
+        <field name="name">Twilio message media by company and routing result</field>
+        <field name="model_id" ref="connect.model_connect_message_media"/>
+        <field name="domain_force">[(1, '=', 1)] if user.has_group('connect.group_admin') or user.has_group('connect.group_webhook') else [('message_id.twilio_company_id', 'in', company_ids + [False]), ('message_id.twilio_unmatched', '=', False)]</field>
+    </record>
+
     <record id="access_twilio_messaging_service_admin" model="ir.model.access">
         <field name="name">connect.twilio.messaging.service admin</field>
         <field name="model_id" ref="model_connect_twilio_messaging_service"/>

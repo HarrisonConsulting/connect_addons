@@ -14,7 +14,7 @@ Depends on `connect`.
 
 ## Provider code and capabilities
 
-- `twilio` on `adapter`, `message_provider`, `originate_provider`, `recording_storage`, `rest_provider`, `webrtc_provider`; call controls: add_participant, attended_cancel, attended_complete, attended_start, forward, hold, recording_pause, recording_resume, recording_start, recording_state, recording_stop, resume.
+- `twilio` on `adapter`, `message_provider`, `originate_provider`, `recording_storage`, `rest_provider`, `webrtc_provider`; call controls: every step it takes or answers is in `carrier_answers.py` and `python3 scripts/carrier_matrix.py`.
 
 ## Setup in Odoo
 

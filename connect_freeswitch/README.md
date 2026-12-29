@@ -14,7 +14,7 @@ Depends on `connect`, `web`.
 
 ## Provider code and capabilities
 
-- `freeswitch` on `originate_provider`; call controls: recording_start, recording_state, recording_stop.
+- `freeswitch` on `originate_provider`; call controls: every step it takes or answers is in `carrier_answers.py` and `python3 scripts/carrier_matrix.py`.
 
 ## Setup in Odoo
 

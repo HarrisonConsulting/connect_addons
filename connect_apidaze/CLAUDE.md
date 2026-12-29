@@ -8,7 +8,7 @@ Voice calling for Connect through one carrier account. A person dials from the C
 - Credentials are `connect.apidaze.<customer_identity>.api_key` and `.secret` in `ir.config_parameter`, typed in Settings, read only after the person's authority is checked, and never shown again.
 - The provider who sells the plan is `connect_apidaze.provider_name` and `.provider_url` in `ir.config_parameter`, empty by default and set in Settings. Messages say "your provider"; the setup screens add the name and link through `connect.apidaze.provider` only when a name is entered. Source never names a provider.
 - Core Connect owns the panel, the ledger and the channel. This module publishes state through core `_notify_call_state` and keeps no copy of core's rules.
-- Not here: placing a call from a browser seat, forward, hold, attended transfer and add participant (`wire.CHILD_UUID` and `CHILD_PARENT` are unset, so no other leg can be named), and any test of the carrier. Questions about the carrier are answered by scripts run in the Odoo shell, outside this module.
+- Not here: placing a call from a browser seat, the steps `carrier_answers.py` answers (`wire.CHILD_UUID` and `CHILD_PARENT` are unset, so no other leg can be named), and any test of the carrier. Questions about the carrier are answered by scripts run in the Odoo shell, outside this module.
 
 ### Words
 

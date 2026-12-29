@@ -46,15 +46,10 @@ the commit's task record.
 
 ## What VoiceTel does not do yet
 
-These stay off whatever the proving parameter says, because nothing implements
-them on VoiceTel:
-
-- whisper (coaching): the participant update the SDK exposes carries only
-  muted and hold;
-- callbacks, so a VoiceTel queue must not use overflow to callback, and the
-  callback offer is never made;
-- answering-machine detection, chat and SMS queues;
-- campaigns: the campaign's call program is still rendered by Twilio.
+`connect_voicetel/carrier_answers.py` lists each step VoiceTel does not take and
+why. Those stay off whatever the proving parameter says. Until callbacks are
+built, a VoiceTel queue must not overflow to callback, and the callback offer is
+never made.
 
 ## Assumptions the proof settles
 

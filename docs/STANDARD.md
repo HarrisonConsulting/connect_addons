@@ -53,6 +53,7 @@ These folders and files are not used: `controller/`, `service/`, `tools.py`, `do
 
 - Models are `connect.<noun>`.
 - A seam implementation method is `_<seam>_<capability>_<code>`, for example `_carrier_hangup_twilio`.
+- A step core asks a carrier for is a row in `connect/tools/carrier_contract.py`. Add the row first; every carrier then implements it or answers it in its `carrier_answers.py`.
 - A module that joins one carrier to one feature is `connect_<carrier>_<feature>`.
 - XML ids are `view_<model>_{form,list,search,kanban}`, `action_<model>` and `menu_<name>`. A module never defines an xmlid in another module's namespace.
 - Groups are `connect.group_user`, `connect.group_admin` and `connect.group_webhook`.

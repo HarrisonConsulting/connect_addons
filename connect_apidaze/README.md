@@ -14,7 +14,7 @@ Depends on `connect`.
 
 ## Provider code and capabilities
 
-- `apidaze` on `adapter`, `originate_provider`; call controls: hangup, recording_start, recording_state, recording_stop.
+- `apidaze` on `adapter`, `originate_provider`; call controls: every step it takes or answers is in `carrier_answers.py` and `python3 scripts/carrier_matrix.py`.
 
 ## Setup in Odoo
 

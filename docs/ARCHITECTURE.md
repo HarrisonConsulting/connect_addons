@@ -46,9 +46,9 @@ A seam is an abstract model in core that names a set of capabilities. A provider
 
 Three rules keep the seams honest:
 
-1. **Capabilities are inferred from the methods that exist.** There is no second list to keep in step. A provider offers a capability when its module defines the method, an admin has not switched it off, and the module's narrow hook does not withhold it.
+1. **Capabilities are inferred from the methods that exist.** `connect/tools/carrier_contract.py` is the one list of the steps core asks a carrier for, with each step's signature and the core method that asks. Each carrier answers the steps it does not take, with a reason, in `carrier_answers.py` at the root of its module. A provider offers a capability when its module defines the method, an admin has not switched it off, and the module's narrow hook does not withhold it.
 2. **Capabilities are data.** `connect.capability` records carry `key`, `seam`, `required` and `help`, so an admin sees what each provider can do and can switch a capability off. A harness test asserts that the data keys equal each seam's capability constant.
-3. **Every implementation passes the contract test.** Each provider module subclasses its seam's contract test, which runs every offered capability against a fake transport with the network blocked.
+3. **Every implementation passes the contract test.** It fails on a step that is neither implemented nor answered, on an answer beside an implementation, on a different signature, on a step core does not ask for, and on a step nothing in core leads to. `python3 scripts/carrier_matrix.py` applies the same rules without Odoo and draws what every carrier does. Each provider module subclasses its seam's contract test, which runs every offered capability against a fake transport with the network blocked.
 
 Today the queue and campaign capabilities are moving onto `connect.carrier` in this form, and the voice controls still dispatch from four methods on `connect.channel` and an originate patch installed in `_register_hook`. Step 3 moves them onto the seam.
 
@@ -89,7 +89,7 @@ Numbers, extensions, call flows, call-flow choices, caller ids and per-user call
 1. Create `connect_<code>` from `connect_demo`'s layout, depending on `connect` only.
 2. Extend `connect.provider.code` with `selection_add=[('<code>', '<Vendor>')]` and `ondelete={'<code>': 'set default'}`.
 3. Declare the account's credentials as `connect_secret=True` fields and its other settings as ordinary fields with `help=`.
-4. Implement each capability as `_carrier_<capability>_<code>`. Leave out what the vendor cannot do; the seam refuses it in plain words.
+4. Implement each capability as `_carrier_<capability>_<code>`. Answer every step you leave out in `carrier_answers.py`, with a state and a reason; the seam refuses it in plain words.
 5. Define `_auth_method_connect_<code>` and give the webhook routes `auth='connect_<code>'`.
 6. Put the browser transport, if any, in `static/src/transports/`.
 7. Add the module's install card, its README in the standard shape, and one `ProviderContract` subclass.

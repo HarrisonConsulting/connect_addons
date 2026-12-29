@@ -30,6 +30,8 @@ class TestS3MessageMedia(TransactionCase):
             return_value=(IMAGE, 'image/png')))
         self.message = self.env['connect.message'].sudo().create({
             'message_sid': 'SMs3media0001',
+            'from_number': '+15550100001',
+            'to_number': '+15550100002',
             'message_type': 'mms',
             'body': 'photo',
         })

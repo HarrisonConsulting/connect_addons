@@ -59,8 +59,8 @@ class TestVoicemailBoxModel(ConnectTestCase):
             'voicemail_assignee_ids', 'voicemail_box_id', 'voicemail_stage_id',
             'voicemail_transcript', 'voicemail_duration', 'voicemail_widget',
         }.issubset(call._fields))
-        call.action_assign_to_me()
-        self.assertIn(self.env.user, call.voicemail_assignee_ids)
+        call.with_user(self.alice).sudo().action_assign_to_me()
+        self.assertIn(self.alice, call.voicemail_assignee_ids)
         self.assertEqual(call.action_view_partner()['res_id'], self.partner_1.id)
         voicemail = self._create_test_call(
             voicemail_url='https://api.twilio.com/2010-04-01/Recordings/RE1',
@@ -134,6 +134,7 @@ class TestVoicemailBoxModel(ConnectTestCase):
         box = self.Box.create({'name': 'Exec'})
         cu = self.User.create({
             'username': 'vmboxtestuser',
+            'user': self.bob.id,
             'domain': self.domain.id,
             'voicemail_box_id': box.id,
         })

@@ -385,14 +385,6 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertEqual(other.res_id, second.id)
         self.assertFalse(other.parent_message)
 
-    def test_same_phone_in_two_companies_has_no_automatic_target(self):
-        company = self.env['res.company'].create({'name': 'Second office'})
-        self.env['res.partner'].create({'name': 'Other customer', 'phone': CUSTOMER, 'company_id': company.id})
-        msg = self._receive()
-        self.assertTrue(msg.twilio_unmatched)
-        self.assertFalse(msg.partner or msg.res_id)
-        self.assertFalse(self.env['mail.message'].search([('connect_message', '=', msg.id)]))
-
     def _wizard(self, count=2, customer=CUSTOMER):
         wizard = self.env['sms.composer'].with_user(self.alice).create({
             'composition_mode': 'numbers', 'recipient_single_number_itf': customer,
@@ -729,6 +721,19 @@ class TestMessageMedia(TwilioTestCommon):
         with self.assertRaises(AccessError):
             self._send(twilio_composer_id=wizard.id)
         self.assertFalse(self.api.requests)
+
+
+@tagged('post_install', '-at_install')
+class TestMessageCompanies(TestMessageMedia):
+    """A new company takes defaults from modules that load after this one."""
+
+    def test_same_phone_in_two_companies_has_no_automatic_target(self):
+        company = self.env['res.company'].create({'name': 'Second office'})
+        self.env['res.partner'].create({'name': 'Other customer', 'phone': CUSTOMER, 'company_id': company.id})
+        msg = self._receive()
+        self.assertTrue(msg.twilio_unmatched)
+        self.assertFalse(msg.partner or msg.res_id)
+        self.assertFalse(self.env['mail.message'].search([('connect_message', '=', msg.id)]))
 
 
 @tagged('post_install', '-at_install')

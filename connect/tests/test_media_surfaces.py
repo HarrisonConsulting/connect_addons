@@ -47,8 +47,10 @@ class TestRecordingSurfaces(TransactionCase):
         rec = self.env['connect.recording'].create({})
         self.assertFalse(rec.recording_widget)
         rec.write({'provider_delete_pending': True})
+        rec.invalidate_recordset(['recording_widget'])
         self.assertIn('Recording is being archived', rec.recording_widget)
         rec.write({'provider_delete_pending': False, 'provider_delete_error': 'locked'})
+        rec.invalidate_recordset(['recording_widget'])
         self.assertIn('Recording unavailable: locked', rec.recording_widget)
 
     def test_call_shows_the_recording_transcript_failure(self):

@@ -9,11 +9,27 @@ from odoo.tests import TransactionCase, tagged
 @tagged('post_install', '-at_install')
 class TestRecordingSync(TransactionCase):
 
+    def setUp(self):
+        super().setUp()
+        self.account = 'AC' + '1' * 32
+        self.leg = 'CA' + '2' * 32
+        self.env['connect.settings'].sudo().set_param('account_sid', self.account)
+        call = self.env['connect.call'].create({'direction': 'incoming', 'status': 'completed'})
+        self.env['connect.channel'].create({
+            'call': call.id, 'sid': self.leg, 'twilio_account_sid': self.account,
+            'status': 'completed', 'technical_direction': 'inbound'})
+
     def _twilio_record(self, start_time):
+        sid = 'RE' + '3' * 32
         return SimpleNamespace(
-            sid='RE_sync_test',
-            call_sid='CA_sync_test_no_channel',
-            media_url='https://api.twilio.com/recording',
+            account_sid=self.account,
+            sid=sid,
+            call_sid=self.leg,
+            conference_sid=None,
+            media_url='https://api.twilio.com/2010-04-01/Accounts/%s/Recordings/%s' % (self.account, sid),
+            encryption_details=None,
+            error_code=None,
+            channels=2,
             price=None,
             price_unit='USD',
             duration='12',

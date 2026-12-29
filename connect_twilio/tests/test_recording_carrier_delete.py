@@ -54,6 +54,7 @@ class TestTwilioRecordingCarrierDelete(TransactionCase):
         self.assertFalse(self.recording._provider_delete_copy())
 
     def test_sync_skips_a_deleted_recording(self):
+        self.env['connect.settings'].sudo().set_param('account_sid', 'AC' + '1' * 32)
         self.recording.write({'provider_deleted_at': '2026-11-10 12:00:00'})
         self.recording.sync()
         self.client.recordings.assert_not_called()

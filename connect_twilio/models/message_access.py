@@ -7,6 +7,7 @@ from markupsafe import Markup
 from odoo import _, api, fields, models
 from odoo.addons.connect.compat import invalidate_read_access
 from odoo.exceptions import AccessError, MissingError, UserError, ValidationError
+from odoo.fields import Domain
 
 from .message_media import STATES
 from .twilio_api import require_admin
@@ -64,7 +65,16 @@ class MessageAccess(models.Model):
         result = super().write(vals)
         if {'twilio_company_id', 'twilio_unmatched', 'sender_user'} & vals.keys():
             invalidate_read_access(self.env, self._name, 'connect.message.media')
+        if {'twilio_company_id', 'twilio_unmatched'} & vals.keys():
+            self._access_changed()
         return result
+
+    @api.model
+    def _held_domain(self):
+        return super()._held_domain() | Domain('twilio_unmatched', '=', True)
+
+    def _owner_company(self):
+        return self.sudo().twilio_company_id or super()._owner_company()
 
     def unlink(self):
         # A SQL cascade alone would leave the attachment payload in the filestore.

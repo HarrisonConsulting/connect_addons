@@ -25,7 +25,8 @@ def key(prefix):
 
 
 @tagged('post_install', '-at_install')
-class TestMessageWebhook(HttpCase):
+class MessageWebhookCase(HttpCase):
+    """One line, one customer and the signed webhooks that carry their texts."""
 
     @classmethod
     def setUpClass(cls):
@@ -78,6 +79,30 @@ class TestMessageWebhook(HttpCase):
             'message_sid': key('SM'), 'account_sid': self.account, 'message_type': 'sms', 'status': 'sent',
             'from_number': LINE, 'to_number': CUSTOMER, 'body': 'From us', 'sender_user': self.reader.id,
             'res_model': record._name, 'res_id': record.id, 'partner': self.partner.id, **values})
+
+    def _other_company(self):
+        return (self.env['res.company'].search([('id', '!=', self.company.id)], limit=1)
+                or self.env['res.company'].create({'name': 'Second office'}))
+
+    def _held(self):
+        """A text from a number that contacts of two companies hold."""
+        self.env['res.partner'].create([
+            {'name': 'Holder %s' % company.id, 'phone': STRANGER, 'company_id': company.id}
+            for company in (self.company, self._other_company())])
+        message = self._text('Private words', sender=STRANGER, media=[key('ME')])
+        self.assertTrue(message.twilio_unmatched)
+        return message
+
+    def _user(self, login, group):
+        return new_test_user(self.env, login=login, company_id=self.company.id,
+                             groups='base.group_user,base.group_partner_manager,' + group)
+
+    def _fails(self, model, method):
+        return patch.object(type(self.env[model]), method, side_effect=ValueError('fixture'))
+
+
+@tagged('post_install', '-at_install')
+class TestMessageWebhook(MessageWebhookCase):
 
     def test_a_text_reaches_its_contact_and_the_chatter(self):
         message = self._text('Hello <b>there</b>')
@@ -194,10 +219,6 @@ class TestMessageWebhook(HttpCase):
         self.assertEqual((message.partner, message.res_id), (self.partner, self.partner.id))
         self.assertTrue(message.with_user(self.reader).has_access('read'))
 
-    def _other_company(self):
-        return (self.env['res.company'].search([('id', '!=', self.company.id)], limit=1)
-                or self.env['res.company'].create({'name': 'Second office'}))
-
     def test_texts_from_two_companies_settle_no_record_and_keep_the_stop(self):
         ours, theirs = self.env['res.partner'].create([
             {'name': 'Our job', 'company_id': self.company.id},
@@ -264,9 +285,6 @@ class TestMessageWebhook(HttpCase):
         kept = self._text('Still yes', prefix='whatsapp:', OriginalRepliedMessageSid=elsewhere.message_sid)
         self.assertEqual((kept.parent_message, kept.res_id), (self.messages, latest.id))
 
-    def _fails(self, model, method):
-        return patch.object(type(self.env[model]), method, side_effect=ValueError('fixture'))
-
     def _revoked(self, message):
         return self.env['connect.contact.revocation'].sudo().search_count([('external_id', '=', message.message_sid)])
 
@@ -328,19 +346,6 @@ class TestMessageWebhook(HttpCase):
         self._text('START', OptOutType='START')
         self.assertEqual(recover(CUSTOMER, hour_ago)[1], 'opt-in')
         self.assertFalse(recover(STRANGER, hour_ago, body='START')[1])
-
-    def _held(self):
-        """A text from a number that contacts of two companies hold."""
-        self.env['res.partner'].create([
-            {'name': 'Holder %s' % company.id, 'phone': STRANGER, 'company_id': company.id}
-            for company in (self.company, self._other_company())])
-        message = self._text('Private words', sender=STRANGER, media=[key('ME')])
-        self.assertTrue(message.twilio_unmatched)
-        return message
-
-    def _user(self, login, group):
-        return new_test_user(self.env, login=login, company_id=self.company.id,
-                             groups='base.group_user,base.group_partner_manager,' + group)
 
     def test_administrators_are_told_once_that_a_text_is_held(self):
         admin = self._user('webhook-admin', 'connect.group_admin')

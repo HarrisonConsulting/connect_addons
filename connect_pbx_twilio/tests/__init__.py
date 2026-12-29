@@ -5,6 +5,7 @@ from . import test_audio_reachability
 from . import test_callout_audio_integration
 from . import test_conversation
 from . import test_conversation_lines
+from . import test_held_conversations
 from . import test_messages_menu
 from . import test_park_slot
 from . import test_pbx_handover

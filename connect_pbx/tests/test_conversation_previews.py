@@ -45,7 +45,7 @@ class TestConversationPreviews(TransactionCase):
             'channel_type': 'sms', 'phone_a': '+13125550101', 'phone_b': '+13125550190'})
         self._message(body='', conversation_id=conversation.id, media_ids=[
             Command.create({'content_type': 'image/png', 'media_url': 'x'})])
-        conversation.last_message_body = False
+        conversation.last_message_preview = False
         path = modules.module.get_module_path('connect_pbx') + \
             '/migrations/19.0.1.0.15/post-migration.py'
         spec = importlib.util.spec_from_file_location('connect_pbx_post_1_0_15', path)

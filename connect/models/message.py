@@ -6,6 +6,7 @@ from phonenumbers import parse, format_number, PhoneNumberFormat
 
 from odoo import Command, _, models, fields, api, SUPERUSER_ID
 from odoo.exceptions import ValidationError, UserError
+from odoo.fields import Domain
 from odoo.tools import mail
 
 from .media_fetch import INLINE_IMAGE_TYPES
@@ -163,6 +164,20 @@ class ConnectMessage(models.Model):
         provider is that module's message_provider key on connect.user.
         Provider modules add theirs to super()'s mapping."""
         return {}
+
+    @api.model
+    def _held_domain(self):
+        """Messages only administrators may see, until one settles whose they are.
+        Provider modules add theirs to super()'s domain."""
+        return Domain.FALSE
+
+    def _owner_company(self):
+        """The one company whose people may read this message; empty when any company's may."""
+        self.ensure_one()
+        return self.env['res.company']
+
+    def _access_changed(self):
+        """Hook a provider module calls once who may read these messages has changed."""
 
     @api.depends('direction')
     def _compute_direction_display(self):

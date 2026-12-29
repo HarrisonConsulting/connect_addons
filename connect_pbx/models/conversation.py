@@ -2,8 +2,9 @@ import logging
 
 import psycopg2
 
-from odoo import _, models, fields, api
+from odoo import SUPERUSER_ID, _, models, fields, api
 from odoo.exceptions import ValidationError
+from odoo.fields import Domain
 from odoo.models import Constraint
 
 logger = logging.getLogger(__name__)
@@ -41,9 +42,19 @@ class ConnectConversation(models.Model):
     last_message_date = fields.Datetime(
         compute='_compute_last_message', store=True,
         help="Date of the most recent message")
+    last_message_preview = fields.Text(
+        compute='_compute_last_message', store=True, groups='connect.group_admin',
+        help="Preview of the most recent message, whichever company it belongs to")
+    last_message_company_id = fields.Many2one(
+        'res.company', compute='_compute_last_message', store=True, groups='connect.group_admin',
+        help="The company whose people may read the most recent message")
     last_message_body = fields.Text(
-        compute='_compute_last_message', store=True,
-        help="Preview of the most recent message")
+        compute='_compute_last_message_body', search='_search_last_message_body', compute_sudo=True,
+        help="Preview of the most recent message, blank when it belongs to another company")
+    company_id = fields.Many2one(
+        'res.company', compute='_compute_last_message', store=True, index=True,
+        help="The company every message in this conversation belongs to. "
+             "Empty when any message belongs to another company or to none.")
     last_message_direction = fields.Selection([
         ('incoming', 'Incoming'),
         ('outgoing', 'Outgoing'),
@@ -94,13 +105,36 @@ class ConnectConversation(models.Model):
             if messages:
                 last = messages[0]
                 rec.last_message_date = last.create_date
-                rec.last_message_body = last._preview_text()
+                rec.last_message_preview = last._preview_text()
+                rec.last_message_company_id = last._owner_company()
                 rec.last_message_direction = last.direction
             else:
                 rec.last_message_date = False
-                rec.last_message_body = False
+                rec.last_message_preview = False
+                rec.last_message_company_id = False
                 rec.last_message_direction = False
             rec.message_count = len(rec.message_ids)
+            owners = {message._owner_company() for message in rec.message_ids}
+            rec.company_id = owners.pop() if len(owners) == 1 else False
+
+    def _sees_every_company(self):
+        return self.env.uid == SUPERUSER_ID or self.env.user.has_group('connect.group_admin')
+
+    @api.depends('last_message_preview', 'last_message_company_id')
+    @api.depends_context('uid', 'allowed_company_ids')
+    def _compute_last_message_body(self):
+        everything = self._sees_every_company()
+        for rec in self:
+            owner = rec.last_message_company_id
+            readable = everything or not owner or owner in self.env.companies
+            rec.last_message_body = rec.last_message_preview if readable else False
+
+    def _search_last_message_body(self, operator, value):
+        domain = Domain('last_message_preview', operator, value)
+        if not self._sees_every_company():
+            domain &= Domain('last_message_company_id', 'in', [False, *self.env.companies.ids])
+        # Both fields are an administrator's to read, so the search on them runs as one.
+        return [('id', 'in', self.sudo().with_context(active_test=False)._search(domain))]
 
     @api.depends('message_ids.has_error', 'message_ids.error_message')
     def _compute_has_error(self):
@@ -114,23 +148,14 @@ class ConnectConversation(models.Model):
     def get_or_create(self, channel_type, phone_a, phone_b, partner=None, provider=None):
         """Find or create a conversation for the given phone pair and channel.
 
-        Returns the conversation record.
+        Returns the conversation record. One that held only another company's
+        messages opens to the person starting it; each message keeps its own readers.
         """
         phones = sorted([phone_a or '', phone_b or ''])
         key = f"{channel_type}:{phones[0]}|{phones[1]}"
-        conv = self.with_context(active_test=False).search(
-            [('conversation_key', '=', key)], limit=1)
+        conv = self._keyed(key)
         if conv:
-            vals = {}
-            # Fill in what we know now and did not before.
-            if partner and not conv.partner_id:
-                vals['partner_id'] = partner.id
-            if provider and not conv.provider:
-                vals['provider'] = provider
-            if not conv.active:
-                vals['active'] = True
-            if vals:
-                conv.write(vals)
+            conv._complete(partner, provider)
             return conv
         vals = {
             'channel_type': channel_type,
@@ -144,8 +169,28 @@ class ConnectConversation(models.Model):
                 return self.create(vals)
         except psycopg2.IntegrityError:
             # Another message on the same pair created it first.
-            return self.with_context(active_test=False).search(
-                [('conversation_key', '=', key)], limit=1)
+            return self._keyed(key)
+
+    @api.model
+    def _keyed(self, key):
+        found = self.sudo().with_context(active_test=False).search([('conversation_key', '=', key)], limit=1)
+        conv = found.with_env(self.env)
+        if conv and not conv.has_access('read') and self.has_access('read'):
+            found.company_id = False
+        return conv
+
+    def _complete(self, partner, provider):
+        """Fill in what we know now and did not before, and bring an archived conversation back."""
+        self.ensure_one()
+        vals = {}
+        if partner and not self.partner_id:
+            vals['partner_id'] = partner.id
+        if provider and not self.provider:
+            vals['provider'] = provider
+        if not self.active:
+            vals['active'] = True
+        if vals:
+            self.write(vals)
 
     @api.onchange('partner_id')
     def _onchange_partner_id(self):

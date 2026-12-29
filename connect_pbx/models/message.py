@@ -46,12 +46,14 @@ class Message(models.Model):
     def _link_conversation(self, lines=None):
         """Put each message in the conversation of its line and other party,
         creating the conversation the first time that pair talks."""
-        if not self:
+        messages = self.sudo()
+        messages -= messages.filtered_domain(self._held_domain())
+        if not messages:
             return
         if lines is None:
-            lines = self.sudo()._own_lines()
+            lines = messages._own_lines()
         Conversation = self.env['connect.conversation'].sudo()
-        for message in self.sudo():
+        for message in messages:
             if message.conversation_id or not message.from_number or not message.to_number:
                 continue
             try:
@@ -63,8 +65,32 @@ class Message(models.Model):
                         partner=message.partner or None,
                         provider=lines.get(line))
                     message.conversation_id = conversation
-                    if not message.partner and conversation.partner_id:
-                        message.partner = conversation.partner_id
+                    contact, owner = conversation.partner_id, message._owner_company()
+                    if not message.partner and contact and (
+                            not contact.company_id or not owner or contact.company_id == owner):
+                        message.partner = contact
             except Exception:
                 # Threading must never lose the message it threads.
                 logger.exception('Message %s could not be put in a conversation', message.id)
+
+    def _access_changed(self):
+        super()._access_changed()
+        messages = self.sudo()
+        held = messages.filtered_domain(self._held_domain())
+        held._leave_conversation()
+        shown = messages - held
+        shown._link_conversation()
+        shown.conversation_id._compute_last_message()
+
+    def _leave_conversation(self):
+        """Take held messages out of their conversations, with the contact only they gave them."""
+        for message in self.sudo().filtered('conversation_id'):
+            conversation, guess = message.conversation_id, message.partner
+            message.write({'conversation_id': False, 'partner': False})
+            rest = conversation.message_ids
+            if not rest:
+                # One a person opened is older than its first message, and stays.
+                if conversation.create_date >= message.create_date:
+                    conversation.unlink()
+            elif guess and conversation.partner_id == guess and guess not in rest.partner:
+                conversation.partner_id = False

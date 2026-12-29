@@ -1941,6 +1941,16 @@ class Audio(models.Model):
             response.say(processed, voice=voice_name)
         return utterance
 
+    def play_or_say(self, response, record=None):
+        """Play the audio, or say its text while another transaction is storing it.
+
+        For a caller that cannot start over.
+        """
+        try:
+            self.play_on(response, record=record)
+        except UtteranceConflict:
+            response.say(self._resolve_template(record), voice=DEFAULT_TWILIO_VOICE)
+
     def get_play_url(self, record=None):
         """Return an absolute URL a carrier can fetch to play this audio.
 

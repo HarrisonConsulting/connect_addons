@@ -74,7 +74,7 @@ class CallOut(models.Model):
         if not self.message_audio_id:
             return
         try:
-            self.message_audio_id.play_on(gather, record=self)
+            self.message_audio_id.play_or_say(gather, record=self)
         except Exception as e:
             logger.error('Audio render failed for callout %s prompt: %s', self.id, e)
 
@@ -84,7 +84,7 @@ class CallOut(models.Model):
         if not self.closing_audio_id:
             return
         try:
-            self.closing_audio_id.play_on(response, record=self)
+            self.closing_audio_id.play_or_say(response, record=self)
         except Exception as e:
             logger.error('Audio render failed for callout %s closing: %s', self.id, e)
 

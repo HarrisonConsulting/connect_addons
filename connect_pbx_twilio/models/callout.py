@@ -21,7 +21,7 @@ class CallOut(models.Model):
         notice_audio = self.env['connect.audio'].sudo().resolve_qa_recording_notice()
         if notice_audio:
             try:
-                notice_audio.play_on(response)
+                notice_audio.play_or_say(response)
             except Exception as e:
                 logger.warning(
                     'QA recording notice render failed for callout %s '

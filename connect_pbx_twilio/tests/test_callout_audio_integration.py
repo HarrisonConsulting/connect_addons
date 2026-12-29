@@ -5,9 +5,11 @@ max_concurrent_calls throttling.
 
 from contextlib import contextmanager
 from unittest.mock import patch, MagicMock
+from xml.sax.saxutils import escape
 
 from odoo.tests import TransactionCase, tagged
 
+from odoo.addons.connect_pbx.models.audio import UtteranceConflict
 from odoo.addons.connect_twilio.tests.campaign.test_callout_battle import admit_every_contact
 
 
@@ -109,6 +111,16 @@ class TestCalloutAudioIntegration(TransactionCase):
         self.assertLessEqual(
             client.calls.create.call_count, 2,
             'First sweep must not exceed max_concurrent_calls.')
+
+    def test_a_campaign_audio_another_call_is_storing_is_said(self):
+        """The sweep may have placed calls, so it does not start over."""
+        campaign = self._make_campaign()
+        notice = self.env['connect.audio'].sudo().resolve_qa_recording_notice()
+        with patch.object(type(notice), 'play_on', side_effect=UtteranceConflict('stored meanwhile')):
+            spoken = str(campaign.render())
+        for text in (campaign._ai_company()._connect_ai_disclosure(), notice.static_text,
+                     self.prompt.static_text, self.closing.static_text):
+            self.assertIn(escape(text), spoken)
 
     def test_the_contact_hears_the_message_and_the_closing(self):
         spoken = str(self._make_campaign(gather_input=False).render())

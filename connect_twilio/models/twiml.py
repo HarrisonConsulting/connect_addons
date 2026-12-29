@@ -21,6 +21,9 @@ from .twilio_api import (
 
 logger = logging.getLogger(__name__)
 
+# Methods an application may run although they are closed to remote calls.
+ROUTING_METHODS = {('connect.twilio.domain', 'route_call')}
+
 
 _STREAM_SECRET = re.compile(
     r'(<Parameter\b[^>]*?\bname="(?:ticket|issuer)"[^>]*?\bvalue=")[^"]*(")')
@@ -359,7 +362,8 @@ class TwiML(models.Model):
         if self.model not in self.env or not name.isidentifier() or name.startswith('_'):
             raise ValidationError('Choose a public TwiML routing method.')
         handler = getattr(self.env[self.model], name, None)
-        if not callable(handler) or getattr(handler, '_api_private', False):
+        private = getattr(handler, '_api_private', False) and (self.model, name) not in ROUTING_METHODS
+        if not callable(handler) or private:
             raise ValidationError('Choose a public TwiML routing method.')
         try:
             signature = inspect.signature(handler)

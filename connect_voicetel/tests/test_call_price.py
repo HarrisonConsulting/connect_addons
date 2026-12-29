@@ -16,6 +16,7 @@ class TestCallPriceBatch(VoiceTelTestCommon):
             for index in range(51)])
         asked = []
         with patch.object(
+                type(self.env['ir.cron']), '_commit_progress', autospec=True, return_value=60.0), patch.object(
                 type(calls), '_voicetel_fetch_call_price', autospec=True,
                 side_effect=lambda model, call, sid: asked.append(call.id) and False):
             calls.voicetel_fetch_call_prices_batch()

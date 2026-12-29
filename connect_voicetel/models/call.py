@@ -10,6 +10,8 @@ from .voiceml_response import VoiceResponse
 
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.call import CALL_END_STATUSES
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
+from odoo.addons.connect.tools.job import job_transaction, run_item, write_result
 
 logger = logging.getLogger(__name__)
 
@@ -167,10 +169,11 @@ class Call(models.Model):
                 }
             )
         except Exception as e:
+            reraise_if_concurrency_retry(e)
             logger.error('Error in voicetel_save_call_price: %s', e)
 
     def _voicetel_fetch_call_price(self, call, call_sid):
-        """Fetch the call price from the VoiceML REST API."""
+        """The price VoiceML holds for the call, as values to write, or False."""
         try:
             client = self.env['connect.settings'].get_voicetel_client()
             remote_call = client.calls.get(call_sid)
@@ -178,13 +181,11 @@ class Call(models.Model):
                 try:
                     price_value = round(abs(float(remote_call.price)), 3)
                     price_unit = remote_call.price_unit or 'USD'
-                    call.write(
-                        {
-                            'voicetel_price': price_value,
-                            'voicetel_price_unit': price_unit,
-                        }
-                    )
-                    return True
+                    return {
+                        'voicetel_price': price_value,
+                        'voicetel_price_unit': price_unit,
+                        'voicetel_is_price_fetched': True,
+                    }
                 except ValueError as e:
                     logger.error(
                         'Error converting call price %s to float: %s',
@@ -228,14 +229,18 @@ class Call(models.Model):
             limit=50,
         )
         deadline = time.monotonic() + 30
-        for call in calls_to_fetch:
-            if time.monotonic() >= deadline:
-                break
-            try:
-                if self._voicetel_fetch_call_price(call, call.voicetel_call_sid):
-                    call.write({'voicetel_is_price_fetched': True})
-                call.write({'voicetel_price_checked_at': fields.Datetime.now()})
-            except Exception as e:
-                logger.error(
-                    'Error fetching price for call %s: %s', call.id, e
-                )
+
+        def fetch(call):
+            values = dict(
+                self._voicetel_fetch_call_price(call, call.voicetel_call_sid) or {},
+                voicetel_price_checked_at=fields.Datetime.now())
+            write_result(self.env, lambda: call.exists().write(values))
+
+        def failed(error):
+            logger.error('Error storing a fetched call price: %s', error)
+
+        with job_transaction(self.env):
+            for call in calls_to_fetch:
+                if time.monotonic() >= deadline:
+                    break
+                run_item(self.env, lambda: fetch(call), failed)

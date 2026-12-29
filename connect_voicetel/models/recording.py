@@ -11,6 +11,7 @@ from odoo import models, api
 
 from odoo.addons.connect.models.carrier_copy import redact_urls
 from odoo.addons.connect.models.settings import debug
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 
 logger = logging.getLogger(__name__)
 
@@ -171,6 +172,7 @@ class Recording(models.Model):
                 debug(self, 'Downloaded VoiceML recording {} ({} bytes)'.format(
                     rec.sid, len(content)))
             except Exception as e:
+                reraise_if_concurrency_retry(e)
                 logger.warning(
                     'Could not download VoiceML recording %s: %s', rec.sid, redact_urls(str(e)))
         return True

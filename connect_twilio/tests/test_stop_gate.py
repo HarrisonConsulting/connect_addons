@@ -159,3 +159,12 @@ class TestStopGate(StopGateCase):
         self._refuses(elsewhere.send, CUSTOMER, 'From the other company', outgoing_callerid=LINE, whatsapp=False)
         elsewhere.send(CUSTOMER, 'From the other company', outgoing_callerid=OTHER_LINE, whatsapp=False)
         self.assertEqual([row['From'] for row in self.sent], [OTHER_LINE])
+
+    def test_a_reply_by_hand_does_not_leave_by_whatsapp(self):
+        sender = self.env['connect.whatsapp_sender'].sudo().create({
+            'number': LINE, 'status': 'ONLINE', 'sid': key('XE'), 'twilio_account_sid': self.account})
+        self._text('Hello', prefix='whatsapp:')
+        self._text('STOP')
+        self._refuses(self._compose)
+        sender.with_user(self.reader).send_whatsapp(CUSTOMER, 'WhatsApp was chosen')
+        self.assertEqual([row['To'] for row in self.sent], ['whatsapp:' + CUSTOMER])

@@ -18,7 +18,7 @@ from odoo.addons.connect.tools.contact_contract import (
 from .message_event import ERRORS, ORDER, TERMINAL, UNSUBSCRIBED
 from .message_media import MAX_FILES
 from .messaging_consent import CONSENT
-from .service_delivery import ie_sender
+from .service_delivery import DeliveryBlocked, ie_sender
 from .sms_options import segments, sms_options
 from .twilio_api import region, request, require_us1
 from .whatsapp import address, is_bsuid, is_phone
@@ -486,6 +486,9 @@ class ConnectMessage(models.Model):
             senders = self.env['connect.whatsapp_sender']
             sender = (senders.search([('number', '=', outgoing_callerid)], limit=1)
                       if outgoing_callerid else senders.get_default_sender())
+            if sender and whatsapp is None:
+                self._twilio_refuse_opted_out(
+                    recipient, outgoing_callerid or self.env.user.connect_user.twilio_outgoing_callerid.number)
             try:
                 if not sender:
                     raise ValidationError(_('The WhatsApp sender is unavailable.'))
@@ -508,6 +511,16 @@ class ConnectMessage(models.Model):
             sms=options,
             send_at=kwargs.get('twilio_send_at'), feedback=kwargs.get('twilio_feedback', False),
             shorten=kwargs.get('twilio_shorten_urls', False))
+
+    def _twilio_refuse_opted_out(self, recipient, sender):
+        """A person who opted out of our texts is not reached by WhatsApp instead, unless WhatsApp was chosen."""
+        settings = self.env['connect.settings'].sudo()
+        service = settings._delivery_service(False)
+        reason = self.env[CONSENT].sudo().with_context({})._current_reason(
+            settings.get_param('account_sid'), region(self.env), recipient,
+            service.sid if service else False, sender, strict=False)
+        if reason:
+            raise DeliveryBlocked(reason)
 
     def _twilio_same_region(self):
         self.ensure_one()

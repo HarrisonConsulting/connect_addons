@@ -59,7 +59,8 @@ class TestCallbackConflicts(TransactionCase):
     def test_no_call_hook_hides_a_concurrent_write(self):
         files = set(ADDONS.glob('connect*/models/**/*.py'))
         for name in ('connect.call', 'connect.channel', 'connect.recording'):
-            files |= {Path(inspect.getfile(cls)) for cls in type(self.env[name])._model_classes__}
+            files |= {Path(inspect.getfile(cls)) for cls in type(self.env[name])._model_classes__
+                      if cls.__module__ != 'builtins'}
         found = [
             '%s:%s %s' % (path, line, method)
             for path in sorted(files) for line, method in swallowed(path.read_text())]

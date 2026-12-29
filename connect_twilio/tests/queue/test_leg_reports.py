@@ -6,7 +6,7 @@ from twilio.request_validator import RequestValidator
 
 from odoo.tests import HttpCase, tagged
 
-from odoo.addons.connect.tests.common_queue_legs import QueueLegReports
+from odoo.addons.connect.tests.common_queue_legs import QUEUE_LOG, QueueLegReports
 
 
 @tagged('post_install', '-at_install')
@@ -29,10 +29,25 @@ class TestTwilioLegReports(QueueLegReports, HttpCase):
         return {'username': login, 'domain': self.domain.id, 'sip_enabled': False, 'client_enabled': True}
 
     def report_leg(self, sid, status):
-        path = '/twilio/webhook/callstatus'
-        data = {'AccountSid': self.account, 'CallSid': sid, 'CallStatus': status, 'Direction': 'outbound-api',
-                'Caller': '+15550199', 'Called': 'client:agent', 'From': '+15550199', 'To': 'client:agent',
-                'CallDuration': '0'}
+        return self._post('/twilio/webhook/callstatus', {
+            'AccountSid': self.account, 'CallSid': sid, 'CallStatus': status, 'Direction': 'outbound-api',
+            'Caller': '+15550199', 'Called': 'client:agent', 'From': '+15550199', 'To': 'client:agent',
+            'CallDuration': '0'})
+
+    def _post(self, path, data):
         signature = RequestValidator('fixture').compute_signature(
             (self.base_url() + path).replace('http:', 'https:'), data)
         return self.url_open(path, data=data, headers={'X-Twilio-Signature': signature})
+
+    def test_a_caller_who_rejoins_with_their_pin_is_offered_at_once(self):
+        task = self._call()
+        for _attempt in range(2):
+            self._report(self._ring(task).agent_call_sid, 'busy')
+        self.assertTrue(task.callback_pin)
+        with self.assertNoLogs(QUEUE_LOG, 'ERROR'):
+            response = self._post('/twilio/webhook/queue/verify_pin', {
+                'AccountSid': self.account, 'CallSid': 'CA' + uuid4().hex, 'From': task.callback_number,
+                'Digits': task.callback_pin})
+        self.assertIn('<Conference', response.text)
+        self.env.invalidate_all()
+        self._ring(task)

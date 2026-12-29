@@ -2406,7 +2406,8 @@ export class Phone extends Component {
             this._callControlFailed(error, words)
             return
         }
-        this.notify(_t("Parked on slot %s", slot.slot), {sticky: false, type: 'success'})
+        // The person asked for this, so it is said whatever the call popup setting.
+        this.notification.add(_t("Parked on slot %s", slot.slot), {type: 'success'})
         this.audioNotification.play('park')
         this.bc.postMessage({event: "tbcPark", params: {slot: slot.slot}})
         // If the leg dropped during the wait, the panel may be on another call by now.
@@ -2428,7 +2429,7 @@ export class Phone extends Component {
             this._callControlFailed(error, words)
             return
         }
-        this.notify(_t("Ringing you for slot %s", slot.slot), {sticky: false, type: 'success'})
+        this.notification.add(_t("Ringing you for slot %s", slot.slot), {type: 'success'})
     }
 
     _onClickAddParticipant(ev) {

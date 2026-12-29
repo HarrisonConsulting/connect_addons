@@ -551,10 +551,7 @@ class ConnectCarrier(models.AbstractModel):
     @api.model
     def _carrier_drop_loser_voicetel(self, task, leg_ref, room_ref):
         """Remove a losing agent's leg. Agent legs never end the room on
-        exit, so removing one leaves the caller and the winner bridged. The
-        winner's own leg joining again, or its join delivered twice, stays."""
-        if self._voicetel_is_winning_leg(task, task.current_reservation_id, leg_ref):
-            return
+        exit, so removing one leaves the caller and the winner bridged."""
         self._voicetel_client().conferences.kick_participant(
             room_ref or task.conference_sid, leg_ref)
 

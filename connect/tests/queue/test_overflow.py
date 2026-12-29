@@ -134,6 +134,17 @@ class TestOverflow(OverflowCase):
         self.assertEqual(self.task.state, 'timed_out')
         self.assertWithdrawn()
 
+    def test_winner_whose_join_arrives_twice_stays_in_the_room(self):
+        def join(leg):
+            return self.task._on_agent_joined(PROVIDER, leg, 'room')
+
+        self.assertEqual(join('OVF-leg-0'), 'agent_won')
+        self.calls.clear()
+        self.assertFalse(join('OVF-leg-0'))
+        self.assertFalse(self.calls)
+        self.assertEqual(join('OVF-leg-1'), 'agent_dropped')
+        self.assertEqual(self.asked(), ['drop_loser'])
+
     def test_accepted_caller_does_not_overflow(self):
         self.assertTrue(self.offers[0]._accept())
         self.calls.clear()

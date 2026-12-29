@@ -121,7 +121,8 @@ class ConnectTask(models.Model):
         that makes it first wins the call and is made audible, and the
         winner's other endpoints stop ringing. Every later join (another
         agent under ring-all, or the winner's own second endpoint) finds the
-        reservation no longer offered and is dropped from the room.
+        reservation no longer offered and is dropped from the room. The
+        winning leg joining again, or its join delivered twice, stays.
         """
         self.ensure_one()
         channel = self._agent_leg(leg_ref)
@@ -160,6 +161,10 @@ class ConnectTask(models.Model):
                     'Failed to cancel redundant legs for reservation %s',
                     res.id)
             return 'agent_won'
+        winner = self.current_reservation_id
+        if (self.state == 'assigned' and winner.state == 'accepted'
+                and winner.agent_call_sid == leg_ref):
+            return False
         try:
             Carrier._carrier_call(
                 'drop_loser', provider, self, leg_ref, room_ref)

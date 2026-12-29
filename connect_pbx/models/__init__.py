@@ -15,6 +15,7 @@ from . import documentation
 from . import scheduled_call
 from . import schedule
 from . import call
+from . import recording
 from . import message
 from . import user
 from . import res_partner

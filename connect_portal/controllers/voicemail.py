@@ -19,6 +19,7 @@ from odoo import Command, fields, http
 from odoo.http import request
 
 from odoo.addons.connect.controllers.main import ConnectController
+from odoo.addons.connect.models.media_fetch import sniffed_audio_type
 
 from .portal_base import PortalOwlController, portal_route_guard
 
@@ -175,6 +176,9 @@ class ConnectPortalVoicemail(PortalOwlController):
         recording = call.sudo().voicemail_recording_id
         if recording:
             return ConnectController()._recording_response(recording)
+        kept = call.sudo()._kept_voicemail_audio()
+        if kept:
+            return ConnectController()._media_response(kept, sniffed_audio_type(kept) or 'audio/mpeg')
         # _get_media_auth() hands back credentials only for a host its own
         # provider module recognizes; refusing here rather than proxying
         # with no credentials keeps an operator-set, RPC-writable

@@ -182,24 +182,6 @@ class Call(models.Model):
             self.summary = result['summary']
             logger.info("Generated voicemail summary for call %s", self.id)
 
-    def _is_voicemail_audio(self, recording):
-        """True when RECORDING holds the audio of this voicemail.
-
-        A carrier may report one message twice, as the voicemail and as a
-        recording of the call.
-        """
-        self.ensure_one()
-        return bool(self.voicemail_url) and (
-            recording == self.voicemail_recording_id
-            or bool(recording.media_url) and recording.media_url == self.voicemail_url
-            or bool(recording.sid) and recording.sid == self.voicemail_sid)
-
-    def _voicemail_recording(self):
-        """The recording behind this voicemail, linked to it or reported beside it."""
-        self.ensure_one()
-        call = self.sudo()
-        return call.voicemail_recording_id or call.recording_ids.filtered(call._is_voicemail_audio)[:1]
-
     def _recording_transcript(self):
         """The transcript the recording behind this voicemail already holds.
 

@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """A voicemail and a parked call when another transaction changes the same rows."""
+import base64
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
@@ -77,6 +78,41 @@ class TestArrivalRace(RaceCase):
             self.assertEqual((call.channels.status, call.channels.duration), ('completed', 9))
             mail = env['mail.mail'].search([('email_to', 'like', self.tag)])
             self.assertEqual((len(mail), mail.state), (1, 'outgoing'))
+
+    def test_card_data_silenced_during_the_download_replays_the_callback(self):
+        url = 'https://carrier.test/' + self.tag
+        with self.committed() as env:
+            recording = env['connect.recording'].with_context(skip_transcription=True).create({
+                'sid': self.tag, 'status': 'completed', 'media_url': url, 'call': self.call_id,
+                'recording_attachment': False})
+            recording_id = recording.id
+
+        def silenced(other):
+            other['connect.recording'].browse(recording_id).with_context(recording_redaction=True).write({
+                'redaction_state': 'silenced', 'recording_attachment': base64.b64encode(b'RIFF silenced')})
+
+        def download(*_args, **_kwargs):
+            self.arrive()
+            return b'ID3 unsilenced', 'audio/mpeg'
+
+        def callback():
+            call = env['connect.call'].browse(self.call_id)
+            call.write({'voicemail_url': url, 'voicemail_duration': 9})
+            call._on_voicemail_arrival(self.tag)
+
+        self.during = [silenced]
+        Settings = type(self.env['connect.settings'])
+        with self.job() as env, mute_logger('odoo.sql_db', 'odoo.service.model'), \
+                patch.object(Settings, '_is_trusted_media_url', return_value=True), \
+                patch('odoo.addons.connect_pbx.models.call.fetch_trusted_media', side_effect=download):
+            retrying(callback, env)
+        self.assertFalse(self.during)
+        with self.committed() as env:
+            call = env['connect.call'].browse(self.call_id)
+            self.assertEqual(call.voicemail_attachment_id.raw, b'RIFF silenced')
+            self.assertFalse(env['ir.attachment'].search_count([
+                ('res_model', '=', 'connect.call'), ('res_id', '=', self.call_id),
+                ('id', '!=', call.voicemail_attachment_id.id)]))
 
     def test_a_caller_who_leaves_during_the_ring_back_is_not_kept_waiting(self):
         with self.committed() as env:

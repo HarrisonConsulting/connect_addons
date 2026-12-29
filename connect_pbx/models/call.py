@@ -6,20 +6,19 @@ left on it is filed into a box and moved through a stage. Both are audio
 layer concerns declared on top of the provider-neutral call record.
 """
 
-import base64
 import logging
 import os
 import re
 from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 
-import requests
-
 from odoo import Command, api, fields, models
 from odoo.exceptions import ValidationError
 
-from odoo.addons.connect.models.settings import HTTP_DOWNLOAD_TIMEOUT
+from odoo.addons.connect.models.media_fetch import (
+    RECORDING_MAX_BYTES, fetch_trusted_media, sniffed_audio_type)
 from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
+from odoo.addons.connect.tools.job import write_result
 
 _logger = logging.getLogger(__name__)
 
@@ -126,11 +125,11 @@ class Call(models.Model):
     def _on_voicemail_arrival(self, recording_sid=False, *, announce=True):
         super()._on_voicemail_arrival(recording_sid, announce=announce)
         self.ensure_one()
-        vals = self._voicemail_queue_vals(recording_sid, self._first_voicemail_stage())
+        vals = {**self._unstored_voicemail_vals(),
+                **self._voicemail_queue_vals(recording_sid, self._first_voicemail_stage())}
         if not self.answered_user and self.status != 'answered':
             vals['status'] = 'voicemail'
-        if vals:
-            self.write(vals)
+        self.write(vals)
         steps = ['_store_voicemail_if_configured']
         if announce:
             steps = ['_notify_voicemail_new', *steps, '_send_voicemail_email']
@@ -143,6 +142,10 @@ class Call(models.Model):
                 # replayed. Nothing has left yet: every message waits for the commit.
                 reraise_if_concurrency_retry(error)
                 _logger.exception('Voicemail %s failed for call %s', step, self.id)
+
+    def _unstored_voicemail_vals(self):
+        """Fields that forget a stored copy, which belongs to the voicemail before this one."""
+        return {'voicemail_attachment_id': False}
 
     def _store_voicemail_if_configured(self):
         storage = self.env['connect.settings'].sudo().get_param('recording_storage')
@@ -201,28 +204,144 @@ class Call(models.Model):
             if attachment and (attachment.res_model != call._name or attachment.res_id != call.id):
                 raise ValidationError('A voicemail plays only a file attached to its own call.')
 
-    def _store_voicemail_as_attachment(self):
-        """Download the voicemail from the provider and keep it as an attachment."""
+    def _is_voicemail_audio(self, recording):
+        """True when RECORDING holds the audio of this voicemail.
+
+        A carrier may report one message twice, as the voicemail and as a
+        recording of the call.
+        """
         self.ensure_one()
-        if not self.voicemail_url or self.voicemail_recording_id:
-            return
+        return bool(self.voicemail_url) and (
+            recording == self.voicemail_recording_id
+            or bool(recording.media_url) and recording.media_url == self.voicemail_url
+            or bool(recording.sid) and recording.sid == self.voicemail_sid)
+
+    def _voicemail_recording(self):
+        """The recording behind this voicemail, linked to it or reported beside it."""
+        self.ensure_one()
+        call = self.sudo()
+        return call.voicemail_recording_id or call.recording_ids.filtered(call._is_voicemail_audio)[:1]
+
+    def _voicemail_stored(self):
+        """True when this voicemail has a stored copy of its own."""
+        self.ensure_one()
+        return bool(self.sudo().voicemail_attachment_id)
+
+    def _archived_voicemail_recording(self):
+        """The recording behind this voicemail, when our archive holds its audio."""
+        return self._voicemail_recording().filtered(
+            lambda recording: recording._archive_available() and recording._takes_audio())
+
+    def _voicemail_audio_kept(self):
+        return (super()._voicemail_audio_kept() or self._voicemail_stored()
+                or bool(self._archived_voicemail_recording()))
+
+    def _own_voicemail_audio(self):
+        """The bytes of the voicemail's own stored copy, or None."""
+        return self.sudo().voicemail_attachment_id.raw or None
+
+    def _recorded_voicemail_audio(self):
+        """The bytes our archive holds of the recording behind this voicemail, or None."""
+        recording = self._archived_voicemail_recording()
+        return recording._download_recording_bytes() if recording else None
+
+    def _first_readable_audio(self, *sources):
+        for source in sources:
+            try:
+                audio = source()
+            except Exception as error:
+                reraise_if_concurrency_retry(error)
+                _logger.warning('A kept copy of the voicemail of call %s cannot be read: %s',
+                                self.id, type(error).__name__)
+                continue
+            if audio:
+                return audio
+        return None
+
+    def _kept_voicemail_audio(self):
+        return super()._kept_voicemail_audio() or self._first_readable_audio(
+            self._own_voicemail_audio, self._recorded_voicemail_audio)
+
+    def _fetch_voicemail_audio(self):
+        """The audio to store: from the recording we archived, else from the carrier. None when refused.
+
+        With card data in the recording, only its silenced audio is stored.
+        """
+        self.ensure_one()
+        state = self._voicemail_card_state()
+        if state in ('pending', 'failed'):
+            return None
+        audio = self._first_readable_audio(self._recorded_voicemail_audio)
+        if audio or state == 'silenced':
+            return audio
         settings = self.env['connect.settings'].sudo()
         if not settings._is_trusted_media_url(self.voicemail_url):
             _logger.warning('Voicemail media for call %s is not a trusted provider URL', self.id)
+            return None
+        return fetch_trusted_media(settings, self.voicemail_url, max_bytes=RECORDING_MAX_BYTES)[0]
+
+    def _overwrite_voicemail_copy(self, audio):
+        """Put AUDIO in place of the bytes this voicemail's own copy holds."""
+        self.ensure_one()
+
+        def store():
+            attachment = self.exists().sudo().voicemail_attachment_id
+            if attachment:
+                attachment.write({'raw': audio, 'mimetype': sniffed_audio_type(audio) or 'audio/mpeg'})
+
+        write_result(self.env, store)
+
+    def _voicemail_card_state(self, lock=False):
+        """How far the silencing of card data in the recording behind this voicemail is.
+
+        With LOCK the recording stays as it is until this transaction ends. A
+        silencing committed since the transaction began refuses it instead.
+        """
+        recording = self._voicemail_recording()
+        if lock and recording:
+            recording.flush_recordset(['redaction_state'])
+            self.env.cr.execute('SELECT id FROM connect_recording WHERE id = %s FOR SHARE', [recording.id])
+            recording.invalidate_recordset(['redaction_state'])
+        return recording.redaction_state or 'none'
+
+    def _write_voicemail_copy(self, url, values, state):
+        """Record the stored copy of the voicemail at URL, and let its carrier copy go.
+
+        STATE is the card data state from before the audio was read. Audio read
+        before card data was found is not kept. Returns whether it was.
+        """
+        def store():
+            if not self.exists() or self.voicemail_url != url:
+                return False
+            now = self._voicemail_card_state(lock=True)
+            if now != state or now in ('pending', 'failed'):
+                return False
+            self.write(values() if callable(values) else values)
+            self._voicemail_recording()._queue_provider_delete()
+            return True
+
+        return write_result(self.env, store)
+
+    def _store_voicemail_as_attachment(self):
+        """Keep the voicemail audio as an attachment."""
+        if not self:
             return
-        response = requests.get(
-            self.voicemail_url, auth=settings._get_media_auth(self.voicemail_url),
-            timeout=HTTP_DOWNLOAD_TIMEOUT, allow_redirects=False)
-        response.raise_for_status()
-        attachment = self.env['ir.attachment'].sudo().create({
-            'name': 'voicemail_{}.mp3'.format(self.voicemail_sid or self.id),
-            'datas': base64.b64encode(response.content).decode(),
-            'res_model': self._name,
-            'res_id': self.id,
-            'mimetype': 'audio/mpeg',
-        })
-        self.write({'voicemail_attachment_id': attachment.id})
-        return attachment
+        self.ensure_one()
+        if not self.voicemail_url or self.voicemail_recording_id:
+            return
+        url, state = self.voicemail_url, self._voicemail_card_state()
+        audio = self._fetch_voicemail_audio()
+        if not audio:
+            return
+        self._write_voicemail_copy(url, lambda: {
+            'voicemail_attachment_id': self.env['ir.attachment'].sudo().create({
+                'name': 'voicemail_{}.mp3'.format(self.voicemail_sid or self.id),
+                'raw': audio,
+                'res_model': self._name,
+                'res_id': self.id,
+                'mimetype': sniffed_audio_type(audio) or 'audio/mpeg',
+            }).id}, state)
+        return self.voicemail_attachment_id
 
     def _get_voicemail_listen_url(self):
         """URL the notification email links to. Storage modules override this."""
@@ -231,6 +350,11 @@ class Call(models.Model):
             return '/connect/voicemail/{}'.format(self.id)
         if self.voicemail_attachment_id:
             return '/web/content/{}?download=false'.format(self.voicemail_attachment_id.id)
+        storage = self.env['connect.settings'].sudo().get_param('recording_storage')
+        if self._voicemail_audio_kept() or (
+                storage and storage != 'twilio' and not (self.voicemail_url or '').startswith('/')):
+            # The carrier copy may be gone by the time the email is read.
+            return '/connect/voicemail/{}'.format(self.id)
         return self.voicemail_url
 
     def _send_voicemail_email(self):
@@ -371,19 +495,17 @@ class Call(models.Model):
     def _download_voicemail_audio(self):
         """Write the voicemail audio to a temporary file and return its path.
 
-        A recording of ours answers through its own media seam. Provider
-        credentials go only to an HTTPS URL of the provider that hosts the
-        audio, with no userinfo and no redirects. An address on our own site
-        with no recording behind it has no audio to read.
+        Audio we hold is read first: the voicemail's own copy, then the
+        recording behind it. Provider credentials go only to an HTTPS URL of
+        the provider that hosts the audio, with no userinfo. An address on our
+        own site with no recording behind it has no audio to read.
         """
         self.ensure_one()
         if self.voicemail_recording_id:
             return self.voicemail_recording_id.sudo()._download_recording_audio()
-        if self.voicemail_attachment_id:
-            data = base64.b64decode(self.voicemail_attachment_id.sudo().datas)
-            with NamedTemporaryFile(delete=False, suffix='.mp3') as stream:
-                stream.write(data)
-                return stream.name
+        kept = self._kept_voicemail_audio()
+        if kept:
+            return self._voicemail_audio_file(kept)
         if not self.voicemail_url or self.voicemail_url.startswith('/'):
             return None
         media_url = urlsplit(self.voicemail_url)
@@ -394,21 +516,15 @@ class Call(models.Model):
         if not auth:
             raise ValidationError(
                 'Voicemail media must be hosted by the configured provider.')
-        response = requests.get(
-            self.voicemail_url, stream=True, auth=auth,
-            allow_redirects=False, timeout=30,
-        )
-        try:
-            if 300 <= response.status_code < 400:
-                raise ValidationError('Voicemail media redirects are not allowed.')
-            response.raise_for_status()
-            with NamedTemporaryFile(delete=False, suffix='.mp3') as stream:
-                for chunk in response.iter_content(chunk_size=8192):
-                    if chunk:
-                        stream.write(chunk)
-                return stream.name
-        finally:
-            response.close()
+        audio, _content_type = fetch_trusted_media(
+            self.env['connect.settings'].sudo(), self.voicemail_url, max_bytes=RECORDING_MAX_BYTES)
+        return self._voicemail_audio_file(audio)
+
+    @staticmethod
+    def _voicemail_audio_file(audio):
+        with NamedTemporaryFile(delete=False, suffix='.mp3') as stream:
+            stream.write(audio)
+            return stream.name
 
     def _transcribe_voicemail(self):
         client = self.env['connect.settings'].get_openai_client()

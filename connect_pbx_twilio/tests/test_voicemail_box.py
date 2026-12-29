@@ -69,7 +69,7 @@ class TestVoicemailBoxModel(ConnectTestCase):
             voicemail.action_transcribe()
         transcribe.assert_called_once()
 
-    def test_voicemail_download_uses_provider_media_auth_without_redirects(self):
+    def test_voicemail_download_uses_provider_media_auth_and_checks_each_host(self):
         """A voicemail download only sends credentials selected for its provider URL."""
         account_sid = 'ACvoicemailtest'
         auth_token = 'voicemail_test_auth_token'
@@ -81,27 +81,20 @@ class TestVoicemailBoxModel(ConnectTestCase):
                 'https://api.twilio.com/2010-04-01/Accounts/{}/Recordings/RE1'
                 .format(account_sid)),
         )
-        response = MagicMock(status_code=200)
+        response = MagicMock(status_code=200, headers={})
+        response.__enter__.return_value = response
         response.iter_content.return_value = [b'voicemail-audio']
-
-        with patch(
-            'odoo.addons.connect_pbx.models.call.requests.get',
-            return_value=response,
-        ) as get:
+        with patch('odoo.addons.connect.models.media_fetch.requests.get', return_value=response) as get:
             path = call._download_voicemail_audio()
         try:
             with open(path, 'rb') as audio_file:
                 self.assertEqual(audio_file.read(), b'voicemail-audio')
         finally:
             os.unlink(path)
-        get.assert_called_once_with(
-            call.voicemail_url,
-            stream=True,
-            auth=(account_sid, auth_token),
-            allow_redirects=False,
-            timeout=30,
-        )
-        response.close.assert_called_once()
+        get.assert_called_once()
+        self.assertEqual(get.call_args.args, (call.voicemail_url,))
+        self.assertEqual(get.call_args.kwargs['auth'], (account_sid, auth_token))
+        self.assertFalse(get.call_args.kwargs['allow_redirects'], 'each host is checked first')
 
     def test_voicemail_download_rejects_untrusted_media_url(self):
         """An arbitrary voicemail URL cannot receive provider credentials."""
@@ -109,7 +102,7 @@ class TestVoicemailBoxModel(ConnectTestCase):
             voicemail_url='https://media.invalid/voicemail.mp3',
         )
 
-        with patch('odoo.addons.connect_pbx.models.call.requests.get') as get:
+        with patch('odoo.addons.connect_pbx.models.call.fetch_trusted_media') as get:
             with self.assertRaises(ValidationError):
                 call._download_voicemail_audio()
         get.assert_not_called()
@@ -121,7 +114,7 @@ class TestVoicemailBoxModel(ConnectTestCase):
             'https://user:password@api.twilio.com/2010-04-01/Recordings/RE1',
         ):
             call = self._create_test_call(voicemail_url=voicemail_url)
-            with patch('odoo.addons.connect_pbx.models.call.requests.get') as get:
+            with patch('odoo.addons.connect_pbx.models.call.fetch_trusted_media') as get:
                 with self.assertRaises(ValidationError):
                     call._download_voicemail_audio()
             get.assert_not_called()

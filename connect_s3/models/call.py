@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
-import base64
 import logging
 from io import BytesIO
 from botocore.exceptions import BotoCoreError, ClientError
 from odoo import fields, models
 from odoo.addons.connect.models.carrier_copy import redact_urls
-from odoo.addons.connect.models.media_fetch import RECORDING_MAX_BYTES, fetch_trusted_media
+from odoo.addons.connect.models.media_fetch import sniffed_audio_type
+
+from .recording import delete_s3_objects
 
 logger = logging.getLogger(__name__)
 
@@ -23,43 +24,83 @@ class Call(models.Model):
         sid = self.voicemail_sid or str(self.id)
         return '{}/{}/{}.mp3'.format(S3_VOICEMAIL_PREFIX, self.env.cr.dbname, sid)
 
+    def _unstored_voicemail_vals(self):
+        return {**super()._unstored_voicemail_vals(), 'voicemail_s3_key': False}
+
     def _store_voicemail_as_attachment(self):
         """Upload voicemail to S3 when recording_storage == 's3'."""
         settings = self.env['connect.settings'].sudo().search([], limit=1)
         if settings.recording_storage != 's3':
             return super()._store_voicemail_as_attachment()
+        if not self:
+            return
         self.ensure_one()
         if not self.voicemail_url or self.voicemail_recording_id:
             return
         s3 = settings.get_s3_client()
         bucket = settings.s3_bucket
         key = self._voicemail_s3_object_key()
+        url, state = self.voicemail_url, self._voicemail_card_state()
         # Retry fallback: a previous attempt may have uploaded to S3 before
         # its transaction failed — HTTP side effects don't roll back. If the
         # object is already there, adopt it instead of downloading again.
-        if settings._s3_object_verified(s3, bucket, key):
-            self.write({'voicemail_s3_key': key})
-            logger.info('Voicemail already in S3, adopted: %s/%s', bucket, key)
+        if state != 'none':
+            # An object left by an attempt that failed may be unsilenced.
+            self._drop_unnamed_object(settings, key)
+        elif settings._s3_object_verified(s3, bucket, key):
+            self._keep_uploaded_voicemail(settings, key, url, state)
             return
-        if not settings._is_trusted_media_url(self.voicemail_url):
-            logger.warning(
-                'Voicemail %s not fetched: media host is not trusted', self.id)
+        audio = self._fetch_voicemail_audio()
+        if not audio:
             return
-        audio, _content_type = fetch_trusted_media(
-            settings, self.voicemail_url, max_bytes=RECORDING_MAX_BYTES)
         try:
-            s3.upload_fileobj(
-                BytesIO(audio), bucket, key,
-                ExtraArgs={'ContentType': 'audio/mpeg'},
-            )
-        except (ClientError, BotoCoreError) as e:
+            self._upload_voicemail(settings, s3, key, audio)
+        except (ClientError, BotoCoreError, ValueError) as e:
             logger.error('S3 upload failed for voicemail %s, falling back to attachment: %s',
                          self.id, redact_urls(str(e)))
             return super()._store_voicemail_as_attachment()
-        # Voicemail audio is not deleted at the carrier here: no provider
-        # records voicemail_sid, so there is no carrier copy this code can name.
-        self.write({'voicemail_s3_key': key})
-        logger.info('Voicemail stored in S3: %s/%s', bucket, key)
+        self._keep_uploaded_voicemail(settings, key, url, state)
+
+    def _keep_uploaded_voicemail(self, settings, key, url, state):
+        """Name the object on the call, or delete it when its audio may not be kept."""
+        if self._write_voicemail_copy(url, {'voicemail_s3_key': key}, state):
+            logger.info('Voicemail of call %s is in S3', self.id)
+        else:
+            self._drop_unnamed_object(settings, key)
+
+    def _drop_unnamed_object(self, settings, key):
+        if not self.exists() or self.voicemail_s3_key != key:
+            delete_s3_objects(settings.get_s3_client, settings.s3_bucket, [key])
+
+    def _upload_voicemail(self, settings, s3, key, audio):
+        """Upload the audio and raise unless the object is there afterwards."""
+        s3.upload_fileobj(BytesIO(audio), settings.s3_bucket, key,
+                          ExtraArgs={'ContentType': sniffed_audio_type(audio) or 'audio/mpeg'})
+        if not settings._s3_object_verified(s3, settings.s3_bucket, key):
+            raise ValueError('S3 verify failed after upload for voicemail call {}'.format(self.id))
+
+    def _overwrite_voicemail_copy(self, audio):
+        settings = self.env['connect.settings'].sudo().search([], limit=1)
+        if self.voicemail_s3_key:
+            if not settings.s3_bucket:
+                raise ValueError('No bucket is set, so the S3 copy of the voicemail is not silenced')
+            self._upload_voicemail(settings, settings.get_s3_client(), self.voicemail_s3_key, audio)
+        super()._overwrite_voicemail_copy(audio)
+
+    def _voicemail_stored(self):
+        return bool(self.voicemail_s3_key) or super()._voicemail_stored()
+
+    def _own_voicemail_audio(self):
+        settings = self.env['connect.settings'].sudo().search([], limit=1)
+        if self.voicemail_s3_key and settings.recording_storage == 's3':
+            stream = BytesIO()
+            try:
+                settings.get_s3_client().download_fileobj(settings.s3_bucket, self.voicemail_s3_key, stream)
+                return stream.getvalue()
+            except (ClientError, BotoCoreError) as error:
+                logger.warning('S3 read failed for voicemail %s, trying another copy: %s',
+                               self.id, type(error).__name__)
+        return super()._own_voicemail_audio()
 
     def _download_voicemail_audio(self):
         """Serve the S3 copy when one exists.
@@ -76,6 +117,8 @@ class Call(models.Model):
         s3 = settings.get_s3_client()
         bucket = settings.s3_bucket
         key = self.voicemail_s3_key or self._voicemail_s3_object_key()
+        if not self.voicemail_s3_key and self._voicemail_card_state() != 'none':
+            return super()._download_voicemail_audio()
         if not settings._s3_object_verified(s3, bucket, key):
             return super()._download_voicemail_audio()
         if not self.voicemail_s3_key:
@@ -101,7 +144,7 @@ class Call(models.Model):
             )
         except Exception as e:
             logger.error('S3 presigned URL error for voicemail email %s: %s', self.id, e)
-            return None
+            return super()._get_voicemail_listen_url()
 
     def _get_voicemail_widget(self):
         """Render widget with presigned S3 URL when voicemail_s3_key is set, else the core player."""
@@ -125,31 +168,21 @@ class Call(models.Model):
                 )
             except Exception as e:
                 logger.error('S3 presigned URL error for voicemail widget %s: %s', rec.id, e)
-                rec.voicemail_widget = ''
+                super(Call, rec)._get_voicemail_widget()
 
     def _migrate_voicemail_to_s3(self, settings):
         """Migrate a single voicemail to S3 from Twilio or local filestore."""
         self.ensure_one()
         s3 = settings.get_s3_client()
-        bucket = settings.s3_bucket
         key = self._voicemail_s3_object_key()
 
-        if self.voicemail_attachment_id:
-            audio = base64.b64decode(self.voicemail_attachment_id.sudo().datas)
-        else:
-            if not settings._is_trusted_media_url(self.voicemail_url):
-                logger.warning(
-                    'Voicemail %s not migrated: media host is not trusted', self.id)
-                return
-            audio, _content_type = fetch_trusted_media(
-                settings, self.voicemail_url, max_bytes=RECORDING_MAX_BYTES)
-
-        s3.upload_fileobj(BytesIO(audio), bucket, key, ExtraArgs={'ContentType': 'audio/mpeg'})
-
-        if not settings._s3_object_verified(s3, bucket, key):
-            raise Exception('S3 verify failed after upload for voicemail call {}'.format(self.id))
-
-        # The local attachment stays beside the S3 copy, and nothing is deleted
-        # at the carrier: no provider records voicemail_sid.
-        self.write({'voicemail_s3_key': key})
-        logger.info('Migrated voicemail call %s to S3: %s/%s', self.id, bucket, key)
+        url, state = self.voicemail_url, self._voicemail_card_state()
+        if state in ('pending', 'failed'):
+            return
+        # A file kept before card data was silenced is not moved.
+        audio = (state == 'none' and self.voicemail_attachment_id.sudo().raw) or self._fetch_voicemail_audio()
+        if not audio:
+            return
+        self._upload_voicemail(settings, s3, key, audio)
+        # The local attachment stays beside the S3 copy.
+        self._keep_uploaded_voicemail(settings, key, url, state)

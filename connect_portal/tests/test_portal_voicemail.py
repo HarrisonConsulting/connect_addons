@@ -195,6 +195,23 @@ class TestPortalVoicemailRoutes(PortalVoicemailCommon, HttpCase):
         self.assertEqual(resp.content, _RAW_AUDIO)
         get.assert_not_called()
 
+    def test_serve_audio_from_the_recording_when_the_carrier_copy_is_gone(self):
+        vm = self._voicemail_at('https://api.twilio.com/rec/gone.wav')
+        vm.voicemail_box_id = self.env['connect.voicemail_box'].create({
+            'name': 'Archived box', 'member_ids': [Command.link(self.user_a.id)]})
+        self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'recording_attachment': base64.b64encode(_RAW_AUDIO), 'media_url': vm.voicemail_url,
+            'provider_deleted_at': fields.Datetime.now(), 'call': vm.id})
+        with patch('odoo.addons.connect_portal.controllers.voicemail.requests.get') as get:
+            self.authenticate('vma@example.com', 'vma@example.com')
+            resp = self.url_open(f'/connect-portal/voicemail/audio/{vm.id}')
+            self.authenticate('vmb@example.com', 'vmb@example.com')
+            outsider = self.url_open(f'/connect-portal/voicemail/audio/{vm.id}')
+        self.assertEqual((resp.status_code, resp.content), (200, _RAW_AUDIO))
+        self.assertEqual(outsider.status_code, 404)
+        self.assertNotIn(_RAW_AUDIO, outsider.content)
+        get.assert_not_called()
+
     def test_voicemail_page_renders_for_agent(self):
         self.authenticate('vma@example.com', 'vma@example.com')
         resp = self.url_open('/connect-portal/voicemail')

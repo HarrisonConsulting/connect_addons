@@ -215,10 +215,9 @@ class TestVoicemailArrival(ConnectTestCase):
 
     def test_store_voicemail_as_attachment_base(self):
         call = self._create_test_call(direction='incoming', voicemail_url=URL_A)
-        response = MagicMock(content=b'fake')
         settings_cls = type(self.env['connect.settings'])
-        with patch('odoo.addons.connect_pbx.models.call.requests.get',
-                   return_value=response) as get, \
+        with patch('odoo.addons.connect_pbx.models.call.fetch_trusted_media',
+                   return_value=(b'fake', 'audio/mpeg')) as get, \
                 patch.object(settings_cls, '_is_trusted_media_url', return_value=True), \
                 patch.object(settings_cls, '_get_media_auth', return_value=('u', 'p')):
             call._store_voicemail_as_attachment()
@@ -226,7 +225,7 @@ class TestVoicemailArrival(ConnectTestCase):
         self.assertTrue(call.voicemail_attachment_id)
         self.assertEqual(call.voicemail_attachment_id.res_id, call.id)
         call.voicemail_attachment_id = False
-        with patch('odoo.addons.connect_pbx.models.call.requests.get') as get, \
+        with patch('odoo.addons.connect_pbx.models.call.fetch_trusted_media') as get, \
                 patch.object(settings_cls, '_is_trusted_media_url', return_value=False):
             call._store_voicemail_as_attachment()
         get.assert_not_called()

@@ -7,7 +7,7 @@ from odoo.api import SUPERUSER_ID
 from odoo.exceptions import AccessError
 from odoo.addons.connect.models.carrier_copy import redact_urls
 from odoo.addons.connect.models.media_fetch import (
-    RECORDING_MAX_BYTES, audio_content_type, fetch_trusted_media)
+    RECORDING_MAX_BYTES, audio_content_type, fetch_trusted_media, sniffed_audio_type)
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +86,9 @@ class ConnectController(http.Controller):
         recording = call.sudo().voicemail_recording_id
         if recording:
             return self._recording_response(recording)
+        kept = call.sudo()._kept_voicemail_audio()
+        if kept:
+            return self._media_response(kept, sniffed_audio_type(kept) or 'audio/mpeg')
         media_url = call._get_voicemail_download_url()
         if not media_url:
             return http.Response(status=404)

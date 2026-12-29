@@ -400,9 +400,19 @@ class Call(models.Model):
             return '/connect/voicemail/{}'.format(self.id)
         if self.voicemail_url.startswith('/'):
             return self.voicemail_url
-        if proxy_recordings:
+        if proxy_recordings or self._voicemail_audio_kept():
             return '/connect/voicemail/{}'.format(self.id)
         return self.voicemail_url
+
+    def _voicemail_audio_kept(self):
+        """True when we hold this voicemail's audio, so it is played from here."""
+        self.ensure_one()
+        return False
+
+    def _kept_voicemail_audio(self):
+        """The audio of this voicemail that we hold, or None. Audio modules override this."""
+        self.ensure_one()
+        return None
 
     def _get_voicemail_download_url(self):
         """Return the provider URL to download the voicemail from now.

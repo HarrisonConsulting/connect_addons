@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Connect Portal',
-    'version': '19.0.2.0.3',
+    'version': '19.0.2.0.4',
     'category': 'Phone',
     'summary': 'Third-party phone support: external portal agents on the Connect queue engine',
     'description': """

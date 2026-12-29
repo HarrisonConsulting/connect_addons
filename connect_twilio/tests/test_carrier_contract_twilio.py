@@ -12,6 +12,7 @@ from werkzeug.wrappers import Request
 from odoo.tests import tagged
 
 from odoo.addons.connect.tests.carrier_contract import CarrierAnswersCase, CarrierContractCase
+from odoo.addons.connect.tests.queue.test_overflow import make_agents, make_call
 
 
 @tagged('post_install', '-at_install')
@@ -72,31 +73,78 @@ class TestTwilioCarrierContract(CarrierContractCase):
                 self.assertIs(queue._push_twiml_to_call('CAmove', '<Response/>'), moved)
         self.assertEqual(transport.timeout, 5)
 
-    def test_agent_legs_are_ended_after_the_commit(self):
-        """A ringing leg refuses `completed` and is canceled instead."""
-        channels = self.env['connect.channel'].create(
-            [{'sid': 'CAanswered'}, {'sid': 'CAringing'}])
+    def twilio_legs(self, legs, in_room=(), silent=False):
+        """A client on which `legs` ({sid: status}) are live. It refuses to
+        cancel an answered leg, or ignores it when `silent`. Returns the
+        client and the requests it accepted."""
         sent = []
 
         def update(sid, status):
-            if (sid, status) == ('CAringing', 'completed'):
-                raise ValueError('not in progress')
-            sent.append((sid, status))
+            if status == 'canceled' and legs[sid] == 'in-progress':
+                if not silent:
+                    raise TwilioRestException(400, '/Calls')
+            elif status == 'completed' and legs[sid] == 'ringing':
+                raise TwilioRestException(400, '/Calls')
+            else:
+                legs[sid] = status
+                sent.append((sid, status))
+            return SimpleNamespace(status=legs[sid])
+
+        def keep_open(sid, end_conference_on_exit):
+            if sid not in in_room:
+                raise TwilioRestException(404, '/Participants')
+            self.assertFalse(end_conference_on_exit)
+            sent.append((sid, 'keeps the room'))
 
         client = MagicMock()
         client.calls.side_effect = lambda sid: SimpleNamespace(
             update=lambda status: update(sid, status))
+        client.conferences.return_value.participants.side_effect = (
+            lambda sid: SimpleNamespace(
+                update=lambda **values: keep_open(sid, **values)))
+        patcher = patch.object(
+            type(self.env['connect.settings']), 'get_client', return_value=client)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return client, sent
+
+    def test_agent_legs_are_ended_after_the_commit(self):
+        channels = self.env['connect.channel'].create(
+            [{'sid': 'CAanswered'}, {'sid': 'CAringing'}])
+        client, sent = self.twilio_legs(
+            {'CAanswered': 'in-progress', 'CAringing': 'ringing'})
         postcommit = self.env.cr.postcommit
         postcommit.clear()
         self.addCleanup(postcommit.clear)
-        with patch.object(type(self.env['connect.settings']), 'get_client',
-                          return_value=client):
-            self.Carrier._carrier_call(
-                'cancel_leg', 'twilio', self.env['connect.task.reservation'], channels)
-            self.assertFalse(client.calls.called)
-            postcommit.run()
+        self.Carrier._carrier_call(
+            'cancel_leg', 'twilio', self.env['connect.task.reservation'], channels)
+        self.assertFalse(client.calls.called)
+        postcommit.run()
         self.assertCountEqual(
             sent, [('CAanswered', 'completed'), ('CAringing', 'canceled')])
+
+    def test_loser_who_joined_before_the_cancel_leaves_the_room_open(self):
+        """Its leg ends the room on exit until told otherwise, and the caller
+        and the winner are in that room."""
+        env = self.env(su=True)
+        task = make_call(env, 'TWLOSER', make_agents(env, 'TWLOSER'))
+        task.write({'state': 'assigned', 'conference_sid': 'CFroom'})
+        loser = task.reservation_ids[0]
+        for silent in (False, True):
+            with self.subTest(silent=silent):
+                _client, sent = self.twilio_legs(
+                    {'CAjoined': 'in-progress', 'CAanswered': 'in-progress'},
+                    in_room=('CAjoined',), silent=silent)
+                self.Carrier._twilio_end_legs(loser.id, ['CAjoined', 'CAanswered'])
+                self.assertEqual(sent, [
+                    ('CAjoined', 'keeps the room'), ('CAjoined', 'completed'),
+                    ('CAanswered', 'completed')])
+        task.state = 'completed'
+        _client, sent = self.twilio_legs(
+            {'CAjoined': 'in-progress'}, in_room=('CAjoined',))
+        self.Carrier._twilio_end_legs(loser.id, ['CAjoined'])
+        self.assertEqual(sent, [('CAjoined', 'completed')],
+                         'an agent who walks off ends the call')
 
     def test_agent_targets_put_the_desk_phone_first(self):
         user = SimpleNamespace(sip_enabled=True, client_enabled=True,

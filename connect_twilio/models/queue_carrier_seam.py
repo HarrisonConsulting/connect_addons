@@ -6,8 +6,11 @@ from dataclasses import dataclass
 from urllib.parse import urljoin
 from xml.etree import ElementTree as ET
 
+from twilio.base.exceptions import TwilioRestException
+
 from odoo import SUPERUSER_ID, api, models
 
+from odoo.addons.connect.models.queue.task import HOLDING
 from odoo.addons.connect.tools import carrier as neutral
 
 _logger = logging.getLogger(__name__)
@@ -276,14 +279,45 @@ class ConnectCarrier(models.AbstractModel):
 
     @api.model
     def _twilio_end_legs(self, reservation_id, sids):
-        """End each leg; one Twilio refuses does not keep the others up."""
+        """End each leg: `canceled` ends one still ringing. Twilio refuses it
+        on an answered leg, or leaves that leg in progress, and `completed`
+        ends it.
+
+        An answered leg may already be in the room, which it ends on leaving.
+        While the task still has a caller there, the leg is first made to
+        leave the room open; one that cannot be stays, and is dropped when its
+        join is reported.
+        """
+        client = self.env['connect.settings'].get_client()
+        task = self.env['connect.task.reservation'].browse(reservation_id).task_id
+        room_in_use = task.state in HOLDING + ('assigned',)
         for sid in sids:
             try:
-                self._carrier_end_leg_twilio(sid)
-            except Exception:
+                if client.calls(sid).update(status='canceled').status != 'in-progress':
+                    continue
+            except Exception as error:
+                _logger.info(
+                    '[reservation] event=cancel_leg_refused reservation_id=%s '
+                    'sid=%s error=%s', reservation_id, sid, type(error).__name__)
+            try:
+                if room_in_use and task.conference_sid:
+                    self._twilio_keep_room_open(client, task.conference_sid, sid)
+                client.calls(sid).update(status='completed')
+            except Exception as error:
                 _logger.warning(
-                    '[reservation] event=cancel_leg_failed '
-                    'reservation_id=%s sid=%s', reservation_id, sid, exc_info=True)
+                    '[reservation] event=cancel_leg_failed reservation_id=%s '
+                    'sid=%s error=%s', reservation_id, sid, type(error).__name__)
+
+    @api.model
+    def _twilio_keep_room_open(self, client, room_ref, sid):
+        """Let leg `sid` leave the room without ending it. A leg that is not
+        in the room ends nothing."""
+        try:
+            client.conferences(room_ref).participants(sid).update(
+                end_conference_on_exit=False)
+        except TwilioRestException as error:
+            if error.status != 404:
+                raise
 
     @api.model
     def _carrier_bridge_winner_twilio(self, task, leg_ref, room_ref):

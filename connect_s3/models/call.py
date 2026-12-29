@@ -5,6 +5,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from odoo import fields, models
 from odoo.addons.connect.models.carrier_copy import redact_urls
 from odoo.addons.connect.models.media_fetch import sniffed_audio_type
+from odoo.addons.connect.tools.job import write_result
 
 from .recording import delete_s3_objects
 
@@ -122,7 +123,7 @@ class Call(models.Model):
         if not settings._s3_object_verified(s3, bucket, key):
             return super()._download_voicemail_audio()
         if not self.voicemail_s3_key:
-            self.write({'voicemail_s3_key': key})
+            write_result(self.env, lambda: self.write({'voicemail_s3_key': key}))
             logger.info('Voicemail S3 key self-healed for call %s: %s', self.id, key)
         from tempfile import NamedTemporaryFile
         with NamedTemporaryFile(delete=False, suffix='.mp3') as f:

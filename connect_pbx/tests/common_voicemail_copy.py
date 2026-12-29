@@ -6,6 +6,8 @@ import requests
 
 from odoo import Command
 
+from odoo.addons.connect_pbx.models.call import MAX_STORE_ATTEMPTS
+
 AUDIO = b'ID3 the voicemail'
 SID = 'RE' + 'a' * 32
 URL = 'https://carrier.test/' + SID
@@ -86,13 +88,20 @@ class VoicemailCopyMixin:
     def _leave_voicemail(self, sid=SID):
         self.call.write({'voicemail_url': 'https://carrier.test/' + sid, 'voicemail_duration': 4})
         self.call._on_voicemail_arrival(sid)
+        self._store_voicemails()
+
+    def _store_voicemails(self):
+        """Run the storage job, with every wait over."""
+        self.call.voicemail_store_at = False
+        self.env['connect.call']._cron_store_voicemails()
 
     def _run_jobs(self):
-        """The delete job runs first, and again once the recording is archived."""
+        """The delete job runs first, and again once the recording and the voicemail are stored."""
         Recording = self.env['connect.recording']
         Recording._cron_delete_provider_recordings()
         if hasattr(Recording, '_cron_store_recordings'):
             Recording._cron_store_recordings()
+        self._store_voicemails()
         Recording.search([('provider_delete_next_at', '!=', False)]).provider_delete_next_at = False
         Recording._cron_delete_provider_recordings()
         self.env.invalidate_all()
@@ -122,7 +131,7 @@ class VoicemailCopyMixin:
     def test_a_first_store_that_fails_is_made_good_before_the_delete(self):
         self._report_recording()
         self.carrier.away = True
-        with self.assertLogs('odoo.addons.connect_pbx.models.call', 'ERROR'):
+        with self.assertLogs('odoo.addons.connect_pbx.models.call', 'WARNING'):
             self._leave_voicemail()
         link = self.call._get_voicemail_listen_url()
         self.assertFalse(self._own_copy())
@@ -154,32 +163,64 @@ class VoicemailCopyMixin:
         self.assertTrue(self._own_copy())
         self._assert_everywhere()
 
-    def test_the_carrier_copy_stays_while_the_voicemail_has_none(self):
+    def _storage_fails(self):
+        return patch.object(type(self.call), '_store_voicemail_as_attachment', side_effect=ValueError('full'))
+
+    def test_the_carrier_copy_stays_while_the_voicemail_waits_for_storage(self):
         recording = self._report_recording()
         self.carrier.away = True
-        with self.assertLogs('odoo.addons.connect_pbx.models.call', 'ERROR'):
+        with self.assertLogs('odoo.addons.connect_pbx.models.call', 'WARNING'):
             self._leave_voicemail()
         self.carrier.away = False
-        with patch.object(type(self.call), '_store_voicemail_as_attachment', side_effect=ValueError('full')), \
-                self.assertLogs('odoo.addons.connect.models.carrier_copy', 'WARNING'):
+        with self._storage_fails(), self.assertLogs('odoo.addons.connect_pbx.models.call', 'WARNING'):
             self._run_jobs()
         self.assertTrue(self.carrier.audio)
-        self.assertTrue(recording.provider_delete_pending, 'it is tried again')
+        self.assertTrue(self.call.voicemail_store_pending, 'it is tried again')
+        self.assertFalse(recording.provider_delete_error, 'waiting is not a failed delete')
         self._assert_everywhere()
         self._run_jobs()
         self.assertFalse(self.carrier.audio)
         self._assert_everywhere()
 
+    def test_the_delete_job_makes_the_copy_once_storage_has_given_up(self):
+        recording = self._report_recording()
+        self.carrier.away = True
+        with self.assertLogs('odoo.addons.connect_pbx.models.call', 'WARNING'):
+            self._leave_voicemail()
+        self.carrier.away = False
+        self.call.voicemail_store_attempts = MAX_STORE_ATTEMPTS - 1
+        with self._storage_fails(), \
+                self.assertLogs('odoo.addons.connect_pbx.models.call', 'ERROR'), \
+                self.assertLogs('odoo.addons.connect.models.carrier_copy', 'WARNING'):
+            self._run_jobs()
+        self.assertFalse(self.call.voicemail_store_pending)
+        self.assertTrue(self.carrier.audio)
+        self.assertTrue(recording.provider_delete_pending, 'it is tried again')
+        self._assert_everywhere()
+        self._run_jobs()
+        self.assertFalse(self.carrier.audio)
+        self.assertTrue(self._own_copy())
+        self._assert_everywhere()
+
+    def test_a_delete_with_nothing_archived_leaves_the_queue(self):
+        recording = self._report_recording()
+        self.call.write({'voicemail_url': URL, 'voicemail_sid': SID})
+        recording.provider_delete_pending = True
+        self.settings.sudo().set_param('recording_storage', 'twilio')
+        self.env['connect.recording']._cron_delete_provider_recordings()
+        self.assertFalse(recording.provider_delete_pending)
+        self.assertFalse(recording.provider_delete_error)
+        self.assertTrue(self.carrier.audio)
+
     def test_a_copy_made_later_queues_the_delete_again(self):
         recording = self._report_recording()
         self.carrier.away = True
-        with self.assertLogs('odoo.addons.connect_pbx.models.call', 'ERROR'):
+        with self.assertLogs('odoo.addons.connect_pbx.models.call', 'WARNING'):
             self._leave_voicemail()
         self.carrier.away = False
-        with patch.object(type(self.call), '_store_voicemail_as_attachment', side_effect=ValueError('full')), \
-                self.assertLogs('odoo.addons.connect.models.carrier_copy', 'WARNING'):
+        with self._storage_fails(), self.assertLogs('odoo.addons.connect_pbx.models.call', 'WARNING'):
             self._run_jobs()
-        recording.provider_delete_pending = False
+        self.assertFalse(recording.provider_delete_pending)
         self.call._store_voicemail_as_attachment()
         self.assertTrue(recording.provider_delete_pending)
         self._run_jobs()
@@ -246,7 +287,7 @@ class VoicemailCopyMixin:
     def test_a_copy_made_after_card_data_was_found_is_the_silenced_one(self):
         recording = self._report_recording()
         self.carrier.away = True
-        with self.assertLogs('odoo.addons.connect_pbx.models.call', 'ERROR'):
+        with self.assertLogs('odoo.addons.connect_pbx.models.call', 'WARNING'):
             self._leave_voicemail()
         self.carrier.away = False
         recording.card_span_ids = [Command.create({'start_ms': 0, 'end_ms': 1, 'reason': 'pan'})]
@@ -280,7 +321,8 @@ class VoicemailCopyMixin:
         return False
 
     def test_card_data_found_and_silenced_during_the_download(self):
-        self._find_card_data_during_the_download(self._silence)
+        with self.assertLogs('odoo.addons.connect_pbx.models.call', 'WARNING'):
+            self._find_card_data_during_the_download(self._silence)
 
     def test_card_data_found_during_the_download_and_silenced_later(self):
         self._find_card_data_during_the_download(
@@ -302,7 +344,7 @@ class VoicemailCopyMixin:
         self.call.write({'voicemail_url': False})
         endless = 'RE' + 'c' * 32
         self.carrier.redirects = {'https://carrier.test/' + endless: 'https://carrier.test/' + endless}
-        with self.assertLogs('odoo.addons.connect_pbx.models.call', 'ERROR'):
+        with self.assertLogs('odoo.addons.connect_pbx.models.call', 'WARNING'):
             self._leave_voicemail(endless)
         self.assertFalse(self._own_copy())
 
@@ -314,7 +356,7 @@ class VoicemailCopyMixin:
         self.carrier.audio = {'https://carrier.test/' + second: b'ID3 the second'}
         self._report_recording(second)
         self.carrier.away = True
-        with self.assertLogs('odoo.addons.connect_pbx.models.call', 'ERROR'):
+        with self.assertLogs('odoo.addons.connect_pbx.models.call', 'WARNING'):
             self._leave_voicemail(second)
         self.carrier.away = False
         self._run_jobs()

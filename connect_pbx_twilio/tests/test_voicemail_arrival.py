@@ -148,18 +148,57 @@ class TestVoicemailArrival(ConnectTestCase):
         self.assertEqual(call2.status, 'answered')
         self.assertEqual(call2.voicemail_sid, SID_B)
 
-    def test_storage_hook_follows_recording_storage(self):
+    def _store_in_odoo(self):
         settings = self.env['connect.settings'].sudo()
-        call, channel = self._fixture()
-        with patch(CALL + '._store_voicemail_as_attachment') as store:
-            self._deliver(self._params(channel))
-            store.assert_not_called()
         settings.set_param('recording_storage', 'odoo_filestore')
         self.addCleanup(settings.set_param, 'recording_storage', 'twilio')
+
+    def test_the_download_waits_for_the_job(self):
+        call, channel = self._fixture()
+        self._deliver(self._params(channel))
+        self.assertFalse(call.voicemail_store_pending, 'audio kept at the carrier is not downloaded')
+        self._store_in_odoo()
         call2, channel2 = self._fixture()
-        with patch(CALL + '._store_voicemail_as_attachment') as store:
+        with patch('odoo.addons.connect_pbx.models.call.fetch_trusted_media') as get:
             self._deliver(self._params(channel2, sid=SID_B))
-            store.assert_called_once()
+        get.assert_not_called()
+        self.assertTrue(call2.voicemail_store_pending)
+
+    def test_a_failed_download_is_tried_again_and_the_email_goes_once(self):
+        self._store_in_odoo()
+        call, channel = self._fixture()
+        settings_cls = type(self.env['connect.settings'])
+        download = 'odoo.addons.connect_pbx.models.call.fetch_trusted_media'
+        with patch(CALL + '._send_voicemail_email') as email, \
+                patch.object(self.registry['ir.cron'], '_commit_progress', return_value=float('inf')), \
+                patch.object(self.env.cr, 'rollback'), \
+                patch.object(settings_cls, '_is_trusted_media_url', return_value=True), \
+                patch.object(settings_cls, '_get_media_auth', return_value=('u', 'p')):
+            self._deliver(self._params(channel))
+            email.assert_not_called()
+            with patch(download, side_effect=ConnectionError('carrier away')), \
+                    self.assertLogs('odoo.addons.connect_pbx.models.call', 'WARNING'):
+                self.Call._cron_store_voicemails()
+            self.assertEqual((call.voicemail_store_pending, call.voicemail_store_attempts), (True, 1))
+            self.assertGreater(call.voicemail_store_at, fields.Datetime.now())
+            email.assert_called_once()
+            with patch(download, return_value=(b'ID3', 'audio/mpeg')) as get:
+                self.Call._cron_store_voicemails()
+                get.assert_not_called()
+                call.voicemail_store_at = fields.Datetime.now() - timedelta(seconds=1)
+                self.Call._cron_store_voicemails()
+                self.Call._cron_store_voicemails()
+            get.assert_called_once()
+            email.assert_called_once()
+        self.assertTrue(call.voicemail_attachment_id)
+        self.assertFalse(call.voicemail_store_pending)
+
+    def test_a_download_that_keeps_failing_ends(self):
+        call, _channel = self._fixture(voicemail_url=URL_A, voicemail_store_pending=True, voicemail_store_attempts=7)
+        with self.assertLogs('odoo.addons.connect_pbx.models.call', 'ERROR') as logs:
+            call._voicemail_storage_failed(ConnectionError('gone: %s?token=secret' % URL_A))
+        self.assertNotIn('secret', '\n'.join(logs.output))
+        self.assertFalse(call.voicemail_store_pending)
 
     def test_bus_notifies_assignees_and_box_members(self):
         box = self.env['connect.voicemail_box'].create({
@@ -186,7 +225,7 @@ class TestVoicemailArrival(ConnectTestCase):
                         'recording_storage', 'twilio')
         call, channel = self._fixture()
         with patch.object(type(self.env['bus.bus']), '_sendone', side_effect=RuntimeError('bus')), \
-                patch(CALL + '._store_voicemail_as_attachment', side_effect=RuntimeError('store')), \
+                patch(CALL + '._queue_voicemail_storage', side_effect=RuntimeError('store')), \
                 patch(CALL + '._send_voicemail_email', side_effect=RuntimeError('mail')):
             res = self.Call.on_vm_recording_status(self._params(channel))
         self.assertTrue(res)

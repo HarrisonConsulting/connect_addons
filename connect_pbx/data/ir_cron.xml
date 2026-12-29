@@ -12,5 +12,14 @@
             <field name="active">True</field>
         </record>
 
+        <record id="cron_store_voicemails" model="ir.cron">
+            <field name="name">Connect: store voicemail audio</field>
+            <field name="model_id" ref="connect.model_connect_call"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_store_voicemails()</field>
+            <field name="interval_number">10</field>
+            <field name="interval_type">minutes</field>
+        </record>
+
     </data>
 </odoo>

@@ -1,3 +1,4 @@
+import os
 from unittest.mock import MagicMock, patch
 
 from botocore.exceptions import ClientError
@@ -54,6 +55,25 @@ class TestVoicemailCopyInS3(VoicemailCopyMixin, HttpCase):
             self._leave_voicemail()
         self.refused = False
         self.assertTrue(self.call.voicemail_attachment_id)
+        self._run_jobs()
+        self.assertFalse(self.carrier.audio, 'the carrier copy was deleted')
+        self._assert_everywhere()
+
+    def test_the_carrier_copy_goes_after_a_listener_finds_the_object(self):
+        """The storage job uploaded the voicemail and ended before it saved the key."""
+        recording = self._report_recording()
+        self._leave_voicemail()
+        self.env['connect.recording']._cron_store_recordings()
+        self.call.write({'voicemail_s3_key': False, 'voicemail_store_pending': True})
+        recording.provider_delete_pending = True
+        self.env['connect.recording']._cron_delete_provider_recordings()
+        self.assertFalse(recording.provider_delete_pending, 'the delete waits for storage')
+        self.assertTrue(self.carrier.audio)
+        os.unlink(self.call._download_voicemail_audio())
+        self.assertTrue(self._own_copy())
+        self._store_voicemails()
+        self.assertFalse(self.call.voicemail_store_pending)
+        self.assertTrue(recording.provider_delete_pending)
         self._run_jobs()
         self.assertFalse(self.carrier.audio, 'the carrier copy was deleted')
         self._assert_everywhere()

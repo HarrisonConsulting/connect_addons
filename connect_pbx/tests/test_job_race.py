@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """A voicemail and a parked call when another transaction changes the same rows."""
 import base64
+from contextlib import contextmanager
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
@@ -10,6 +11,7 @@ from odoo.tests import tagged
 from odoo.tools import mute_logger
 
 from odoo.addons.connect.tests.common_race import RaceCase
+from odoo.addons.connect.tools.job import job_transaction, run_item
 
 
 @tagged('post_install', '-at_install')
@@ -48,15 +50,14 @@ class TestArrivalRace(RaceCase):
             user.unlink()
 
     def test_a_voicemail_step_that_loses_is_done_on_the_replay_and_the_email_goes_once(self):
-        stored = []
+        Call = type(self.env['connect.call'])
+        queue = Call._queue_voicemail_storage
 
-        def store(call):
-            """Keep the file, while another transaction changes a leg this step writes."""
+        def step(call):
+            """Queue the download, while another transaction changes a leg this step writes."""
             self.arrive()
             call.channels.write({'duration': 9})
-            stored.append(call.env['ir.attachment'].sudo().create({
-                'name': self.tag, 'raw': b'ID3', 'res_model': call._name, 'res_id': call.id}).id)
-            call.voicemail_attachment_id = stored[-1]
+            queue(call)
 
         def callback():
             call = env['connect.call'].browse(self.call_id)
@@ -66,53 +67,162 @@ class TestArrivalRace(RaceCase):
 
         tries = []
         self.during = [lambda other: other['connect.channel'].browse(self.leg_id).write({'status': 'completed'})]
-        with self.job() as env, mute_logger('odoo.sql_db', 'odoo.service.model'), patch.object(
-                type(env['connect.call']), '_store_voicemail_as_attachment', store):
+        with self.job() as env, mute_logger('odoo.sql_db', 'odoo.service.model'), \
+                patch.object(Call, '_queue_voicemail_storage', step):
             retrying(callback, env)
         self.assertFalse(self.during)
         self.assertEqual(len(tries), 1, 'the callback that lost did not finish')
         with self.committed() as env:
             call = env['connect.call'].browse(self.call_id)
-            self.assertEqual(call.voicemail_attachment_id.id, stored[-1])
             self.assertTrue(call.voicemail_stage_id)
+            self.assertTrue(call.voicemail_store_pending)
             self.assertEqual((call.channels.status, call.channels.duration), ('completed', 9))
+            self.assertFalse(env['mail.mail'].search([('email_to', 'like', self.tag)]))
+
+        def download(*_args, **_kwargs):
+            self.arrive()
+            return b'ID3', 'audio/mpeg'
+
+        self.during = [lambda other: other['connect.call'].browse(self.call_id).write({'duration': 23})]
+        Settings = type(self.env['connect.settings'])
+        with self.job() as env, mute_logger('odoo.sql_db'), \
+                patch('odoo.addons.connect_pbx.models.call.fetch_trusted_media', side_effect=download) as get, \
+                patch.object(Settings, '_is_trusted_media_url', return_value=True):
+            env['connect.call']._cron_store_voicemails()
+        get.assert_called_once()
+        self.assertFalse(self.during)
+        with self.committed() as env:
+            call = env['connect.call'].browse(self.call_id)
+            self.assertEqual(call.duration, 23)
+            self.assertEqual(call.voicemail_attachment_id.raw, b'ID3')
+            self.assertFalse(call.voicemail_store_pending)
             mail = env['mail.mail'].search([('email_to', 'like', self.tag)])
             self.assertEqual((len(mail), mail.state), (1, 'outgoing'))
+            self.assertIn('/web/content/%d' % call.voicemail_attachment_id.id, mail.body_html)
 
-    def test_card_data_silenced_during_the_download_replays_the_callback(self):
+    def _queued_voicemail(self, **recording):
+        """A committed voicemail that waits for storage, and the recording it repeats. Returns the recording's id."""
         url = 'https://carrier.test/' + self.tag
         with self.committed() as env:
-            recording = env['connect.recording'].with_context(skip_transcription=True).create({
+            row = env['connect.recording'].with_context(skip_transcription=True).create({
                 'sid': self.tag, 'status': 'completed', 'media_url': url, 'call': self.call_id,
-                'recording_attachment': False})
-            recording_id = recording.id
+                'recording_attachment': False, **recording})
+            env['connect.call'].browse(self.call_id).write({
+                'voicemail_url': url, 'voicemail_sid': self.tag, 'voicemail_duration': 9,
+                'voicemail_store_pending': True})
+            return row.id
+
+    @contextmanager
+    def _carrier_audio(self, audio):
+        """The carrier hands out AUDIO, after whatever happens during the download."""
+        def download(*_args, **_kwargs):
+            self.arrive()
+            return audio, 'audio/mpeg'
+
+        with patch.object(type(self.env['connect.settings']), '_is_trusted_media_url', return_value=True), \
+                patch('odoo.addons.connect_pbx.models.call.fetch_trusted_media', side_effect=download) as fetch:
+            yield fetch
+
+    def _run_storage(self):
+        with self.committed() as env:
+            env['connect.call'].browse(self.call_id).voicemail_store_at = False
+        with self.job() as env, mute_logger('odoo.sql_db'):
+            env['connect.call']._cron_store_voicemails()
+
+    def test_card_data_silenced_during_the_download_is_stored_silenced(self):
+        recording_id = self._queued_voicemail()
 
         def silenced(other):
             other['connect.recording'].browse(recording_id).with_context(recording_redaction=True).write({
                 'redaction_state': 'silenced', 'recording_attachment': base64.b64encode(b'RIFF silenced')})
 
-        def download(*_args, **_kwargs):
-            self.arrive()
-            return b'ID3 unsilenced', 'audio/mpeg'
-
-        def callback():
-            call = env['connect.call'].browse(self.call_id)
-            call.write({'voicemail_url': url, 'voicemail_duration': 9})
-            call._on_voicemail_arrival(self.tag)
-
         self.during = [silenced]
-        Settings = type(self.env['connect.settings'])
-        with self.job() as env, mute_logger('odoo.sql_db', 'odoo.service.model'), \
-                patch.object(Settings, '_is_trusted_media_url', return_value=True), \
-                patch('odoo.addons.connect_pbx.models.call.fetch_trusted_media', side_effect=download):
-            retrying(callback, env)
-        self.assertFalse(self.during)
+        with self._carrier_audio(b'ID3 unsilenced') as fetch:
+            with self.assertLogs('odoo.addons.connect_pbx.models.call', 'WARNING'):
+                self._run_storage()
+            self.assertFalse(self.during)
+            with self.committed() as env:
+                call = env['connect.call'].browse(self.call_id)
+                self.assertFalse(call.voicemail_attachment_id)
+                self.assertTrue(call.voicemail_store_pending)
+            self._run_storage()
+        fetch.assert_called_once()
         with self.committed() as env:
             call = env['connect.call'].browse(self.call_id)
+            self.assertFalse(call.voicemail_store_pending)
             self.assertEqual(call.voicemail_attachment_id.raw, b'RIFF silenced')
             self.assertFalse(env['ir.attachment'].search_count([
                 ('res_model', '=', 'connect.call'), ('res_id', '=', self.call_id),
                 ('id', '!=', call.voicemail_attachment_id.id)]))
+
+    @contextmanager
+    def _delete_job(self):
+        """Yields a function that runs the delete job on one recording, and the list of deletes asked for."""
+        Recording = type(self.env['connect.recording'])
+        asked = []
+
+        def run(recording_id):
+            with self.job() as env, job_transaction(env), mute_logger('odoo.sql_db'):
+                recording = env['connect.recording'].browse(recording_id)
+                run_item(env, recording._work_carrier_copy, recording._carrier_copy_kept)
+
+        with patch.object(Recording, '_provider_delete_enabled', return_value=True), \
+                patch.object(Recording, '_provider_owns_copy', return_value=True), \
+                patch.object(Recording, '_provider_delete_copy', side_effect=lambda: asked.append(1) or True):
+            yield run, asked
+
+    def test_the_delete_waits_for_a_download_that_is_under_way(self):
+        recording_id = self._queued_voicemail(provider_delete_pending=True)
+        with self._delete_job() as (delete, asked), self._carrier_audio(b'ID3 the voicemail'):
+            def while_downloading(other):
+                other['connect.recording'].browse(recording_id).recording_attachment = base64.b64encode(
+                    b'ID3 the voicemail')
+                other.cr.commit()
+                delete(recording_id)
+
+            self.during = [while_downloading]
+            self._run_storage()
+            self.assertFalse(self.during)
+            self.assertFalse(asked, 'the voicemail had no copy yet')
+            with self.committed() as env:
+                self.assertEqual(
+                    env['connect.call'].browse(self.call_id).voicemail_attachment_id.raw, b'ID3 the voicemail')
+                self.assertTrue(env['connect.recording'].browse(recording_id).provider_delete_pending)
+            delete(recording_id)
+            self.assertEqual(asked, [1])
+        with self.committed() as env:
+            self.assertTrue(env['connect.recording'].browse(recording_id).provider_deleted_at)
+
+    def _storage_ends_as_the_delete_steps_back(self, end):
+        """END is committed after the delete job last read the rows and before it leaves the queue."""
+        recording_id = self._queued_voicemail(
+            recording_attachment=base64.b64encode(b'ID3 the voicemail'), provider_delete_pending=True)
+        Recording = type(self.env['connect.recording'])
+        lock = Recording._lock_with_voicemail
+
+        def late(recording):
+            self.arrive()
+            lock(recording)
+
+        self.during = [lambda other: end(other['connect.call'].browse(self.call_id))]
+        with self._delete_job() as (delete, asked):
+            with patch.object(Recording, '_lock_with_voicemail', late):
+                delete(recording_id)
+            self.assertFalse(self.during)
+            self.assertFalse(asked)
+            with self.committed() as env:
+                self.assertTrue(env['connect.recording'].browse(recording_id).provider_delete_pending)
+            delete(recording_id)
+            self.assertEqual(asked, [1])
+        with self.committed() as env:
+            self.assertEqual(
+                env['connect.call'].browse(self.call_id).voicemail_attachment_id.raw, b'ID3 the voicemail')
+
+    def test_a_copy_stored_as_the_delete_steps_back_is_followed_by_the_delete(self):
+        self._storage_ends_as_the_delete_steps_back(lambda call: call._store_queued_voicemail())
+
+    def test_storage_that_gives_up_as_the_delete_steps_back_leaves_it_queued(self):
+        self._storage_ends_as_the_delete_steps_back(lambda call: call._end_voicemail_storage())
 
     def test_a_caller_who_leaves_during_the_ring_back_is_not_kept_waiting(self):
         with self.committed() as env:

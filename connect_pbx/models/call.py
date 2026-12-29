@@ -9,20 +9,26 @@ layer concerns declared on top of the provider-neutral call record.
 import logging
 import os
 import re
+from datetime import timedelta
 from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 
 from odoo import Command, api, fields, models
 from odoo.exceptions import ValidationError
 
+from odoo.addons.connect.models.carrier_copy import redact_urls
 from odoo.addons.connect.models.media_fetch import (
     RECORDING_MAX_BYTES, fetch_trusted_media, sniffed_audio_type)
 from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
-from odoo.addons.connect.tools.job import write_result
+from odoo.addons.connect.tools.cron import wake_cron
+from odoo.addons.connect.tools.job import job_transaction, run_item, write_result
 
 _logger = logging.getLogger(__name__)
 
 RECORDING_SID_RE = re.compile(r'/Recordings/(RE[0-9a-fA-F]{32})(?:\.\w+)?/?(?:[?#].*)?$')
+
+# Failed downloads after which a voicemail stays at the carrier only.
+MAX_STORE_ATTEMPTS = 8
 
 # What a person handling a voicemail changes from the queue: its stage, who
 # has it, the notes and the transcript. Nothing else about the call.
@@ -69,6 +75,19 @@ class Call(models.Model):
         readonly=True, copy=False,
         help='Stored voicemail media when external recording storage is enabled.',
     )
+    voicemail_store_pending = fields.Boolean(
+        string='Voicemail Waits for Storage', readonly=True, copy=False, index=True,
+        help='The voicemail audio is still to be copied into our storage.')
+    voicemail_store_attempts = fields.Integer(
+        string='Voicemail Storage Attempts', readonly=True, copy=False,
+        help='How many times copying the voicemail audio has failed.')
+    voicemail_store_at = fields.Datetime(
+        string='Next Voicemail Storage', readonly=True, copy=False,
+        help='When copying the voicemail audio is tried next.')
+    voicemail_email_pending = fields.Boolean(
+        string='Voicemail Email Waits', readonly=True, copy=False, index=True,
+        help='The voicemail email is sent after the first attempt to store the audio, '
+             'so that it links to the stored copy.')
     voicemail_sid = fields.Char(
         string='Voicemail SID', readonly=True, copy=False,
         help='Provider recording identifier for this voicemail.',
@@ -132,7 +151,7 @@ class Call(models.Model):
         self.write(vals)
         steps = ['_store_voicemail_if_configured']
         if announce:
-            steps = ['_notify_voicemail_new', *steps, '_send_voicemail_email']
+            steps = ['_notify_voicemail_new', *steps, '_announce_voicemail_by_email']
         for step in steps:
             try:
                 with self.env.cr.savepoint():
@@ -150,7 +169,95 @@ class Call(models.Model):
     def _store_voicemail_if_configured(self):
         storage = self.env['connect.settings'].sudo().get_param('recording_storage')
         if storage and storage != 'twilio':
+            self._queue_voicemail_storage()
+
+    def _queue_voicemail_storage(self):
+        """Leave the download to a job, so the carrier's request does not wait for it."""
+        self.ensure_one()
+        if not self.voicemail_url or self.voicemail_recording_id:
+            return
+        self.write({'voicemail_store_pending': True, 'voicemail_store_attempts': 0, 'voicemail_store_at': False})
+        wake_cron(self.env, 'connect_pbx.cron_store_voicemails')
+
+    def _announce_voicemail_by_email(self):
+        """Email the voicemail, after the first attempt to store it when one is queued."""
+        self.ensure_one()
+        if self.voicemail_store_pending:
+            self.voicemail_email_pending = True
+        else:
+            self._send_voicemail_email()
+
+    @api.model
+    def _cron_store_voicemails(self, limit=20):
+        """Copy queued voicemails into our storage, and send the emails that wait for it."""
+        due = self.search([
+            '|', ('voicemail_email_pending', '=', True),
+            '&', ('voicemail_store_pending', '=', True),
+            '|', ('voicemail_store_at', '=', False), ('voicemail_store_at', '<=', fields.Datetime.now()),
+        ], order='id', limit=limit)
+        with job_transaction(self.env):
+            for call in due:
+                run_item(self.env, call._store_queued_voicemail, call._voicemail_storage_failed)
+                run_item(self.env, call._send_queued_voicemail_email, call._voicemail_email_failed)
+        if len(due) == limit:
+            wake_cron(self.env, 'connect_pbx.cron_store_voicemails',
+                      fields.Datetime.now() + timedelta(minutes=1))
+
+    def _store_queued_voicemail(self):
+        """Store the audio, unless the next attempt is not due yet."""
+        if not self.exists() or not self.voicemail_store_pending or (
+                self.voicemail_store_at and self.voicemail_store_at > fields.Datetime.now()):
+            return
+        url = self.voicemail_url
+        # A run that ended between the two writes has stored the file already.
+        if not self._voicemail_stored():
             self._store_voicemail_as_attachment()
+            if (self.exists() and self.voicemail_url == url and not self._voicemail_stored()
+                    and self._voicemail_card_state() == 'silenced'):
+                raise ValueError('The silenced audio of the voicemail is not stored yet')
+
+        def store():
+            # Another voicemail that arrived during the download is still to be stored.
+            if self.exists() and self.voicemail_url == url:
+                self._end_voicemail_storage()
+
+        write_result(self.env, store)
+
+    def _end_voicemail_storage(self):
+        """Leave the storage queue and let the delete job go on. It makes the copy when there is none."""
+        self._voicemail_card_state(lock=True)
+        self.voicemail_store_pending = False
+        self._voicemail_recording()._queue_provider_delete()
+
+    def _voicemail_storage_failed(self, error):
+        """Try the download again after a growing wait, up to a number of attempts."""
+        if not self.exists() or not self.voicemail_store_pending:
+            return
+        attempts = self.voicemail_store_attempts + 1
+        reason = redact_urls(str(error) or type(error).__name__)
+        if attempts >= MAX_STORE_ATTEMPTS:
+            _logger.error('Voicemail of call %s is not stored after %s attempts: %s', self.id, attempts, reason)
+            self.voicemail_store_attempts = attempts
+            self._end_voicemail_storage()
+            return
+        _logger.warning('Voicemail of call %s is stored later: %s', self.id, reason)
+        at = fields.Datetime.now() + timedelta(
+            seconds=self.env['connect.recording']._transcription_retry_delay(attempts - 1))
+        self.write({'voicemail_store_attempts': attempts, 'voicemail_store_at': at})
+        wake_cron(self.env, 'connect_pbx.cron_store_voicemails', at)
+
+    def _send_queued_voicemail_email(self):
+        def send():
+            if self.exists() and self.voicemail_email_pending:
+                self.voicemail_email_pending = False
+                self._send_voicemail_email()
+
+        write_result(self.env, send)
+
+    def _voicemail_email_failed(self, error):
+        _logger.error('The email about the voicemail of call %s was not sent', self.id, exc_info=error)
+        if self.exists():
+            self.voicemail_email_pending = False
 
     @api.model
     def _file_voicemail_backlog(self, since, handled_before=None):

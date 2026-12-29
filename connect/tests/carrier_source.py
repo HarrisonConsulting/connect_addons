@@ -454,6 +454,9 @@ class Source:
     def problems(self):
         found = list(self.faults)
         core = self.core_modules()
+        names = [step.name for step in self.steps]
+        found += [Problem('twice', '', name, 'The contract has two rows of this name.')
+                  for name in sorted({name for name in names if names.count(name) > 1})]
         for step in self.steps:
             functions = self.entry(step) if step.needs in core else []
             if not functions:

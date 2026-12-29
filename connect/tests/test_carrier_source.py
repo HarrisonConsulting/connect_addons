@@ -157,6 +157,12 @@ class TestCarrierSourceRules(BaseCase):
             [('connect/models/settings.py', 1), ('connect/models/settings.py', 2),
              ('connect/models/settings.py', 4), ('connect/views/settings.xml', 3)])
 
+    def test_two_rows_of_one_name(self):
+        """The later row would otherwise replace the earlier one unnoticed."""
+        contract = (carrier_source.ROOT / carrier_source.CONTRACT).read_text(encoding='utf-8')
+        self.write(carrier_source.CONTRACT, contract + '\nSTEPS += (STEPS[0],)\n')
+        self.assertIn(('twice', 'verify'), self.found())
+
     def test_built_and_waiting_for_a_live_call(self):
         self.carrier('def _carrier_leg_state_one(self, leg_ref): pass\n'
                      '    def _carrier_unsupervise_one(self, task, leg_ref): pass',

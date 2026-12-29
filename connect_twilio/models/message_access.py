@@ -189,7 +189,9 @@ class MessageAccess(models.Model):
             company = target.company_id if 'company_id' in target else False
             if company and previous.twilio_company_id and company != previous.twilio_company_id:
                 return False
-            values.update(res_model=target._name, res_id=target.id, partner=previous.partner.id,
+            partner = previous.partner or messages._message_partner(
+                False if opaque else values['from_number'], target._name, target.id)
+            values.update(res_model=target._name, res_id=target.id, partner=partner.id,
                           twilio_company_id=(company or previous.twilio_company_id or self.env.company).id)
             return True
         if previous.twilio_company_id and previous.twilio_company_id != self.env.company:

@@ -425,16 +425,14 @@ class TestOverflow(OverflowCase):
         """Neither a call another worker has locked nor one whose hunt has
         stopped keeps the agent from the next caller."""
         agent = self.offers[0].agent_id
-        for offer in self.offers:
-            offer._close('revoked')
-        self.assertEqual(self.task.state, 'pending')
+        agent._apply_transition(self.ready.id)
         self.env['connect.agent.queue'].create(
             {'agent_id': agent.id, 'queue_id': self.queue.id})
-        stopped, following = self.env['connect.task'].create([{
+        stopped, decided, following = self.env['connect.task'].create([{
             'queue_id': self.queue.id, 'caller_sid': 'OVF-%d' % number,
             'state': 'pending',
             'entered_at': fields.Datetime.now() - timedelta(seconds=seconds),
-        } for number, seconds in ((1, 90), (2, 10))])
+        } for number, seconds in ((1, 90), (2, 60), (3, 10))])
         stopped.hunt_exhausted_at = fields.Datetime.now()
         self.env.flush_all()
         Dispatcher = self.env['connect.dispatcher']
@@ -453,13 +451,14 @@ class TestOverflow(OverflowCase):
             return super(type(Dispatcher), Dispatcher).dispatch_for_agent(agent)
 
         with self.registry.cursor() as other:
+            other.execute("SET LOCAL lock_timeout = '5s'")
             other.execute('SELECT pg_advisory_xact_lock(%s, %s)',
-                          (TASK_LOCK_NS, self.task.id))
+                          (TASK_LOCK_NS, decided.id))
             self.assertTrue(pull())
         self.assertEqual(offered, [following.id])
         with self.advisory_locks() as locks:
             self.assertTrue(pull())
-        self.assertEqual(offered, [following.id, self.task.id])
+        self.assertEqual(offered, [following.id, decided.id])
         self.assertEqual(locks, [(LOCK_NS, agent.id)], 'no task lock is waited for')
 
 

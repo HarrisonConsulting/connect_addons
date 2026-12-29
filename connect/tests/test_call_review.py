@@ -21,9 +21,9 @@ class TestCallReview(TransactionCase):
         # This catches a downstream inherit replacing the media condition with
         # transcript-only visibility, including an extension's diarized transcripts.
         hidden = pages[0].get('invisible')
-        values = {'recording_widget': '<audio/>', 'transcript': False,
-                  'recording_transcription_error': False, 'html_transcript': False, 'elevenlabs_recording_widget': False,
-                  'elevenlabs_transcript': False}
+        # Every field the installed extensions add to the condition is empty.
+        values = dict.fromkeys(compile(hidden, 'hidden', 'eval').co_names, False)
+        values['recording_widget'] = '<audio/>'
         self.assertFalse(eval(hidden, {'__builtins__': {}}, values), hidden)
         values['recording_widget'] = False
         values['transcript'] = 'What was said'
@@ -52,6 +52,7 @@ class TestCallReview(TransactionCase):
     def test_review_action_enforces_related_record_read_access(self):
         partner = self.env['res.partner'].create({'name': 'Protected review contact'})
         call = self.env['connect.call'].create({'partner': partner.id})
+        self.env.flush_all()
         with patch.object(type(partner), 'check_access', side_effect=AccessError('Denied')):
             with self.assertRaises(AccessError):
                 call.action_open_partner()

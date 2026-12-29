@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
 """Twilio contributes From lines only while it is the provider that sends."""
+import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests import tagged
+from twilio.http.response import Response
+from twilio.rest import Client
 
 from .common import TwilioTestCommon
 
@@ -82,6 +85,57 @@ class TestTwilioSmsFrom(TwilioTestCommon):
             sent = self.env['connect.message'].client_send(
                 '+12705550163', '+15745550138', 'hi', whatsapp=True)
         self.assertFalse(sent)
+
+
+@tagged('post_install', '-at_install')
+class TestSmsComposerProviderChoice(TwilioTestCommon):
+    """A person's own provider choice decides whether the composer sends."""
+
+    def setUp(self):
+        super().setUp()
+        self.account = 'AC' + '4' * 32
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('account_sid', self.account)
+        settings.set_param('auth_token', 'fixture')
+        self.line = self.env['connect.twilio.number'].create({'phone_number': '+15745550138'}).phone_number
+        self.contact = self.env['res.partner'].create({
+            'name': 'Provider choice', 'phone': '+12025550126', 'country_id': self.env.ref('base.us').id})
+        client = Client(self.account, 'fixture')
+        self.carrier = self.startPatcher(patch.object(client.http_client, 'request', side_effect=self._answer))
+        self.startPatcher(patch.object(type(self.env['connect.settings']), 'get_client', return_value=client))
+
+    def _answer(self, method, url, data=None, **kwargs):
+        return Response(201, json.dumps({
+            'sid': 'SM' + '4' * 32, 'account_sid': self.account, 'status': 'queued', 'num_media': '0',
+            'to': data.get('To'), 'from': data.get('From'), 'body': data.get('Body')}))
+
+    def _person(self, login, provider):
+        person = self._create_connect_user(login, message_provider=provider)
+        person.user.group_ids += self.env.ref('connect.group_user')
+        return person.user
+
+    def _compose(self, user):
+        return self.env['sms.composer'].with_user(user).with_context(
+            default_res_model='res.partner', default_res_id=self.contact.id,
+            default_composition_mode='comment', default_number_field_name='phone',
+        ).create({'body': 'hi from us', 'outgoing_callerid': self.line})
+
+    def test_a_person_with_a_provider_sends_when_several_are_installed(self):
+        user = self._person('composer-chosen', 'twilio')
+        self._compose(user).action_send_sms()
+        sent = self.env['connect.message'].sudo().search([('message_sid', '=', 'SM' + '4' * 32)])
+        self.assertEqual((sent.sender_user, sent.partner, sent.from_number), (user, self.contact, self.line))
+
+    def test_a_person_without_a_provider_is_told_to_choose_one(self):
+        providers = self.env['connect.user']._fields['message_provider'].get_values(self.env)
+        user = self._person('composer-unset', False)
+        if len(providers) == 1:
+            self._compose(user).action_send_sms()
+            self.carrier.assert_called()
+            return
+        with self.assertRaisesRegex(UserError, 'Select a messaging provider'):
+            self._compose(user).action_send_sms()
+        self.carrier.assert_not_called()
 
 
 @tagged('post_install', '-at_install')

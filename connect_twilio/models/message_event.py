@@ -1,11 +1,15 @@
+import logging
 from datetime import timedelta
 
 from odoo import api, fields, models, release
+from odoo.addons.connect.tools.concurrency import is_concurrency_error
 from odoo.addons.connect.tools.cron import wake_cron
 from odoo.exceptions import ValidationError
 
 from .twilio_api import require_us1
 from .whatsapp import is_phone
+
+_logger = logging.getLogger(__name__)
 
 ORDER = {'accepted': 1, 'scheduled': 2, 'queued': 3, 'sending': 4,
          'sent': 5, 'delivered': 6, 'read': 7}
@@ -133,10 +137,19 @@ class MessageEvent(models.Model):
         self.search([('create_date', '<', cutoff), ('keep_decision', '=', False)], limit=2000).unlink()
         pending = self.search([('processed', '=', False), ('create_date', '>=', cutoff)],
                               order='write_date, id', limit=200)
-        pending._apply()
-        # Round-robin unknown SIDs so they cannot starve the next batch.
-        pending.exists().filtered(lambda e: not e.processed).write({'processed': False})
-        if len(pending) == 200:
+        refused = False
+        for event in pending:
+            try:
+                with self.env.cr.savepoint():
+                    event._apply()
+                    if event.exists() and not event.processed:
+                        # Round-robin unknown SIDs so they cannot starve the next batch.
+                        event.write({'processed': False})
+            except Exception as error:
+                # A callback may be changing the same message; the receipt waits for the next run.
+                refused = refused or is_concurrency_error(error)
+                _logger.warning('Twilio receipt %s not applied (%s)', event.id, type(error).__name__)
+        if refused or len(pending) == 200:
             wake_cron(self.env, 'connect_twilio.twilio_message_reconcile',
                       fields.Datetime.now() + timedelta(minutes=1))
 

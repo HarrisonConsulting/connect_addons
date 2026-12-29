@@ -14,6 +14,7 @@ from twilio.base.exceptions import TwilioRestException
 from odoo import _, api, fields, models, release
 from odoo.addons.connect.compat import binary_value
 from odoo.addons.connect.tools.cron import wake_cron
+from odoo.addons.connect.tools.job import job_transaction, run_item, write_result
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools.mimetypes import guess_mimetype
 
@@ -191,22 +192,39 @@ class TwilioMessageMedia(models.Model):
             if not matches_type(data, mime):
                 raise ValidationError('Media does not match the declared content type.')
         except ValidationError:
-            self.state = 'blocked'
+            values = {'state': 'blocked'}
         except Exception as exc:
-            # URLs, credentials, response bodies and signed query strings are private.
-            _logger.warning('Twilio media %s unavailable (%s)', self.id, type(exc).__name__)
+            self._download_failed(exc)
+            return
+        else:
+            values = {
+                'content': binary_value(data), 'mimetype': mime, 'size': len(data),
+                'filename': 'attachment-%s.%s' % (self.position, TYPES[mime]),
+                'state': 'ready', 'retry_at': False,
+            }
+
+        def store():
+            # A file removed during the download stays removed.
+            if self.exists() and self.state == 'pending' and not self.removed:
+                self.with_context(image_no_postprocess=True).write(values)
+
+        write_result(self.env, store)
+
+    def _download_failed(self, exc):
+        # URLs, credentials, response bodies and signed query strings are private.
+        _logger.warning('Twilio media %s unavailable (%s)', self.id, type(exc).__name__)
+
+        def store():
+            if not self.exists() or self.state != 'pending':
+                return
             self.attempts += 1
             if self.attempts >= 3:
                 self.state = 'error'
             else:
                 self.retry_at = fields.Datetime.now() + timedelta(minutes=2 ** self.attempts)
                 wake_cron(self.env, 'connect_twilio.twilio_message_download', self.retry_at)
-        else:
-            self.with_context(image_no_postprocess=True).write({
-                'content': binary_value(data), 'mimetype': mime, 'size': len(data),
-                'filename': 'attachment-%s.%s' % (self.position, TYPES[mime]),
-                'state': 'ready', 'retry_at': False,
-            })
+
+        write_result(self.env, store)
 
     @api.model
     def _cron_download(self):
@@ -224,14 +242,12 @@ class TwilioMessageMedia(models.Model):
         ], order='id', limit=8)
         deadline = monotonic() + 30
         out_of_time = False
-        for item in items:
-            if monotonic() >= deadline:
-                out_of_time = True
-                break
-            self.env.cr.execute('SELECT id FROM connect_twilio_message_media WHERE id = %s FOR UPDATE SKIP LOCKED',
-                                (item.id,))
-            if self.env.cr.fetchone():
-                item._download()
+        with job_transaction(self.env):
+            for item in items:
+                if monotonic() >= deadline:
+                    out_of_time = True
+                    break
+                run_item(self.env, item._download, item._download_failed)
         if items:
             self.env['connect.settings'].connect_reload_view('connect.message')
         if out_of_time or len(items) == 8:

@@ -9,6 +9,7 @@ from psycopg2.errors import UniqueViolation
 from odoo import SUPERUSER_ID, api, fields, models, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
+from odoo.addons.connect.tools.job import job_transaction, run_item, write_result
 
 _logger = logging.getLogger(__name__)
 
@@ -254,11 +255,15 @@ class Channel(models.Model):
             self._twilio_validate_snapshot(child, child.sid)
             if child.parent_call_sid != snapshot.sid:
                 raise UserError('Twilio returned an unrelated call leg.')
-        # Apply child outcomes before a terminal root so CRM sees the
-        # complete conversation even when the entire call was missed.
-        for child in reversed(children):
-            self._twilio_apply_snapshot(child)
-        return self._twilio_apply_snapshot(snapshot)
+
+        def store():
+            # Apply child outcomes before a terminal root so CRM sees the
+            # complete conversation even when the entire call was missed.
+            for child in reversed(children):
+                self._twilio_apply_snapshot(child)
+            return self._twilio_apply_snapshot(snapshot)
+
+        return write_result(self.env, store)
 
     @api.model
     def _cron_twilio_reconcile(self):
@@ -277,20 +282,25 @@ class Channel(models.Model):
             return
         client = settings.get_client()
         seen = set()
-        for leg in legs:
-            sid = leg.sid if leg.twilio_room_id else (leg.parent_sid or leg.sid)
-            if sid in seen:
-                continue
-            seen.add(sid)
-            try:
-                with self.env.cr.savepoint():
-                    if leg.twilio_room_id:
-                        leg._twilio_apply_snapshot(leg._twilio_fetch(client, leg.sid))
-                    else:
-                        leg._twilio_recover(client, sid)
-            except UserError:
-                leg.twilio_checked_at = now
-                _logger.warning('Unable to reconcile Twilio channel %s', leg.id)
+        with job_transaction(self.env):
+            for leg in legs:
+                sid = leg.sid if leg.twilio_room_id else (leg.parent_sid or leg.sid)
+                if sid in seen:
+                    continue
+                seen.add(sid)
+                run_item(self.env, lambda: leg._twilio_reconcile(client, sid), leg._twilio_reconcile_failed)
+
+    def _twilio_reconcile(self, client, sid):
+        if self.twilio_room_id:
+            snapshot = self._twilio_fetch(client, self.sid)
+            write_result(self.env, lambda: self._twilio_apply_snapshot(snapshot))
+        else:
+            self._twilio_recover(client, sid)
+
+    def _twilio_reconcile_failed(self, error):
+        _logger.warning('Unable to reconcile Twilio channel %s (%s)', self.id, type(error).__name__)
+        if self.exists():
+            self.twilio_checked_at = fields.Datetime.now()
 
 
 class Call(models.Model):

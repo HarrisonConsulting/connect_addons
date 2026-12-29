@@ -10,6 +10,7 @@ from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
 from odoo.addons.connect.tools.cron import wake_cron
+from odoo.addons.connect.tools.job import job_transaction, run_item, write_result
 
 from .twilio_api import request, require_admin, valid_sid
 
@@ -96,7 +97,8 @@ class Channel(models.Model):
     def _twilio_check_charge(self, now):
         self.ensure_one()
         if self.twilio_log_deleted_at:
-            self.write({'twilio_charge_state': 'unavailable', 'twilio_charge_due': False})
+            write_result(self.env, lambda: self._twilio_store_charge(
+                {'twilio_charge_state': 'unavailable', 'twilio_charge_due': False}))
             return
         attempts = self.twilio_charge_attempts + 1
         try:
@@ -110,9 +112,20 @@ class Channel(models.Model):
                 values['twilio_charge_state'] = 'unavailable'
             else:
                 due = now + timedelta(minutes=min(5 * 2 ** (attempts - 1), 360))
-        self.write(dict(values, twilio_charge_attempts=attempts, twilio_charge_checked=now, twilio_charge_due=due))
-        if due:
-            wake_cron(self.env, 'connect_twilio.fetch_call_prices', due)
+        values.update(twilio_charge_attempts=attempts, twilio_charge_checked=now, twilio_charge_due=due)
+        write_result(self.env, lambda: self._twilio_store_charge(values))
+
+    def _twilio_store_charge(self, values):
+        """Store the charge of this leg and the total of its call together."""
+        if not self.exists():
+            return
+        self.write(values)
+        if values['twilio_charge_due']:
+            wake_cron(self.env, 'connect_twilio.fetch_call_prices', values['twilio_charge_due'])
+        call = self.call
+        root = call and call._twilio_root()
+        if root:
+            call._twilio_total_charges(root, call._twilio_charge_legs(root))
 
 
 class Call(models.Model):
@@ -216,10 +229,18 @@ class Call(models.Model):
         if not settings.get_param('fetch_call_prices') or not valid_sid(account, 'AC'):
             return
         # A manual trigger must not split the last two legs with the cron.
-        # Neither transaction would see the other one's confirmed price.
-        self.env.cr.execute("SELECT pg_try_advisory_xact_lock(hashtext('connect_twilio.fetch_call_prices'), 0)")
+        # Neither transaction would see the other one's confirmed price. The
+        # lock belongs to the session because each leg commits on its own.
+        self.env.cr.execute("SELECT pg_try_advisory_lock(hashtext('connect_twilio.fetch_call_prices'), 0)")
         if not self.env.cr.fetchone()[0]:
             return
+        try:
+            with job_transaction(self.env):
+                self._twilio_fetch_price_batch(account)
+        finally:
+            self.env.cr.execute("SELECT pg_advisory_unlock(hashtext('connect_twilio.fetch_call_prices'), 0)")
+
+    def _twilio_fetch_price_batch(self, account):
         now = fields.Datetime.now()
         deadline = monotonic() + 30
         # Older pending records can only resume via their authenticated root.
@@ -227,34 +248,40 @@ class Call(models.Model):
             ('twilio_price_state', '=', False), ('call_sid', '!=', False), ('is_price_fetched', '=', False),
             ('channels.twilio_account_sid', '=', account), ('create_date', '>=', now - timedelta(days=30)),
         ], order='id', limit=BATCH)
-        for call in legacy:
+
+        def resume(call):
             if call._twilio_root() and call.channels.filtered(
                     lambda ch: ch.twilio_account_sid == account and ch.sid == call.call_sid):
                 call._twilio_prepare_charges()
             else:
                 # Quarantine stale references so they cannot starve the next batch.
                 call.twilio_price_state = 'unavailable'
+
+        def failed(error):
+            _logger.warning('Twilio price check did not finish (%s)', type(error).__name__)
+
+        for call in legacy:
+            run_item(self.env, lambda: write_result(self.env, lambda: resume(call)), failed)
         legs = self.env['connect.channel'].search([
             ('twilio_account_sid', '=', account), ('call', '!=', False),
             ('twilio_charge_state', '=', 'pending'), ('twilio_charge_due', '<=', now),
         ], order='twilio_charge_due, id', limit=BATCH)
-        changed = self.browse()
         out_of_time = False
+
+        def check(leg):
+            if leg.call._twilio_root() and valid_sid(leg.sid, 'CA'):
+                leg._twilio_check_charge(now)
+                return
+
+            def refuse():
+                leg.write({'twilio_charge_state': 'unavailable', 'twilio_charge_due': False})
+                leg.call.twilio_price_state = 'unavailable'
+            write_result(self.env, refuse)
+
         for leg in legs:
             if monotonic() >= deadline:
                 out_of_time = True
                 break
-            self.env.cr.execute('SELECT id FROM connect_channel WHERE id = %s FOR UPDATE SKIP LOCKED', (leg.id,))
-            if not self.env.cr.fetchone():
-                continue
-            if not leg.call._twilio_root() or not valid_sid(leg.sid, 'CA'):
-                leg.write({'twilio_charge_state': 'unavailable', 'twilio_charge_due': False})
-                leg.call.twilio_price_state = 'unavailable'
-                continue
-            leg._twilio_check_charge(now)
-            changed |= leg.call
-        for call in changed:
-            root = call._twilio_root()
-            call._twilio_total_charges(root, call._twilio_charge_legs(root))
+            run_item(self.env, lambda: check(leg), failed)
         if out_of_time or len(legs) == BATCH or len(legacy) == BATCH:
             wake_cron(self.env, 'connect_twilio.fetch_call_prices', fields.Datetime.now() + timedelta(minutes=1))

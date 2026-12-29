@@ -30,6 +30,10 @@ class TwilioTestCommon(TransactionCase):
                                 '_independent_cursor', side_effect=lambda: nullcontext(cls.env.cr))
         isolated.start()
         cls.addClassCleanup(isolated.stop)
+        # A test transaction is never committed; the jobs under test commit theirs.
+        commits = patch.object(type(cls.env['ir.cron']), '_commit_progress', autospec=True, return_value=60.0)
+        commits.start()
+        cls.addClassCleanup(commits.stop)
         # Isolate tests that turn verification off from an installed
         # database's stricter shared-key policy. Rolled back by TransactionCase.
         settings = cls.env['connect.settings'].sudo()

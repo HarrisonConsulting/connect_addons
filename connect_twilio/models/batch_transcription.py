@@ -56,11 +56,14 @@ class BatchRecording(models.Model):
 
     def transcribe_recording(self, openai_api_key, summary_prompt):
         self._check_transcription_access()
-        if self.twilio_audio_state:
-            self._lock_batch()
-            if self._uses_provider_transcript() or self.twilio_audio_state in BLOCKED:
-                raise UserError('This recording is blocked or uses a provider transcript.')
+        if self.twilio_audio_state and not self._takes_transcript():
+            raise UserError('This recording is blocked or uses a provider transcript.')
         return super().transcribe_recording(openai_api_key, summary_prompt)
+
+    def _takes_transcript(self):
+        # Asked again when the transcript is stored, so a batch submitted or
+        # audio withheld during the transcription keeps our text out.
+        return super()._takes_transcript() and self.twilio_audio_state not in BLOCKED
 
     def _lock_batch(self):
         self.ensure_one()

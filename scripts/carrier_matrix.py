@@ -184,7 +184,8 @@ def sections(data):
     if data['names_in_core']:
         blocks += [
             ('text', 'Shared code that asks for a carrier by name. Look at each before adding a '
-                     'carrier.'),
+                     'carrier. It is found in comparisons, search filters, values handed to a call '
+                     'and module names, so a name built from parts is not listed.'),
             ('table', ['File', 'Carrier', 'Times'],
              [[('code', n['path']), named[n['carrier']], str(n['times'])]
               for n in data['names_in_core']])]

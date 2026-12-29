@@ -141,6 +141,22 @@ class TestCarrierSourceRules(BaseCase):
         self.write('connect/views/channel.xml', view % 'connect.channel')
         self.assertNotIn(('unreached', 'hold'), self.found())
 
+    def test_core_asking_for_a_carrier_by_name(self):
+        """A filter, a call, a module's name and a view's condition each count."""
+        self.carrier()
+        self.write('connect/models/settings.py',
+                   "VOICES = [('provider', '=', 'one')]\n"
+                   "CRON = 'connect_one.ir_cron_close'\n"
+                   "def adapter(self):\n    return self._adapter('one')\n")
+        self.write('connect/views/settings.xml',
+                   "<odoo>\n<!-- provider == 'one' -->\n"
+                   '<field name="key" invisible="provider != \'one\'"/>\n</odoo>')
+        self.assertEqual(
+            sorted((where, line) for where, line, _named in
+                   carrier_source.Source(self.root).names_in_core()),
+            [('connect/models/settings.py', 1), ('connect/models/settings.py', 2),
+             ('connect/models/settings.py', 4), ('connect/views/settings.xml', 3)])
+
     def test_built_and_waiting_for_a_live_call(self):
         self.carrier('def _carrier_leg_state_one(self, leg_ref): pass\n'
                      '    def _carrier_unsupervise_one(self, task, leg_ref): pass',

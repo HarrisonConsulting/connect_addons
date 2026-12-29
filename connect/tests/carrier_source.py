@@ -23,6 +23,10 @@ TRANSPORT = re.compile(r'telephony_transports["\']\)\s*\.add\(\s*["\'](\w+)["\']
 STEP_MODEL = {'carrier': 'connect.carrier', 'softphone': 'connect.channel'}
 ORM_CALL = re.compile(r'\borm(?:\.silent)?\.call\(\s*["\']([\w.]+)["\']\s*,\s*["\'](\w+)["\']')
 QUEUE_KINDS = ('required', 'action', 'feature')
+FILTER_OPERATORS = ('=', '!=', 'in', 'not in')
+# A carrier's name in a view or a script: compared with, or filtered on.
+NAMED = (r'[!=]==?\s*["\'](\w+)["\']', r'["\'](\w+)["\']\s*[!=]==?',
+         r'["\'](?:=|!=|in|not in)["\']\s*,\s*\[?\s*["\'](\w+)["\']')
 # Longest reason a reader gets, and how alike two carriers' code is before
 # the matrix says so.
 REASON_LIMIT = 220
@@ -119,6 +123,36 @@ def _xml_calls(root, models):
         yield from _view_buttons(template, None)
 
 
+def _asked(node, carriers, modules):
+    """The carriers `node` asks for by name: in a comparison, in a search
+    filter, as a value handed to a call, or through their module's name."""
+    if isinstance(node, ast.Compare):
+        return _strings(node) & carriers.keys()
+    if isinstance(node, ast.Tuple) and len(node.elts) == 3:
+        operator = node.elts[1]
+        if isinstance(operator, ast.Constant) and operator.value in FILTER_OPERATORS:
+            return _strings(node.elts[2]) & carriers.keys()
+    if isinstance(node, ast.Call):
+        given = [*node.args, *(keyword.value for keyword in node.keywords)]
+        return {value.value for value in given
+                if isinstance(value, ast.Constant) and value.value in carriers}
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        module = node.value.partition('.')[0]
+        return {modules[module]} if module in modules else set()
+    return set()
+
+
+def _asked_in_text(text, carriers, modules):
+    """(line, carrier) where a view or a script asks for a carrier by name."""
+    text = re.sub(r'<!--.*?-->', lambda found: '\n' * found.group().count('\n'), text, flags=re.S)
+    found = [(match, match.group(1)) for pattern in NAMED for match in re.finditer(pattern, text)
+             if match.group(1) in carriers]
+    if modules:
+        found += [(match, modules[match.group(1)]) for match in re.finditer(
+            r'(?<![\w.])(%s)\.\w' % '|'.join(modules), text)]
+    return [(text.count('\n', 0, match.start()) + 1, carrier) for match, carrier in found]
+
+
 def _is_docstring(node):
     return (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
             and isinstance(node.value.value, str))
@@ -161,7 +195,7 @@ class Source:
         self.steps = self.contract['STEPS']
         self.by_name = self.contract['BY_NAME']
         self.depends, self.functions, self.carriers = {}, [], {}
-        self.faults, self.compares = [], []
+        self.faults, self.asks = [], []
         self._proven, self._transports = {}, set()
         # method name -> the models a button or a call names it on
         self._called, self._called_like = {}, []
@@ -220,6 +254,7 @@ class Source:
                 yield path, '%s/%s' % (module, '/'.join(parts))
 
     def _read_module(self, module):
+        modules = {carrier.module: provider for provider, carrier in self.carriers.items()}
         for path, where in self._files(module, '.py'):
             if where == CONTRACT:
                 continue
@@ -240,18 +275,15 @@ class Source:
                 if isinstance(node, ast.ClassDef):
                     self._parents.setdefault(_owner(node), set()).update(_parents(node))
             for node in ast.walk(tree):
-                if isinstance(node, ast.Compare):
-                    named = _strings(node) & set(self.carriers)
-                    if named:
-                        self.compares.append((module, where, node.lineno, named))
+                named = _asked(node, self.carriers, modules)
+                if named:
+                    self.asks.append((module, where, node.lineno, named))
         for path, where in self._files(module, '.js', '.xml'):
             text = path.read_text(encoding='utf-8')
+            self.asks += [(module, where, line, {carrier})
+                          for line, carrier in _asked_in_text(text, self.carriers, modules)]
             if path.suffix == '.js':
                 self._transports.update(TRANSPORT.findall(text))
-                for found in re.finditer(r'[!=]==?\s*["\'](\w+)["\']', text):
-                    if found.group(1) in self.carriers:
-                        self.compares.append((module, where, text.count('\n', 0, found.start()) + 1,
-                                              {found.group(1)}))
             if path.suffix == '.js' or 'static' in path.parts:
                 self._call(ORM_CALL.findall(text))
                 self._call((None, word) for word in re.findall(
@@ -358,10 +390,10 @@ class Source:
         return {module for module in self.depends if not self._is_carrier_module(module)}
 
     def names_in_core(self):
-        """[(path, line, carriers)] where core compares something with a carrier's name."""
+        """[(path, line, carriers)] where core asks for a carrier by name."""
         core = self.core_modules()
         return [(where, line, sorted(named))
-                for module, where, line, named in self.compares if module in core]
+                for module, where, line, named in self.asks if module in core]
 
     def entry(self, step):
         owner, _dot, name = step.entry.rpartition('.')

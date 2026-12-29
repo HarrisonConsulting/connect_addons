@@ -313,3 +313,13 @@ class CallOut(models.Model):
     def _ensure_prompts_cached(self):
         """Render the campaign's recorded prompts ahead of the call; an audio library overrides."""
         return True
+
+    def get_prompt_message(self, gather):
+        """Play the campaign message into `gather`; an audio library overrides."""
+
+    def get_closing_message(self, response):
+        """Play the closing message before the call ends; an audio library overrides."""
+
+    def _has_closing_prompt(self):
+        """Whether the campaign has something to play before the call ends."""
+        return False

@@ -261,17 +261,6 @@ class CallOut(models.Model):
         """What the contact hears before the campaign message; an audio library adds the disclosures."""
         return response
 
-    def _has_closing_prompt(self):
-        return False
-
-    def get_prompt_message(self, gather):
-        """Play the campaign message into `gather`; an audio library overrides."""
-        return gather
-
-    def get_closing_message(self, response):
-        """Play the closing message before hangup; an audio library overrides."""
-        return response
-
     def _twilio_system_message(self, response, key):
         if hasattr(self, 'tts_system_message'):
             return self.tts_system_message(response, key)

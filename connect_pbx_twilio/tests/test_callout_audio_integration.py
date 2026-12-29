@@ -109,3 +109,10 @@ class TestCalloutAudioIntegration(TransactionCase):
         self.assertLessEqual(
             client.calls.create.call_count, 2,
             'First sweep must not exceed max_concurrent_calls.')
+
+    def test_the_contact_hears_the_message_and_the_closing(self):
+        spoken = str(self._make_campaign(gather_input=False).render())
+        self.assertLess(spoken.index('Press 1 to confirm'), spoken.index('Thanks'))
+        self.assertLess(spoken.index('Thanks'), spoken.index('<Hangup'))
+        asked = str(self._make_campaign(gather_input=True).render())
+        self.assertRegex(asked, '<Gather.*Press 1 to confirm.*</Gather>')

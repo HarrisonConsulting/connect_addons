@@ -110,15 +110,19 @@ class Recording(models.Model):
                 continue
             if not settings.s3_bucket:
                 continue
+            key = rec.s3_key
             try:
                 if client is None:
                     client = settings.get_s3_client()
-                _put_object(client, settings.s3_bucket, rec.s3_key, io.BytesIO(content), len(content))
+                _put_object(client, settings.s3_bucket, key, io.BytesIO(content), len(content))
                 values = {'s3_checksum': digest, 'storage_error': False}
             except (ClientError, BotoCoreError, ValueError) as error:
                 logger.warning('S3 refresh failed for recording %s; refreshing again later', rec.id)
                 values = {'storage_pending': True, 'storage_error': type(error).__name__}
-            write_result(self.env, lambda: rec.with_context(connect_storage_write=True).write(values))
+            if not write_result(self.env, lambda: rec.exists() and rec.with_context(
+                    connect_storage_write=True).write(values)):
+                # The recording went away during the upload.
+                delete_s3_objects(settings.get_s3_client, settings.s3_bucket, [key])
 
     def _fetch_media_to(self, temp_file):
         """All media consumers share NG's provider/storage download seam."""
@@ -183,7 +187,7 @@ class Recording(models.Model):
                     content = base64.b64encode(media.read())
 
                 def keep():
-                    if not self.recording_attachment:
+                    if self.exists() and self._takes_audio() and not self.recording_attachment:
                         self.with_context(connect_storage_write=True).write({
                             'recording_attachment': content,
                             'recording_filename': os.path.basename(path),
@@ -195,13 +199,19 @@ class Recording(models.Model):
             os.unlink(path)
 
         def store():
+            if not self.exists() or not self._takes_audio():
+                return False
             self.with_context(connect_storage_write=True).write({
                 's3_key': key, 's3_checksum': digest.hexdigest(),
                 'storage_pending': False, 'storage_error': False, 'storage_attempts': 0,
             })
             self._queue_provider_delete()
+            return True
 
-        write_result(self.env, store)
+        if not write_result(self.env, store):
+            # The recording was deleted or withheld during the upload.
+            delete_s3_objects(settings.get_s3_client, settings.s3_bucket, [key])
+            return
         # Audio silenced during the upload replaces the bytes just stored.
         self._require_current_s3_copy()
 

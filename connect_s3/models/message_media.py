@@ -88,12 +88,15 @@ class MessageMedia(models.Model):
         settings.get_s3_client().upload_fileobj(
             io.BytesIO(content), settings.s3_bucket, key,
             ExtraArgs={'ContentType': content_type or 'application/octet-stream'})
-        write_result(self.env, lambda: self.write({
+        if not write_result(self.env, lambda: self.exists() and self.write({
             'content_type': content_type,
             's3_key': key,
             's3_checksum': hashlib.sha1(content).hexdigest(),
             'filename': self.filename or 'media-{}{}'.format(self.id, extension),
-        }))
+        })):
+            # The media was deleted during the upload.
+            delete_s3_objects(settings.get_s3_client, settings.s3_bucket, [key])
+            return False
         return True
 
     def _verify_archive_copy(self):

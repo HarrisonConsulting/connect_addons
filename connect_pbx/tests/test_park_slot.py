@@ -363,6 +363,8 @@ class TestCheckParkTimeouts(ParkCase):
         patcher = patch.object(type(self.Slot), '_carrier_provider', return_value='fake')
         patcher.start()
         self.addCleanup(patcher.stop)
+        self.startPatcher(patch.object(
+            type(self.env['ir.cron']), '_commit_progress', autospec=True, return_value=60.0))
         self.settings.set_param('park_timeout', 300)
         for slot in self.Slot.search([('call', '!=', False)]):
             slot._clear_slot()

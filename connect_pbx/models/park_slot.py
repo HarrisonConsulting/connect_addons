@@ -9,6 +9,7 @@ from odoo.exceptions import AccessError, LockError, UserError, ValidationError
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
 from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 from odoo.addons.connect.tools.cron import wake_cron
+from odoo.addons.connect.tools.job import job_transaction, run_item, write_result
 
 logger = logging.getLogger(__name__)
 
@@ -352,6 +353,48 @@ class ParkSlot(models.Model):
             'params': {'type': 'success', 'message': f'Ringing you for slot {self.name}'},
         }
 
+    def _claim_ring_back(self):
+        """Mark the slot as rung back, so it is rung once. False when someone else has it."""
+        slot = self.try_lock_for_update()
+        if not slot.call or slot.retrieve_leg_ref or slot.rang_back:
+            return False
+        slot.rang_back = True
+        return True
+
+    def _ring_back(self):
+        """Ring the agent who parked this call. The slot is not locked while the carrier is asked."""
+        self.ensure_one()
+        if not write_result(self.env, self._claim_ring_back):
+            return
+        call, parker = self.call, self.parked_by
+        logger.info('check_park_timeouts: Slot %s timed out (parked by %s, call %s)',
+                    self.name, parker.login if parker else 'unknown', call.id)
+        if not (parker and parker.connect_user):
+            logger.warning('check_park_timeouts: Nobody to ring back for slot %s', self.name)
+            return
+        Carrier = self.env['connect.carrier'].sudo()
+        try:
+            provider = self._carrier_provider()
+            leg = Carrier._carrier_call(
+                'retrieve_call', provider, self, parker.connect_user, None,
+                announce=f'Parked call on slot {self.name} has timed out.')
+        except Exception:
+            logger.exception('check_park_timeouts: Failed to ring back %s for slot %s',
+                             parker.login, self.name)
+            return
+
+        def store():
+            if self.call != call or self.retrieve_leg_ref:
+                return False
+            self.write({'retrieve_leg_ref': leg, 'retrieving_user': parker.id})
+            return True
+
+        if write_result(self.env, store):
+            logger.info('check_park_timeouts: Ring-back sent to %s for slot %s', parker.login, self.name)
+        elif Carrier.carrier_capabilities(provider).get('end_leg'):
+            # The caller left while the agent was being called.
+            Carrier._carrier_call('end_leg', provider, leg)
+
     @api.model
     def check_park_timeouts(self):
         """Cron job: ring back, once, the agent who parked a call past the timeout.
@@ -374,34 +417,12 @@ class ParkSlot(models.Model):
         if not timed_out:
             return
 
-        # Lock before ringing: a slot being retrieved is skipped, and one changed
-        # since the search fails here, before anyone is rung.
-        for slot in timed_out.try_lock_for_update():
-            if not slot.call or slot.retrieve_leg_ref or slot.rang_back:
-                continue
-            logger.info('check_park_timeouts: Slot %s timed out (parked by %s, call %s)',
-                        slot.name, slot.parked_by.login if slot.parked_by else 'unknown',
-                        slot.call.id)
-            parker = slot.parked_by
-            values = {'rang_back': True}
-            if parker and parker.connect_user:
-                try:
-                    values['retrieve_leg_ref'] = self.env['connect.carrier'].sudo()._carrier_call(
-                        'retrieve_call', slot._carrier_provider(), slot,
-                        parker.connect_user, None,
-                        announce=f'Parked call on slot {slot.name} has timed out.')
-                    values['retrieving_user'] = parker.id
-                    logger.info('check_park_timeouts: Ring-back sent to %s for slot %s',
-                                parker.login, slot.name)
-                except Exception as e:
-                    reraise_if_concurrency_retry(e)
-                    logger.exception(
-                        'check_park_timeouts: Failed to ring back %s for slot %s',
-                        parker.login, slot.name)
-            else:
-                logger.warning(
-                    'check_park_timeouts: Nobody to ring back for slot %s', slot.name)
-            slot.write(values)
+        def failed(error):
+            logger.warning('check_park_timeouts: a ring-back did not finish (%s)', type(error).__name__)
+
+        with job_transaction(self.env):
+            for slot in timed_out:
+                run_item(self.env, slot._ring_back, failed)
 
         # Notify all connect users of the change
         self.env['connect.settings'].connect_reload_view('connect.park_slot')

@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """A voicemail and a parked call when another transaction changes the same rows."""
-from unittest.mock import patch
+from datetime import timedelta
+from unittest.mock import MagicMock, patch
 
-from odoo import Command
+from odoo import Command, fields
 from odoo.service.model import retrying
 from odoo.tests import tagged
 from odoo.tools import mute_logger
@@ -74,3 +75,29 @@ class TestArrivalRace(RaceCase):
             self.assertEqual((call.channels.status, call.channels.duration), ('completed', 9))
             mail = env['mail.mail'].search([('email_to', 'like', self.tag)])
             self.assertEqual((len(mail), mail.state), (1, 'outgoing'))
+
+    def test_a_caller_who_leaves_during_the_ring_back_is_not_kept_waiting(self):
+        with self.committed() as env:
+            slot = env['connect.park_slot'].search([('call', '=', False)], limit=1) or env[
+                'connect.park_slot'].create({'name': 1})
+            slot.write({'call': self.call_id, 'caller_channel_sid': self.tag, 'parked_by': self.user_id,
+                        'parked_at': fields.Datetime.now() - timedelta(seconds=600)})
+            slot_id = slot.id
+
+        def ring(_carrier, *_args, **_kwargs):
+            self.arrive()
+            return 'LEG-ring-back'
+
+        end = MagicMock()
+        self.during = [lambda env: env['connect.park_slot'].browse(slot_id)._clear_slot()]
+        with self.job() as env:
+            Carrier = type(env['connect.carrier'])
+            with patch.object(type(env['connect.park_slot']), '_carrier_provider', return_value='fake'), \
+                    patch.object(Carrier, '_carrier_retrieve_call_fake', ring, create=True), \
+                    patch.object(Carrier, '_carrier_end_leg_fake', end, create=True):
+                env['connect.park_slot'].check_park_timeouts()
+        self.assertFalse(self.during)
+        end.assert_called_once_with('LEG-ring-back')
+        with self.committed() as env:
+            slot = env['connect.park_slot'].browse(slot_id)
+            self.assertFalse(slot.call or slot.retrieve_leg_ref)

@@ -25,6 +25,9 @@ ANSWERS = {
     'recording_pause': (
         'cannot', 'It publishes how to start and stop a recording, and no way to pause one.'),
     'recording_resume': ('cannot', 'Goes with pause.'),
+    'other_leg_ref': (
+        'build', 'It lists the calls that belong to a call. Read one real answer first, to learn which '
+                 'part names the other person\'s line.', 'small'),
     'supervise_whisper': (
         'cannot', 'It publishes listening in on a live call, and no way to speak to one person only.'),
     'amd': ('cannot', 'It publishes nothing about whether a person or a machine answered.'),

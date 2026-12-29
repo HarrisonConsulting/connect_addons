@@ -34,4 +34,7 @@ ANSWERS = {
     'recording_pause': ('build', 'The switch can write silence while paused.', 'small'),
     'recording_resume': ('build', 'Goes with pause.', 'small'),
     'hangup': ('not_needed', 'Its own browser phone ends the call.'),
+    'other_leg_ref': (
+        'build', 'Odoo has no record of a live call here, so ask the switch which line is on the '
+                 'other side.', 'small'),
 }

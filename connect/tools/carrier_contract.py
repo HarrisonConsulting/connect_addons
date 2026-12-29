@@ -197,6 +197,9 @@ STEPS = (
     Step('hangup', 'softphone', 'hangup', 'Hang up',
          'Ends a call the server placed for the user.',
          'payload', 'result', 'connect.channel.hangup_softphone_call', offered=False),
+    Step('other_leg_ref', 'softphone', 'base', 'Find the other person\'s line',
+         'The carrier\'s reference for the other party; core reads the call record without it.',
+         'leg', 'leg reference', 'connect.channel._softphone_other_leg_ref', offered=False),
 )
 
 BY_NAME = {step.name: step for step in STEPS}

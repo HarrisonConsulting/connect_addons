@@ -342,9 +342,9 @@ class Channel(models.Model):
         """
         self.ensure_one()
         leg = self._softphone_other_leg()
-        method = '_softphone_other_leg_ref_{}'.format(provider)
-        if hasattr(self, method):
-            return getattr(self, method)(leg)
+        ask = self._softphone_step('other_leg_ref', provider)
+        if ask:
+            return ask(leg)
         if not leg:
             raise UserError('There is no single other party on this call.')
         return leg.sid

@@ -42,7 +42,9 @@ class TestSmsComposerFrom(TransactionCase):
         def send(model, recipient, body, res_id, res_model, outgoing_callerid):
             seen['outgoing'] = outgoing_callerid
 
-        with patch.object(Composer, '_list_all_numbers', return_value=[('+15745550138', '+15745550138')]):
+        # No provider of its own, so the send reaches connect whichever carriers are installed.
+        with patch.object(Composer, '_list_all_numbers', return_value=[('+15745550138', '+15745550138')]), \
+                patch.object(type(self.env['connect.settings']), '_get_message_provider', return_value=False):
             composer = self.env['sms.composer'].create({
                 'body': 'Did you get this message?',
                 'composition_mode': 'numbers',

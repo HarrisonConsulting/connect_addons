@@ -21,8 +21,9 @@ class TestWriteConflict(TransactionCase):
         channel = self.env['connect.channel'].create({
             'sid': 'CAconflict0001', 'caller': '+14155552675', 'called': '+13125551234',
             'technical_direction': 'inbound', 'status': 'ringing'})
-        with patch.object(Environment, 'flush_all', side_effect=SerializationFailure()), \
-                self.assertRaises(SerializationFailure):
+        # assertRaises flushes as it opens, so it opens before the conflict is in place.
+        with self.assertRaises(SerializationFailure), \
+                patch.object(Environment, 'flush_all', side_effect=SerializationFailure()):
             channel._caller_intel_ingest({'attestation': 'A'})
 
     def _channel(self):

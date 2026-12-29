@@ -91,7 +91,7 @@ class VoiceTelQueueCase(TransactionCase):
         """The document agent leg `leg` runs once its phone is answered."""
         reservation = self.env['connect.channel'].sudo().search(
             [('sid', '=', leg)]).reservation_id
-        return self.Carrier.sudo()._voicetel_agent_answer(reservation)
+        return self.Carrier.sudo()._voicetel_agent_answer(reservation, leg)
 
     def inbound(self, sid='CAcaller'):
         """The caller of leg `sid` dials the number; each offer's dial, which
@@ -416,6 +416,19 @@ class TestVoiceTelLateAgent(VoiceTelQueueCase):
         self.assertFalse(self.voiceml.removals())
         self.assertHungUp(self.answer('CAleg2'))
 
+    def test_winner_asking_again_stays_with_the_caller(self):
+        self.join('CAleg1')
+        self.assertIn('>%s</Conference>' % self.task.conference_name, self.answer('CAleg1'))
+        self.voiceml.requests.clear()
+        self.room_event('join', 'CAleg1')
+        self.assertFalse(self.voiceml.requests)
+        reservation = self.env['connect.channel'].sudo().search(
+            [('sid', '=', 'CAleg1')]).reservation_id
+        for other in ('CAleg2', 'CAunknown', None):
+            self.assertHungUp(self.Carrier.sudo()._voicetel_agent_answer(reservation, other))
+        self.leg_status('CAcaller', 'completed')
+        self.assertHungUp(self.answer('CAleg1'))
+
     def test_caller_gone_as_the_agent_joins_ends_the_agent_leg(self):
         """The caller's end arrives after the agent joined: the agent may be
         alone in a new room, which the caller's exit does not end."""
@@ -516,6 +529,18 @@ class TestVoiceTelQueueWebhooks(HttpCase):
         reservation.task_id.state = 'abandoned'
         self.env.flush_all()
         response = self._post(path, {'CallSid': 'CAagent'})
+        self.assertTrue(response.text.endswith('<Response><Hangup /></Response>'))
+
+    def test_signed_repeat_from_the_winning_leg_joins_again(self):
+        reservation = self._offer()
+        reservation.write({'state': 'accepted',
+                           'agent_call_sid': 'CA4cf3d5c525734e44ba2cb2fdca1967c8'})
+        reservation.task_id.state = 'assigned'
+        self.env.flush_all()
+        path = '/voicetel/webhook/queue/agent/%d' % reservation.id
+        response = self._post(path, {'CallSid': '4cf3d5c5-2573-4e44-ba2c-b2fdca1967c8'})
+        self.assertIn('>%s</Conference>' % reservation.task_id.conference_name, response.text)
+        response = self._post(path, {'CallSid': 'CAother'})
         self.assertTrue(response.text.endswith('<Response><Hangup /></Response>'))
 
     def test_wrongly_signed_agent_answer_is_refused(self):

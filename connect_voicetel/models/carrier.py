@@ -354,16 +354,18 @@ class ConnectCarrier(models.AbstractModel):
         return _markup(response)
 
     @api.model
-    def _voicetel_agent_answer(self, reservation):
-        """The document the answered leg of `reservation` runs.
+    def _voicetel_agent_answer(self, reservation, leg_ref):
+        """The document `leg_ref`, the answered leg of `reservation`, runs.
 
         A room is addressed by name, and joining a name whose room has ended
         opens an empty one. So the leg joins only while its offer is open and
-        the caller still holds; any other answer hangs up.
+        the caller still holds, or when it asks again as the leg that won
+        the call; any other answer hangs up.
         """
         task = reservation.task_id
-        if (reservation.state == 'offered' and task.state in HOLDING
-                and not task.callback_requested):
+        offered = (reservation.state == 'offered' and task.state in HOLDING
+                   and not task.callback_requested)
+        if offered or self._voicetel_is_winning_leg(task, reservation, leg_ref):
             return self._voicetel_agent_markup(task)
         _logger.info(
             '[reservation] event=late_answer_ended reservation_id=%s '
@@ -371,6 +373,13 @@ class ConnectCarrier(models.AbstractModel):
             reservation.id, reservation.state, task.id, task.state)
         body, _mimetype = self.carrier_render(PROVIDER, (neutral.Hangup(),))
         return body
+
+    @api.model
+    def _voicetel_is_winning_leg(self, task, reservation, leg_ref):
+        """True when `leg_ref` is the leg connected to the task's caller."""
+        return bool(leg_ref and task.state == 'assigned'
+                    and reservation.state == 'accepted'
+                    and reservation.agent_call_sid == leg_ref)
 
     @api.model
     def _voicetel_end_leg(self, client, sid):
@@ -542,7 +551,10 @@ class ConnectCarrier(models.AbstractModel):
     @api.model
     def _carrier_drop_loser_voicetel(self, task, leg_ref, room_ref):
         """Remove a losing agent's leg. Agent legs never end the room on
-        exit, so removing one leaves the caller and the winner bridged."""
+        exit, so removing one leaves the caller and the winner bridged. The
+        winner's own leg joining again, or its join delivered twice, stays."""
+        if self._voicetel_is_winning_leg(task, task.current_reservation_id, leg_ref):
+            return
         self._voicetel_client().conferences.kick_participant(
             room_ref or task.conference_sid, leg_ref)
 

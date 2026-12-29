@@ -70,15 +70,17 @@ class VoiceTelQueueController(Controller):
         if not self._signed():
             return INVALID
         env = self._env()
+        leg_ref = canonical_call_params(kw).get('CallSid')
         try:
             reservation = env['connect.task.reservation'].sudo().browse(
                 reservation_id).exists()
-            return env['connect.carrier'].sudo()._voicetel_agent_answer(reservation)
+            return env['connect.carrier'].sudo()._voicetel_agent_answer(
+                reservation, leg_ref)
         except Exception as exc:
             reraise_if_concurrency_retry(exc)
             _logger.exception(
                 'voicetel agent_answer failed for reservation=%s CallSid=%s',
-                reservation_id, kw.get('CallSid'))
+                reservation_id, leg_ref)
             return self._render(env, (neutral.Hangup(),))
 
     @route('/voicetel/webhook/queue/room_status', methods=['POST'],

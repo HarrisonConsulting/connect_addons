@@ -206,6 +206,16 @@ class TestConversation(ConnectTestCase):
                 res_id=None,
             )
 
+    def test_a_text_to_a_national_number_stays_in_its_conversation(self):
+        conv = self.Conversation.get_or_create('sms', self.phone_ours, '(555) 000-2222')
+        sent = self.Message.create({
+            'message_sid': 'SM' + 'e' * 32, 'from_number': self.phone_ours, 'to_number': self.phone_theirs,
+            'body': 'Hello', 'sender_user': self.env.user.id})
+        self.assertNotEqual(sent.conversation_id, conv)
+        with patch.object(type(self.Message), 'send', return_value=sent):
+            conv.send_message('Hello')
+        self.assertEqual(sent.conversation_id, conv)
+
     def test_send_message_passes_contact_as_source(self):
         """A conversation with a contact sends from that contact's record."""
         partner = self.env['res.partner'].create({'name': 'Ann Source'})

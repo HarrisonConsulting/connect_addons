@@ -368,6 +368,8 @@ class ConnectMessage(models.Model):
                 raise ValidationError('Reopen the SMS composer to check the provider and privacy choices.')
             return super().send(recipient, body, res_id=res_id, res_model=res_model,
                                 outgoing_callerid=outgoing_callerid, **kwargs)
+        if isinstance(recipient, str) and not kwargs.get('whatsapp'):
+            recipient = self.env['connect.user'].normalize_dial_number(recipient)
         options = sms_options(self, recipient, kwargs)
         if kwargs.get('twilio_rcs'):
             if kwargs.get('whatsapp') or kwargs.get('twilio_rcs') is not True:

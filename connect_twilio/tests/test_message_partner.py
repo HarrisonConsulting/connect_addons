@@ -100,6 +100,14 @@ class TestMessagePartner(TwilioTestCommon):
         self.assertEqual((sent.partner, sent.sender_user), (self.ann, clerk))
         self.assertIn('hi from us', ''.join(str(b) for b in self.ann.message_ids.mapped('body')))
 
+    def test_a_number_in_national_form_is_texted_in_international_form(self):
+        self.env.company.country_id = self.env.ref('base.us')
+        self.env.user.partner_id.country_id = self.env.ref('base.us')
+        self.next_sid = 'SM' + '6' * 32
+        sent = self.env['connect.message'].send(
+            '(202) 555-0143', 'hi from us', outgoing_callerid=self.line)
+        self.assertEqual(sent.to_number, '+12025550143')
+
     def test_reply_inherits_contact_of_answered_text(self):
         self._send_from(self.ann)
         reply = self._reply()

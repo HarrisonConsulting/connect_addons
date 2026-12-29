@@ -165,13 +165,17 @@ class ConnectConversation(models.Model):
             ('res.partner', self.partner_id.id) if self.partner_id
             else (None, None))
         if self.channel_type == 'sms':
-            self.env['connect.message'].send(
+            message = self.env['connect.message'].send(
                 recipient=self.phone_b,
                 body=body,
                 outgoing_callerid=self.phone_a,
                 res_model=res_model,
                 res_id=res_id,
             )
+            # A number typed in national form is recorded in international
+            # form; the text still shows where it was written.
+            if message and message.conversation_id != self:
+                message.sudo().conversation_id = self
         elif self.channel_type == 'whatsapp':
             sender = self._whatsapp_sender(self.phone_a)
             if not sender:

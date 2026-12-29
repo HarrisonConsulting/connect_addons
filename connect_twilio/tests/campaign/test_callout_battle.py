@@ -740,14 +740,14 @@ class TestContactSelection(CalloutBattleBase):
         # not run at all and the assertion below would prove nothing.
         callout = self._create_campaign(max_concurrent_calls=2)
         in_flight = self._create_contact(callout, phone_number='+15559990003')
-        in_flight.write({'call_sid': 'CAtest_in_flight', 'status': 'ringing'})
+        in_flight.write({'call_sid': 'CAtest_in_flight', 'status': 'ringing', 'in_call': True})
 
         # Nothing dialable, but a call is still running: not done.
         callout._dial_up_to_cap()
         self.assertEqual(callout.status, 'draft')
 
         # That call resolves and the campaign has nothing left to do.
-        in_flight.write({'status': 'completed'})
+        in_flight.write({'status': 'completed', 'in_call': False})
         callout._dial_up_to_cap()
         self.assertEqual(callout.status, 'done')
 

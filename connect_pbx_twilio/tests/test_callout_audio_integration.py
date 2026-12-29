@@ -4,6 +4,7 @@ max_concurrent_calls throttling.
 """
 
 from contextlib import contextmanager
+from itertools import count
 from unittest.mock import patch, MagicMock
 
 from twilio.twiml.voice_response import VoiceResponse
@@ -13,6 +14,8 @@ from odoo.tools import mute_logger
 
 from odoo.addons.connect_pbx.models.audio import UtteranceConflict
 from odoo.addons.connect_twilio.tests.campaign.test_callout_battle import admit_every_contact
+
+SIDS = count(1)
 
 
 def _mock_get_param(key, default=None):
@@ -63,11 +66,9 @@ class TestCalloutAudioIntegration(TransactionCase):
     @contextmanager
     def _mock_twilio(self):
         client = MagicMock()
-        counter = [0]
 
         def make_call(**kwargs):
-            counter[0] += 1
-            return MagicMock(sid=f'CA_CAP_{counter[0]:03d}')
+            return MagicMock(sid=f'CA_CAP_{next(SIDS):03d}')
 
         client.calls.create.side_effect = make_call
         with patch.object(
@@ -205,14 +206,17 @@ class TestCalloutAudioIntegration(TransactionCase):
                 self._report(first, ended)
                 self.assertEqual(self._dialled(client), [first.phone_number, second.phone_number])
 
-    def test_a_contact_refused_at_answer_frees_its_line(self):
+    def test_a_contact_refused_or_silent_frees_its_line_when_the_call_ends(self):
         campaign = self._make_campaign(max_concurrent_calls=1)
         first, second = self._contacts(campaign, 2)
         with self._mock_twilio() as client:
             campaign.run()
-            first.status = 'blocked'
+            for status in ('blocked', 'not-validated'):
+                first.status = status
+                self.assertIn(first, campaign._in_flight_contacts())
             self._report(first, 'completed')
             self.assertEqual(self._dialled(client), [first.phone_number, second.phone_number])
+        self.assertNotIn(first, campaign._in_flight_contacts())
 
     def test_run_after_the_repair_calls_only_the_contacts_still_due(self):
         campaign = self._make_campaign(max_concurrent_calls=1)

@@ -51,6 +51,10 @@ class CalloutContact(models.Model):
     phone_number = fields.Char(required=True, help="The E.164-formatted target telephone number for outbound dialing.")
     status = fields.Char(default='queued', required=True, help="The real-time status tracking of the dial progress (e.g., queued, ringing, completed, failed, or blocked when the contact gate refused the call).")
     call_sid = fields.Char(readonly=True, help="The carrier's reference for this call leg.")
+    in_call = fields.Boolean(
+        readonly=True, copy=False,
+        help="The carrier has a call to this contact that has not ended. The contact holds a line "
+             "of the campaign and is not dialed again until it ends.")
     choice_digits = fields.Char(readonly=True, help="The touch-tone DTMF keypresses entered by the recipient during the interactive session.")
     call_duration = fields.Integer(readonly=True, help="The billable conversation length in seconds, measured from answer to hangup.")
     dial_attempts = fields.Integer(required=True, default=1, help="The retry threshold defining how many times the dialer will attempt to reach this contact if busy or unanswered.")
@@ -165,13 +169,11 @@ class CallOut(models.Model):
         return self.company_id or self.env.company
 
     def _in_flight_contacts(self):
-        """Contacts the carrier is actively handling — dialed but not resolved."""
+        """Contacts whose call has not ended, whatever it has come to so far."""
         self.ensure_one()
-        DONE = ('completed', 'busy', 'no-answer', 'canceled', 'failed', 'blocked')
         return self.env['connect.callout_contact'].sudo().search([
             ('callout', '=', self.id),
-            ('call_sid', '!=', False),
-            ('status', 'not in', DONE),
+            ('in_call', '=', True),
         ])
 
     def get_next_contact(self):

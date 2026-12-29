@@ -19,6 +19,8 @@ from odoo.addons.connect.tools.contact_contract import ContactRefused
 
 logger = logging.getLogger(__name__)
 
+ENDED = ('busy', 'completed', 'no-answer', 'failed', 'canceled')
+
 
 class CallOutChoice(models.Model):
     _inherit = 'connect.callout_choice'
@@ -148,7 +150,7 @@ class CallOut(models.Model):
             return False
         contact.write({
             'call_sid': call.sid,
-            # In flight until this call reports, whatever the attempt before it came to.
+            'in_call': True,
             'status': 'queued',
             'error_message': False,
             'current_attempt': contact.current_attempt + 1,
@@ -184,6 +186,8 @@ class CallOut(models.Model):
                 data['status'] = contact.status
             if contact.status == 'blocked':
                 data.pop('error_message')
+            if params.get('CallStatus') in ENDED:
+                data['in_call'] = False
             contact.write(data)
             callout.create_log_message(
                 'Number: {} CallStatus: {}'.format(
@@ -193,7 +197,7 @@ class CallOut(models.Model):
             # refill up to max_concurrent_calls. When this is the last in-flight
             # call and no queued contacts remain, _dial_up_to_cap marks the
             # campaign done.
-            if params.get('CallStatus') in ('busy', 'completed', 'no-answer', 'failed', 'canceled'):
+            if params.get('CallStatus') in ENDED:
                 if callout.status == 'running':
                     callout._dial_up_to_cap()
             self.env['connect.settings'].connect_reload_view('connect.callout')

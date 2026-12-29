@@ -295,6 +295,13 @@ class TestVoicemailArrival(ConnectTestCase):
         self.assertEqual(send.call_args.kwargs['email_values']['email_to'], self.alice.email)
         self.assertEqual(send.call_args.args[0].env.context.get('voicemail_listen_url'), URL_A)
 
+    def test_no_email_without_a_voicemail(self):
+        call = self._create_test_call(direction='incoming', status='no-answer')
+        call.called_users = [(4, self.alice.id)]
+        with patch.object(type(self.env['mail.template']), 'send_mail') as send:
+            call._send_voicemail_email()
+        send.assert_not_called()
+
     def test_side_effect_failures_do_not_break_the_webhook(self):
         self.env['connect.settings'].sudo().set_param('recording_storage', 'odoo_filestore')
         self.addCleanup(self.env['connect.settings'].sudo().set_param,

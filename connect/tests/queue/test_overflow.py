@@ -12,10 +12,12 @@ from unittest.mock import patch
 import psycopg2.errors
 
 from odoo import SUPERUSER_ID, api, fields
+from odoo.modules.module import load_script
 from odoo.modules.registry import DummyRLock, Registry
 from odoo.sql_db import Cursor
 from odoo.tests import TransactionCase, tagged
 from odoo.tools import mute_logger
+from odoo.tools.misc import file_path
 
 from odoo.addons.connect.models.queue.agent import LOCK_NS, TASK_LOCK_NS
 from odoo.addons.connect.tools import carrier as neutral
@@ -347,6 +349,24 @@ class TestOverflow(OverflowCase):
         self.assertEqual(program[0].room, self.task.conference_name)
         self.assertFalse(self.task.callback_pin)
         self.assertEqual(self.task.state, 'assigned')
+
+    def test_migration_ends_callbacks_left_pending(self):
+        migration = load_script(
+            file_path('connect/migrations/19.0.5.4.1/post-migrate.py'),
+            'connect_pending_callbacks')
+        stopped = fields.Datetime.now() - timedelta(hours=1)
+        left, rejoined, ringing = self.env['connect.task'].create([{
+            'queue_id': self.queue.id, 'caller_sid': 'OVF-%s' % name,
+            'state': 'pending', 'callback_requested': True} for name in 'abc'])
+        (left + ringing).hunt_exhausted_at = stopped
+        self.offers[0].task_id = ringing
+        for _run in range(2):
+            self.env.flush_all()
+            migration.migrate(self.env.cr, '19.0.5.4.0')
+            self.env.invalidate_all()
+            self.assertEqual((left + rejoined + ringing).mapped('state'),
+                             ['timed_out', 'pending', 'pending'])
+            self.assertEqual(left.ended_at, stopped)
 
     def test_dashboard_graph_counts_every_ended_call(self):
         """entered_at never changes, so each call is created in the window."""

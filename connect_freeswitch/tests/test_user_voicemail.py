@@ -144,13 +144,11 @@ class TestVoicemailWebhook(HttpCase):
             'duration': 12,
         })
 
-        resp = self.opener.put(
-            self.base_url()
-            + '/freeswitch/webhook/voicemail/%s/%s.wav'
-            % (self._token(), uuid),
-            data=b'RIFFxxxx')
-
-        self.assertEqual(resp.status_code, 200)
+        url = self.base_url() + '/freeswitch/webhook/voicemail/%s/%s.wav' % (self._token(), uuid)
+        with patch.object(type(call), '_on_voicemail_arrival') as arrival:
+            for _delivery in range(2):
+                self.assertEqual(self.opener.put(url, data=b'RIFFxxxx').status_code, 200)
+        arrival.assert_called_once()
         call.invalidate_recordset(['voicemail_url', 'voicemail_recording_id', 'voicemail_duration'])
         recording = call.voicemail_recording_id
         self.assertTrue(recording)

@@ -152,8 +152,4 @@ class FreeSwitchRecordingController(http.Controller):
         recording = recording.sudo()
         if not recording.call or not recording.recording_attachment:
             return
-        recording.call.write({
-            'voicemail_url': recording.get_attachment_media_url(),
-            'voicemail_recording_id': recording.id,
-            'voicemail_duration': recording.duration or 0,
-        })
+        recording.call._freeswitch_show_voicemail(recording)

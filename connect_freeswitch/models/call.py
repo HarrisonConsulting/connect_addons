@@ -317,6 +317,18 @@ class Call(models.Model):
             for key in reversed(acquired):
                 cr.execute("SELECT pg_advisory_unlock(%s, hashtext(%s))", key)
 
+    def _freeswitch_show_voicemail(self, recording):
+        """Play this recording as the call's voicemail, and file and announce one that is new."""
+        self.ensure_one()
+        heard = self.voicemail_recording_id == recording and self.voicemail_url
+        self.write({
+            'voicemail_url': recording.get_attachment_media_url(),
+            'voicemail_recording_id': recording.id,
+            'voicemail_duration': recording.duration or 0,
+        })
+        if not heard:
+            self._on_voicemail_arrival(recording.sid)
+
     @api.model
     def _cdr_technical_direction(self, cdr_data):
         """Resolve the Twilio-compatible technical_direction for a CDR.
@@ -434,11 +446,7 @@ class Call(models.Model):
                     and rec.call)
                 if voicemail_recordings:
                     recording = max(voicemail_recordings, key=lambda rec: rec.id)
-                    recording.call.write({
-                        'voicemail_url': recording.get_attachment_media_url(),
-                        'voicemail_recording_id': recording.id,
-                        'voicemail_duration': recording.duration or 0,
-                    })
+                    recording.call._freeswitch_show_voicemail(recording)
                 logger.info('Linked %d orphan recording(s) to channel %s',
                     len(orphan_recordings), cdr_data['uuid'])
 

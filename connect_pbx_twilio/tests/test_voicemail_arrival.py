@@ -3,9 +3,11 @@
 
 import importlib.util
 import os
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
+from uuid import uuid4
 
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, UserError
 from odoo.modules.module import get_module_path
 from odoo.service.model import get_public_method
 from odoo.tests import tagged
@@ -14,7 +16,8 @@ from odoo.addons.connect.tests.common import ConnectTestCase
 
 SID_A = 'RE' + 'a' * 32
 SID_B = 'RE' + 'b' * 32
-URL_A = 'https://api.twilio.com/2010-04-01/Accounts/AC' + '0' * 32 + '/Recordings/' + SID_A
+ACCOUNT = 'AC' + '0' * 32
+URL_A = 'https://api.twilio.com/2010-04-01/Accounts/%s/Recordings/%s' % (ACCOUNT, SID_A)
 CALL = 'odoo.addons.connect_pbx.models.call.Call'
 
 
@@ -42,6 +45,20 @@ class TestVoicemailArrival(ConnectTestCase):
             }) if not user.connect_user else user.connect_user.write(
                 {'voicemail_email_enabled': enabled})
         cls.env['connect.settings'].sudo().set_param('recording_storage', 'twilio')
+        cls.env['connect.settings'].sudo().set_param('account_sid', ACCOUNT)
+
+    def setUp(self):
+        super().setUp()
+        client = MagicMock()
+        client.recordings.side_effect = lambda sid: SimpleNamespace(fetch=lambda: self._recording(sid))
+        self.startPatcher(patch.object(type(self.env['connect.settings']), 'get_client', return_value=client))
+
+    def _recording(self, sid):
+        """The recording as Twilio's API returns it, on the call of the last callback."""
+        return SimpleNamespace(
+            sid=sid, account_sid=ACCOUNT, call_sid=self.recorded_leg, conference_sid=None, source='RecordVerb',
+            status='completed', error_code=None, duration='12', start_time=None, price=None, price_unit=None,
+            channels=1, encryption_details=None, media_url=URL_A.replace(SID_A, sid))
 
     def _fixture(self, **extra):
         call = self._create_test_call(
@@ -49,15 +66,16 @@ class TestVoicemailArrival(ConnectTestCase):
             called_users=[(6, 0, [self.alice.id, self.bob.id])], **extra)
         channel = self.env['connect.channel'].create({
             'call': call.id,
-            'sid': 'CA_arrival_%s' % call.id,
+            'sid': 'CA' + uuid4().hex,
             'caller': '+15551234567', 'called': '+15559876543',
             'status': 'no-answer', 'technical_direction': 'inbound',
         })
         return call, channel
 
-    def _params(self, channel, sid=SID_A, url=URL_A, **over):
-        params = {'CallSid': channel.sid, 'RecordingUrl': url,
-                  'RecordingDuration': '12', 'RecordingSid': sid}
+    def _params(self, channel, sid=SID_A, **over):
+        self.recorded_leg = channel.sid
+        params = {'AccountSid': ACCOUNT, 'CallSid': channel.sid, 'RecordingStatus': 'completed',
+                  'RecordingUrl': URL_A.replace(SID_A, sid), 'RecordingDuration': '12', 'RecordingSid': sid}
         params.update(over)
         return params
 
@@ -106,8 +124,7 @@ class TestVoicemailArrival(ConnectTestCase):
         self._deliver(self._params(channel))
         with patch.object(type(self.env['bus.bus']), '_sendone'), \
                 patch(CALL + '._send_voicemail_email') as mail:
-            self.Call.on_vm_recording_status(self._params(
-                channel, sid=SID_B, url=URL_A.replace(SID_A, SID_B)))
+            self.Call.on_vm_recording_status(self._params(channel, sid=SID_B))
         call.invalidate_recordset()
         self.assertEqual(call.voicemail_sid, SID_B)
         mail.assert_called_once()
@@ -124,7 +141,7 @@ class TestVoicemailArrival(ConnectTestCase):
 
         call2, channel2 = self._fixture()
         call2.status = 'answered'
-        self._deliver(self._params(channel2, sid=SID_B, url=URL_A.replace(SID_A, SID_B)))
+        self._deliver(self._params(channel2, sid=SID_B))
         call2.invalidate_recordset()
         self.assertEqual(call2.status, 'answered')
         self.assertEqual(call2.voicemail_sid, SID_B)
@@ -139,7 +156,7 @@ class TestVoicemailArrival(ConnectTestCase):
         self.addCleanup(settings.set_param, 'recording_storage', 'twilio')
         call2, channel2 = self._fixture()
         with patch(CALL + '._store_voicemail_as_attachment') as store:
-            self._deliver(self._params(channel2, sid=SID_B, url=URL_A.replace(SID_A, SID_B)))
+            self._deliver(self._params(channel2, sid=SID_B))
             store.assert_called_once()
 
     def test_bus_notifies_assignees_and_box_members(self):
@@ -175,21 +192,20 @@ class TestVoicemailArrival(ConnectTestCase):
         self.assertTrue(call.voicemail_stage_id)
         self.assertEqual(call.voicemail_sid, SID_A)
 
-    def test_unknown_callsid_and_channel_without_call_are_harmless(self):
-        self.assertTrue(self.Call.on_vm_recording_status(
-            {'CallSid': 'CA_nope', 'RecordingUrl': URL_A, 'RecordingDuration': '1'}))
-        channel = self.env['connect.channel'].create({
-            'sid': 'CA_nocall_1', 'caller': '+15551234567', 'called': '+15559876543',
-            'status': 'no-answer', 'technical_direction': 'inbound'})
-        self.assertTrue(self.Call.on_vm_recording_status(self._params(channel)))
+    def test_a_recording_of_an_unknown_call_is_asked_for_again(self):
+        for leg in (SimpleNamespace(sid='CA' + uuid4().hex), self.env['connect.channel'].create({
+                'sid': 'CA' + uuid4().hex, 'caller': '+15551234567', 'called': '+15559876543',
+                'status': 'no-answer', 'technical_direction': 'inbound'})):
+            with self.assertRaises(UserError):
+                self.Call.on_vm_recording_status(self._params(leg))
 
-    def test_sid_parsed_from_url_when_param_missing(self):
+    def test_a_later_look_at_the_recording_does_not_announce_it_again(self):
         call, channel = self._fixture()
-        params = self._params(channel)
-        del params['RecordingSid']
-        self._deliver(params)
-        call.invalidate_recordset()
-        self.assertEqual(call.voicemail_sid, SID_A)
+        self._deliver(self._params(channel))
+        with patch(CALL + '._on_voicemail_arrival') as arrival:
+            self.env['connect.recording'].sudo().search([('sid', '=', SID_A)]).sync()
+        arrival.assert_not_called()
+        self.assertEqual(call.voicemail_url, URL_A)
 
     def test_handler_is_private(self):
         with self.assertRaises(AccessError):

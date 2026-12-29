@@ -151,7 +151,8 @@ class Recording(models.Model):
         return vals
 
     def _twilio_save_audio(self, values):
-        """Never resurrect a previously removed provider link or replace another voicemail."""
+        """Never resurrect a removed provider link. A call shows the last voicemail left on it."""
+        new = not self
         if self:
             self._twilio_check_binding(values['twilio_account_sid'],
                                        self.env['connect.channel'].browse(values['channel']))
@@ -162,10 +163,13 @@ class Recording(models.Model):
         else:
             local = self.create(values)
         if local.twilio_voicemail:
-            call = local.call
-            if call.twilio_voicemail_sid == local.sid or not call.twilio_voicemail_sid:
+            call = local.call.sudo()
+            if new or call.twilio_voicemail_sid in (False, local.sid):
+                heard = call.twilio_voicemail_sid == local.sid and call.voicemail_url
                 call.write({'twilio_voicemail_sid': local.sid, 'voicemail_url': local.media_url,
                             'voicemail_duration': local.duration})
+                if call.voicemail_url and not heard:
+                    call._on_voicemail_arrival(local.sid)
         return local
 
     def action_twilio_release_audio(self):

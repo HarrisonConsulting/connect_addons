@@ -601,6 +601,9 @@ class User(models.Model):
         """Lookup connect.user by SIP/client URI. No-op in core; overridden by provider modules."""
         return self.env['connect.user']
 
+    def _on_voicemail(self, request):
+        """Hook called as the caller is sent to this user's voicemail."""
+
     def _set_originate_origin(self, payload):
         """Store (or clear) the pending click-to-call origin.
 

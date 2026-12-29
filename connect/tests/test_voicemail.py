@@ -1,120 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Tests for voicemail flow: on_vm_recording_status, voicemail fields, email notifications."""
+"""Voicemail fields, notification emails and the length limit."""
 
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 from odoo.tests import tagged
 from .common import ConnectTestCase
-
-
-@tagged('post_install', '-at_install')
-class TestVoicemailRecordingStatus(ConnectTestCase):
-    """Test on_vm_recording_status webhook handler."""
-
-    @classmethod
-    def setUpClass(cls):
-        super().setUpClass()
-        cls.Call = cls.env['connect.call']
-        cls.Channel = cls.env['connect.channel']
-
-    def _create_call_with_channel(self, call_status='no-answer', **kwargs):
-        """Helper: create a call + channel, return (call, channel)."""
-        call = self._create_test_call(
-            direction='incoming',
-            status=call_status,
-            caller='+15551234567',
-            called='+15559876543',
-            partner=self.partner_1.id,
-            **kwargs,
-        )
-        channel = self.Channel.create({
-            'call': call.id,
-            'sid': 'CA_vm_' + 'v' * 28,
-            'caller': '+15551234567',
-            'called': '+15559876543',
-            'status': call_status,
-            'technical_direction': 'inbound',
-        })
-        return call, channel
-
-    def _vm_params(self, channel_sid, **overrides):
-        """Build standard voicemail recording-status webhook params."""
-        params = {
-            'CallSid': channel_sid,
-            'RecordingUrl': 'https://api.twilio.com/recordings/REvm01.mp3',
-            'RecordingDuration': '15',
-        }
-        params.update(overrides)
-        return params
-
-    # ------------------------------------------------------------------
-    # Core voicemail recording status
-    # ------------------------------------------------------------------
-
-    def test_voicemail_url_stored_on_call(self):
-        """Recording status webhook stores voicemail_url on the call."""
-        call, channel = self._create_call_with_channel()
-        params = self._vm_params(channel.sid)
-
-        self.Call.on_vm_recording_status(params)
-        call.invalidate_recordset()
-
-        self.assertEqual(call.voicemail_url, 'https://api.twilio.com/recordings/REvm01.mp3')
-
-    def test_voicemail_duration_stored(self):
-        """Voicemail duration captured from webhook params."""
-        call, channel = self._create_call_with_channel()
-        params = self._vm_params(channel.sid, RecordingDuration='42')
-
-        self.Call.on_vm_recording_status(params)
-        call.invalidate_recordset()
-
-        self.assertEqual(call.voicemail_duration, 42)
-
-    def test_voicemail_status_set_when_not_answered(self):
-        """Call status updated to 'voicemail' when call was not answered."""
-        call, channel = self._create_call_with_channel(call_status='no-answer')
-        params = self._vm_params(channel.sid)
-
-        self.Call.on_vm_recording_status(params)
-        call.invalidate_recordset()
-
-        self.assertEqual(call.status, 'voicemail')
-
-    def test_voicemail_status_not_overwritten_when_answered(self):
-        """Call already answered keeps 'answered' status (answered > voicemail)."""
-        call, channel = self._create_call_with_channel(call_status='answered')
-        params = self._vm_params(channel.sid)
-
-        self.Call.on_vm_recording_status(params)
-        call.invalidate_recordset()
-
-        self.assertEqual(call.status, 'answered',
-                         "Answered status must not be downgraded to voicemail")
-        # But voicemail_url is still stored
-        self.assertTrue(call.voicemail_url)
-
-    def test_voicemail_with_no_matching_channel(self):
-        """Webhook for unknown CallSid handles gracefully without error."""
-        params = self._vm_params('CA_nonexistent_0000000000000000000')
-
-        # Should not raise
-        result = self.Call.on_vm_recording_status(params)
-        self.assertTrue(result)
-
-    def test_voicemail_with_channel_but_no_call(self):
-        """Channel exists but has no linked call -- no crash."""
-        channel = self.Channel.create({
-            'sid': 'CA_orphan_vm_00000000000000000000',
-            'caller': '+15551234567',
-            'called': '+15559876543',
-            'status': 'completed',
-            'technical_direction': 'inbound',
-        })
-        params = self._vm_params(channel.sid)
-
-        result = self.Call.on_vm_recording_status(params)
-        self.assertTrue(result)
 
 
 @tagged('post_install', '-at_install')
@@ -215,7 +105,6 @@ class TestVoicemailEmail(ConnectTestCase):
         call.called_users = [(4, test_odoo_user.id)]
 
         # Track mail creation via mock since auto_delete=True may remove records
-        from unittest.mock import patch
         mail_created = []
         original_create = self.env['mail.mail'].__class__.create
 
@@ -275,47 +164,6 @@ class TestVoicemailEmail(ConnectTestCase):
 
         mail_after = self.env['mail.mail'].search_count([])
         self.assertEqual(mail_after, mail_before)
-
-    def test_voicemail_email_exception_does_not_crash_webhook(self):
-        """on_vm_recording_status catches email errors without crashing."""
-        call, channel = self._create_call_with_channel_for_email()
-
-        # Patch _send_voicemail_email to raise
-        with patch.object(
-            self.Call.__class__, '_send_voicemail_email',
-            side_effect=Exception('SMTP connection failed'),
-        ):
-            # Should not raise
-            result = self.Call.on_vm_recording_status(
-                self._vm_params_for_email(channel.sid))
-            self.assertTrue(result)
-
-        # Voicemail data should still be stored
-        call.invalidate_recordset()
-        self.assertTrue(call.voicemail_url)
-
-    def _create_call_with_channel_for_email(self):
-        """Helper for email exception test."""
-        call = self._create_test_call(
-            direction='incoming', status='no-answer',
-            caller='+15551234567', called='+15559876543',
-        )
-        channel = self.Channel.create({
-            'call': call.id,
-            'sid': 'CA_vm_email_' + 'e' * 22,
-            'caller': '+15551234567',
-            'called': '+15559876543',
-            'status': 'no-answer',
-            'technical_direction': 'inbound',
-        })
-        return call, channel
-
-    def _vm_params_for_email(self, channel_sid):
-        return {
-            'CallSid': channel_sid,
-            'RecordingUrl': 'https://api.twilio.com/recordings/REvm_exc.mp3',
-            'RecordingDuration': '10',
-        }
 
 
 @tagged('post_install', '-at_install')

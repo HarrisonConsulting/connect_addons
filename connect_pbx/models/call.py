@@ -106,23 +106,6 @@ class Call(models.Model):
             call.voicemail_box_id = box.id
         return call
 
-    @api.private
-    @api.model
-    def on_vm_recording_status(self, params):
-        """File a voicemail as it arrives, once per recording."""
-        channel = self.env['connect.channel'].sudo().search(
-            [('sid', '=', params.get('CallSid'))], limit=1)
-        call = channel.call.sudo()
-        recording_sid = (params.get('RecordingSid')
-                         or recording_sid_from_url(params.get('RecordingUrl')))
-        if call and recording_sid and call.voicemail_sid == recording_sid:
-            _logger.info('Duplicate voicemail recording webhook ignored for call %s', call.id)
-            return True
-        res = super().on_vm_recording_status(params)
-        if call and call.voicemail_url:
-            call._on_voicemail_arrival(recording_sid)
-        return res
-
     @api.model
     def _first_voicemail_stage(self):
         return self.env['connect.voicemail_stage'].sudo().search([], limit=1)
@@ -140,6 +123,7 @@ class Call(models.Model):
         return vals
 
     def _on_voicemail_arrival(self, recording_sid=False):
+        super()._on_voicemail_arrival(recording_sid)
         self.ensure_one()
         vals = self._voicemail_queue_vals(recording_sid, self._first_voicemail_stage())
         if not self.answered_user and self.status != 'answered':

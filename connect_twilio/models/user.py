@@ -569,9 +569,6 @@ class User(models.Model):
             recordingStatusCallbackEvent='completed absent', recordingStatusCallback=voicemail_record_status_url,
         )
 
-    def _on_voicemail(self, request):
-        """Hook called as the caller is sent to this user's voicemail."""
-
     @api.private
     def render(self, request=None, params=None):
         self.ensure_one()

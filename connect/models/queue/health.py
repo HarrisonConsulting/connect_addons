@@ -33,7 +33,6 @@ _HEARTBEAT_CRONS = {
     'aging_cron': 'connect.ir_cron_recompute_effective_priority',
     'ewt_cron': 'connect.ir_cron_compute_queue_ewt',
     'sl_alert_cron': 'connect.ir_cron_check_sl_alerts',
-    'idle_session_reconciler': 'connect_twilio.ir_cron_close_idle_sessions',
 }
 
 
@@ -94,13 +93,19 @@ class ConnectDispatcherHealth(models.AbstractModel):
     _description = 'Dispatcher Health Checks'
 
     @api.model
+    def _heartbeat_crons(self):
+        """The cron behind each heartbeat; a carrier module adds the crons it ships."""
+        return dict(_HEARTBEAT_CRONS)
+
+    @api.model
     def _cron_last_run(self, key):
         """When the cron behind the heartbeat KEY was last good, or False.
 
         ``lastcall`` moves for failed runs too, so a cron in a failing streak
         was last good no later than the start of that streak.
         """
-        cron = self.env.ref(_HEARTBEAT_CRONS[key], raise_if_not_found=False)
+        xmlid = self._heartbeat_crons().get(key)
+        cron = xmlid and self.env.ref(xmlid, raise_if_not_found=False)
         if not cron:
             return False
         cron = cron.sudo()

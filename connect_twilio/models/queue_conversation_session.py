@@ -155,3 +155,13 @@ class ConnectConversationSession(models.Model):
             'evaluated=%s closed=%s skipped=%s',
             len(sessions), closed, skipped)
         return closed
+
+
+class ConnectDispatcherHealth(models.AbstractModel):
+    _inherit = 'connect.dispatcher.health'
+
+    @api.model
+    def _heartbeat_crons(self):
+        return dict(
+            super()._heartbeat_crons(),
+            idle_session_reconciler='connect_twilio.ir_cron_close_idle_sessions')

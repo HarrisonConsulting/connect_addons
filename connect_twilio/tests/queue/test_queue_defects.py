@@ -201,6 +201,12 @@ class TestQueueDefects(TransactionCase):
         snapshot = self.env['connect.dispatcher.health']._cron_dispatch_health_check()
         self.assertIn('pending_sweep_stale', [w['check_name'] for w in snapshot['warnings']])
 
+    def test_health_warns_when_idle_sessions_are_not_closed(self):
+        cron = self.env.ref('connect_twilio.ir_cron_close_idle_sessions').sudo()
+        cron.write({'lastcall': fields.Datetime.now() - timedelta(hours=1), 'failure_count': 0})
+        snapshot = self.env['connect.dispatcher.health']._cron_dispatch_health_check()
+        self.assertIn('idle_reconciler_stale', [w['check_name'] for w in snapshot['warnings']])
+
     # ------------------------------------------------------------------
     # D. Trimming the activity catalog
     # ------------------------------------------------------------------

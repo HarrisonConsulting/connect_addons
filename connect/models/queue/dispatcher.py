@@ -240,6 +240,9 @@ class ConnectDispatcher(models.AbstractModel):
         open reservation, oldest and highest-priority first. Tasks past the
         agent-hunt cap are terminated by dispatch_task rather than re-offered,
         so this doubles as the janitor for tasks whose caller is long gone.
+        A caller whose overflow move failed is left to their own hold
+        requests; the carrier is asked whether they are still on the line,
+        for a hangup it never reported.
         """
         Task = self.env['connect.task'].sudo()
         limit = int(self.env['ir.config_parameter'].sudo().get_param(
@@ -248,6 +251,19 @@ class ConnectDispatcher(models.AbstractModel):
             ('state', '=', 'pending'),
             ('hunt_exhausted_at', '=', False),
         ], order='effective_priority desc, entered_at, id', limit=limit)
+        for task in Task.search([
+                ('state', '=', 'pending'),
+                ('overflow_move_failed_at', '!=', False)], limit=limit):
+            try:
+                with self.env.cr.savepoint():
+                    if task._caller_leg_ended(
+                            task._carrier_provider(), task.caller_sid,
+                            unreadable=False):
+                        task._abandon_while_holding('unmoved_caller_gone')
+            except Exception:
+                _logger.exception(
+                    '[dispatcher] event=unmoved_caller_check_failed '
+                    'task_id=%s', task.id)
         # A pending task should never hold an open reservation (offering
         # writes state='offered'), but filter defensively rather than race a
         # live offer. Done in Python: a dotted one2many domain would read as

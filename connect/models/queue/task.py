@@ -220,6 +220,13 @@ class ConnectTask(models.Model):
              'leave abandon path consults this so a deliberate redirect is '
              'not mistaken for a hangup. Cleared when the caller rejoins.',
     )
+    overflow_move_failed_at = fields.Datetime(
+        copy=False, readonly=True, index='btree_not_null',
+        help='When the carrier last failed to confirm moving the holding '
+             'caller out of the room for the overflow. The caller keeps '
+             'holding; their next hold request moves them again, and their '
+             'leaving the room shows that the move took effect.',
+    )
 
     # ------------------------------------------------------------------
     # Callback / PIN-redemption surface
@@ -1052,16 +1059,19 @@ class ConnectTask(models.Model):
         return False
 
     def _stop_exhausted_hunt(self, reason):
-        """Terminate a task whose agent hunt hit a cap. Idempotent.
+        """Stop offering a task whose agent hunt hit a cap. Idempotent.
 
         ``hunt_exhausted_at`` is the one-shot guard: the dispatcher checks it
-        before re-offering, so the overflow action below runs exactly once
-        even on the `callback` branch (which deliberately leaves the task in
-        a non-terminal state for the callback cron to pick up).
+        before re-offering, so the hunt stops exactly once.
 
-        A caller who is already gone is an abandonment, not an overflow —
-        route to the existing abandon path so the SL short-abandon
-        bookkeeping and reservation revocation stay consistent.
+        A caller who is already gone is an abandonment, not an overflow:
+        the abandon path keeps the SL short-abandon bookkeeping and the
+        reservation revocation consistent. A caller on the line gets the
+        queue's overflow treatment (hangup message, voicemail or callback).
+        One the carrier did not move keeps holding with their open offers;
+        their next hold request moves them again, so a move whose outcome is
+        unknown is not repeated from here. A non-voice task has no caller to
+        move and leaves the pending pool as timed out.
         """
         self.ensure_one()
         if self.hunt_exhausted_at:
@@ -1077,26 +1087,15 @@ class ConnectTask(models.Model):
             self.caller_sid)
         if reason == 'caller_gone':
             self._abandon_while_holding(reason='hunt_exhausted_caller_gone')
-            return True
-        if self.task_channel == 'voice' and self.caller_sid:
-            # Caller is still on the line — give them the queue's configured
-            # overflow treatment (hangup message / voicemail / callback)
-            # rather than silently dropping them.
-            try:
+        elif self.task_channel == 'voice' and self.caller_sid:
+            if not self.overflow_move_failed_at:
                 self._overflow()
-            except Exception as exc:
-                reraise_if_concurrency_retry(exc)
-                _logger.exception(
-                    '[dispatcher] event=hunt_exhausted_overflow_failed '
-                    'task_id=%s', self.id)
-        if self.state in ('pending', 'offered'):
-            # Non-voice tasks have no caller to overflow. Stamp a terminal
-            # state so the task leaves the pending pool.
+        elif self._claim_holding():
             self.sudo().write({
                 'state': 'timed_out',
                 'ended_at': fields.Datetime.now(),
             })
-        self._revoke_open_reservations()
+            self._revoke_open_reservations()
         return True
 
     # ------------------------------------------------------------------

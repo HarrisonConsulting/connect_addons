@@ -142,27 +142,131 @@ class TestOverflow(OverflowCase):
         self.assertEqual(self.offers[0].state, 'accepted')
         self.assertFalse(self.calls)
 
-    def test_caller_who_could_not_be_moved_is_moved_again(self):
-        def refuse(capability):
+    def refuse_moves(self, outcome=False, leg_state=None):
+        """The carrier answers every move with `outcome` (raised when it is an
+        exception) and says the caller's leg is in `leg_state`."""
+        def answer(capability):
             if capability == 'redirect_leg':
-                raise ValueError('carrier down')
-            return True
+                self.task.caller_redirected_at = fields.Datetime.now()
+                if isinstance(outcome, Exception):
+                    raise outcome
+                return outcome
+            return leg_state if capability == 'leg_state' else True
 
-        with patch.object(self, 'answer', refuse), self.assertLogs(
-                'odoo.addons.connect.models.queue.carrier_events', 'ERROR') as logs:
-            program = self.queue.on_hold(PROVIDER, self.task)
-        self.assertIn('event=overflow_move_failed', logs.output[0])
+        patcher = patch.object(self, 'answer', answer)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def assertStillHolding(self):
+        self.assertEqual(self.task.state, 'offered')
+        self.assertEqual(self.offers.mapped('state'), ['offered'] * 2)
+        self.assertNotIn('cancel_leg', self.asked())
+
+    def leave(self):
+        """The room's report that the caller's leg left it."""
+        return self.env['connect.task'].on_carrier_event(PROVIDER, neutral.CarrierEvent(
+            kind='participant_left', leg_ref='OVF',
+            room_name=self.task.conference_name))
+
+    def test_agent_wins_a_caller_who_could_not_be_moved(self):
+        self.queue.overflow_action = 'callback'
+        self.refuse_moves()
+        program = self.queue.on_hold(PROVIDER, self.task)
         self.assertEqual(program, (neutral.Pause(5), neutral.Redirect()))
-        self.assertWithdrawn()
+        self.assertStillHolding()
+        self.assertFalse(self.task.callback_pin)
+        self.assertNotIn('originate_callback', self.asked())
+        self.assertEqual(
+            self.task._on_agent_joined(PROVIDER, 'OVF-leg-0', 'room'), 'agent_won')
+        self.assertEqual(self.task.state, 'assigned')
+        self.calls.clear()
+        self.queue.on_hold(PROVIDER, self.task)
+        self.assertEqual(self.asked(), ['hold_loop'])
+
+    def test_caller_who_could_not_be_moved_is_moved_again(self):
+        with patch.object(self, 'answer', side_effect=ValueError('carrier down')), \
+                self.assertLogs(
+                    'odoo.addons.connect.models.queue.carrier_events', 'ERROR') as logs:
+            self.queue.on_hold(PROVIDER, self.task)
+        self.assertIn('event=overflow_move_failed', logs.output[0])
+        self.assertStillHolding()
         self.calls.clear()
         again = self.queue._admit_inbound_task('OVF')
         self.assertEqual(again, self.task, 'the caller is not queued twice')
         self.queue.on_hold(PROVIDER, again)
-        self.assertEqual(self.asked(), ['hold_loop'], 'the move is landing')
+        self.assertEqual(self.asked()[0], 'redirect_leg')
+        self.assertEqual(self.task.state, 'timed_out')
+        self.assertFalse(self.task.overflow_move_failed_at)
+        self.assertWithdrawn()
+
+    def test_caller_who_was_moved_is_not_moved_again(self):
+        self.queue.on_hold(PROVIDER, self.task)
+        self.task.ended_at -= timedelta(seconds=60)
         self.calls.clear()
-        self.task.ended_at -= timedelta(seconds=6)
-        self.queue.on_hold(PROVIDER, again)
+        program = self.queue.on_hold(PROVIDER, self.task)
+        self.assertEqual(program, (neutral.Pause(5), neutral.Redirect()))
+        self.assertEqual(self.asked(), ['hold_loop'])
+
+    def test_unconfirmed_move_that_took_effect_ends_the_hold(self):
+        """The carrier timed out but moved the caller, who leaves the room
+        with a live leg: the agents stop ringing and nobody is abandoned."""
+        self.refuse_moves()
+        self.queue.on_hold(PROVIDER, self.task)
+        self.assertStillHolding()
+        self.assertEqual(self.leave(), 'overflowed')
+        self.assertEqual(self.task.state, 'timed_out')
+        self.assertWithdrawn()
+        self.assertEqual(self.asked().count('redirect_leg'), 1)
+
+    def test_caller_who_hangs_up_after_a_failed_move_abandoned(self):
+        self.refuse_moves(leg_state='completed')
+        self.queue.on_hold(PROVIDER, self.task)
+        self.assertEqual(self.leave(), 'abandoned')
+        self.assertEqual(self.task.state, 'abandoned')
+        self.assertWithdrawn()
+
+    def test_exhausted_hunt_keeps_a_caller_who_could_not_be_moved(self):
+        self.queue.max_wait_time = 0
+        self.refuse_moves()
+        self.assertTrue(self.task._stop_exhausted_hunt('max_attempts'))
+        self.assertTrue(self.task.hunt_exhausted_at)
+        self.assertStillHolding()
+        self.calls.clear()
+        self.queue.on_hold(PROVIDER, self.task)
         self.assertEqual(self.asked(), ['redirect_leg', 'hold_loop'])
+        self.assertEqual(
+            self.task._on_agent_joined(PROVIDER, 'OVF-leg-0', 'room'), 'agent_won')
+
+    def test_exhausted_hunt_does_not_repeat_an_unconfirmed_move(self):
+        self.refuse_moves()
+        self.queue.on_hold(PROVIDER, self.task)
+        self.task._stop_exhausted_hunt('max_duration')
+        self.assertEqual(self.asked().count('redirect_leg'), 1)
+        self.assertStillHolding()
+
+    def test_exhausted_hunt_leaves_an_accepted_caller_alone(self):
+        self.assertTrue(self.offers[0]._accept())
+        self.calls.clear()
+        self.task._stop_exhausted_hunt('max_attempts')
+        self.assertEqual(self.task.state, 'assigned')
+        self.assertEqual(self.offers[0].state, 'accepted')
+        self.assertFalse(self.calls)
+
+    def test_sweep_abandons_an_unmoved_caller_who_is_gone(self):
+        """The hangup of a caller nobody could move was never reported."""
+        sweep = self.env['connect.dispatcher']._cron_dispatch_pending_tasks
+        self.refuse_moves()
+        self.queue.on_hold(PROVIDER, self.task)
+        for offer in self.offers:
+            offer._close('revoked')
+        self.assertEqual(self.task.state, 'pending')
+        with patch.object(self, 'answer', side_effect=ValueError('carrier down')), \
+                mute_logger('odoo.addons.connect.models.queue.carrier_events'):
+            sweep()
+        self.assertEqual(self.task.state, 'pending')
+        self.refuse_moves(leg_state='completed')
+        sweep()
+        self.assertEqual(self.task.state, 'abandoned')
 
     def test_overflowed_caller_can_enter_the_queue_again(self):
         self.task._overflow()
@@ -303,8 +407,8 @@ class TestOverflowRace(OverflowCase):
 
         def request():
             with self.worker() as task:
-                self.assertIn(task.state, (
-                    'assigned', 'timed_out') if refused else ('offered',))
+                if not refused:
+                    self.assertEqual(task.state, 'offered')
                 task.env.cr.execute('SELECT pg_backend_pid()')
                 pid[:] = task.env.cr.fetchone()
                 started.set()
@@ -377,6 +481,17 @@ class TestOverflowRace(OverflowCase):
         self.assertEqual([(call[0], call[2]) for call in late],
                          [('hold_loop', 'hold')])
         self.assertNotIn('redirect_leg', self.asked())
+        self.assertEqual(self.outcome(), ('assigned', sorted([
+            ('accepted', self.env.ref('connect.activity_talking').id),
+            ('revoked', self.env.ref('connect.activity_ready').id)])))
+
+    def test_answer_wins_when_a_simultaneous_overflow_cannot_move(self):
+        """The agent who answers during a move that fails has the caller."""
+        with patch.object(self, 'answer', lambda capability: capability != 'redirect_leg'):
+            _program, joined, refused, late = self.race(self.hold, self.join)
+        self.assertEqual(joined, 'agent_won')
+        self.assertEqual(refused, ['SerializationFailure'])
+        self.assertEqual([call[0] for call in late], ['cancel_leg', 'bridge_winner'])
         self.assertEqual(self.outcome(), ('assigned', sorted([
             ('accepted', self.env.ref('connect.activity_talking').id),
             ('revoked', self.env.ref('connect.activity_ready').id)])))

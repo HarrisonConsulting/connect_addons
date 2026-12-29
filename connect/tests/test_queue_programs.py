@@ -79,7 +79,7 @@ class TestQueuePrograms(TransactionCase):
             self.assertEqual(self.queue._hold_program(task, 'hold'),
                              (neutral.Pause(60), neutral.Redirect()))
         self.assertEqual(self.queue._hold_program(task, 'overflow'),
-                         (neutral.Pause(5),))
+                         (neutral.Pause(5), neutral.Redirect()))
 
     def test_hold_while_moved_out(self):
         task = self._task('PRG_moving', entered_at=fields.Datetime.now())

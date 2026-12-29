@@ -26,10 +26,6 @@ _logger = logging.getLogger(__name__)
 # it there (overflow, callback offer) before leaving the room reads as a hangup.
 REDIRECT_GRACE_SECONDS = 180
 
-# A caller who still asks how to hold this long after the queue ended the hold
-# was never moved out of the room.
-OVERFLOW_RETRY_SECONDS = 5
-
 
 class ConnectTask(models.Model):
     _inherit = 'connect.task'
@@ -183,8 +179,9 @@ class ConnectTask(models.Model):
           is idempotent, so this signal and the caller leg's own end
           signal never double-finish.
         - A holding caller leaving abandons, unless the queue moved the
-          caller out of the room itself within the grace and the leg is
-          still live.
+          caller out of the room itself (`_caller_moved_out`). When that move
+          was an overflow the carrier never confirmed, the caller leaving
+          confirms it and the hold ends as overflowed.
         """
         self.ensure_one()
         if leg_ref and self._agent_leg(leg_ref):
@@ -211,21 +208,31 @@ class ConnectTask(models.Model):
             return False
         if self.state not in HOLDING:
             return False
-        if self.caller_redirected_at:
-            age = (fields.Datetime.now()
-                   - self.caller_redirected_at).total_seconds()
-            if (age < REDIRECT_GRACE_SECONDS and not self._caller_leg_ended(
-                    provider, leg_ref or self.caller_sid)):
-                _logger.info(
-                    '[webhooks] event=caller_exit_redirect_ignored '
-                    'task_id=%s room_ended=%s', self.id, room_ended)
-                return False
+        if self._caller_moved_out(provider, leg_ref):
+            if self.overflow_move_failed_at and self._claim_holding():
+                self._end_overflowed()
+                return 'overflowed'
+            _logger.info(
+                '[webhooks] event=caller_exit_redirect_ignored '
+                'task_id=%s room_ended=%s', self.id, room_ended)
+            return False
         return self._abandon_while_holding('caller_left_conference') and 'abandoned'
 
-    def _caller_leg_ended(self, provider, leg_ref):
+    def _caller_moved_out(self, provider, leg_ref):
+        """True when the caller is outside the room because the queue moved
+        them there within the grace, and their leg is still live."""
+        self.ensure_one()
+        if not self.caller_redirected_at:
+            return False
+        age = (fields.Datetime.now() - self.caller_redirected_at).total_seconds()
+        return age < REDIRECT_GRACE_SECONDS and not self._caller_leg_ended(
+            provider, leg_ref or self.caller_sid)
+
+    def _caller_leg_ended(self, provider, leg_ref, unreadable=True):
         """True when the carrier says leg `leg_ref` is gone.
 
-        Fails toward True: a stranded holding task is worse than a rare
+        `unreadable` is the answer when the carrier cannot say. By default
+        that reads as gone: a stranded holding task is worse than a rare
         abandonment of a caller who was only being moved.
         """
         if not leg_ref:
@@ -236,7 +243,7 @@ class ConnectTask(models.Model):
         except Exception:
             _logger.exception(
                 '[webhooks] event=caller_leg_fetch_failed sid=%s', leg_ref)
-            return True
+            return unreadable
         return outcome in neutral.ENDED
 
     # ------------------------------------------------------------------
@@ -274,43 +281,59 @@ class ConnectTask(models.Model):
     def _overflow(self):
         """Give the holding caller the queue's overflow treatment.
 
-        The task ends as timed out; `callback` also mints a PIN the caller
-        redeems to rejoin at the saved position. The caller's leg is moved
-        before the open offers are withdrawn, because the room can end with
-        an agent leg that has just joined it. A caller an agent has already
-        accepted stays with that agent; one who overflowed but is still in
-        the room is only moved again.
+        The caller's leg is moved out of the room first, and only a move the
+        carrier confirms ends the hold: an agent leg can end the room as it
+        leaves, so withdrawing the offers of a caller still in it would hang
+        up on them. After any other answer the task keeps holding with its
+        offers open, and an agent who joins wins the caller. The caller's
+        next hold request, which only a caller still in the room makes,
+        moves them again; if the unconfirmed move did take effect, the
+        caller leaving the room ends the hold (`_on_caller_exit`).
+
+        True when the caller was moved. A caller an agent has already
+        accepted stays with that agent.
         """
         self.ensure_one()
-        queue = self.queue_id
-        callback = queue.overflow_action == 'callback'
-        ending = self._claim_holding()
-        if ending:
-            if callback:
-                self._mint_callback_pin(self.caller_number)
-            self.write({
-                'state': 'timed_out',
-                'ended_at': fields.Datetime.now(),
-            })
-            _logger.info(
-                'Task %s overflow handled: action=%s, wait=%ss',
-                self.id, queue.overflow_action, queue.max_wait_time)
-        elif self.state != 'timed_out':
+        if not self._claim_holding():
             return False
         try:
             moved = self.env['connect.carrier']._carrier_call(
                 'redirect_leg', self._carrier_provider(), self, 'overflow',
-                queue.sudo()._redirect_program(self, 'overflow'))
+                self.queue_id.sudo()._redirect_program(self, 'overflow'))
         except Exception as exc:
             reraise_if_concurrency_retry(exc)
             _logger.exception(
                 '[queue] event=overflow_move_failed task_id=%s', self.id)
             moved = False
-        if ending:
-            self._revoke_open_reservations()
-            if callback:
-                self._deliver_callback_pin()
-        return moved
+        if not moved:
+            self.write({'overflow_move_failed_at': fields.Datetime.now()})
+            return False
+        self._end_overflowed()
+        return True
+
+    def _end_overflowed(self):
+        """End the hold of a caller who left the room for the overflow.
+
+        The task ends as timed out and its open offers are withdrawn;
+        `callback` also mints a PIN the caller redeems to rejoin at the saved
+        position. The caller must be claimed (`_claim_holding`).
+        """
+        self.ensure_one()
+        queue = self.queue_id
+        callback = queue.overflow_action == 'callback'
+        if callback:
+            self._mint_callback_pin(self.caller_number)
+        self.write({
+            'state': 'timed_out',
+            'ended_at': fields.Datetime.now(),
+            'overflow_move_failed_at': False,
+        })
+        _logger.info(
+            'Task %s overflow handled: action=%s, wait=%ss',
+            self.id, queue.overflow_action, queue.max_wait_time)
+        self._revoke_open_reservations()
+        if callback:
+            self._deliver_callback_pin()
 
     @api.private
     @api.model
@@ -436,20 +459,19 @@ class ConnectQueue(models.Model):
         """The program a caller holding in the room hears once the queue
         decided `decision`; it ends by asking for the same document again.
 
-        A caller being moved out hears a short pause while the move lands.
+        A caller being moved out hears a short pause while the move lands,
+        then asks again, so a move that failed is made again.
         A rejoined caller holds in the bridge room on the bridge hold audio.
         """
         self.ensure_one()
+        if decision != 'hold':
+            return (neutral.Pause(5), neutral.Redirect())
         if task.is_bridge:
-            if decision == 'overflow':
-                return (neutral.Pause(5),)
             url = self._audio_url(
                 self._prompt_audio('bridge_hold_audio_id'), task)
             if url:
                 return (neutral.Play(url), neutral.Redirect())
             return (neutral.Pause(60), neutral.Redirect())
-        if decision != 'hold':
-            return (neutral.Pause(5), neutral.Redirect())
         program = []
         if task.entered_at:
             position = self.env['connect.task'].sudo().search_count([
@@ -569,11 +591,20 @@ class ConnectQueue(models.Model):
         return (confirm, neutral.Hangup())
 
     def _hold_decision(self, task):
-        """'overflow', 'callback_offer' or 'hold' for `task` right now."""
+        """'overflow', 'callback_offer' or 'hold' for `task` right now.
+
+        A caller whose overflow move failed asks from inside the room, so
+        they still need it. One already moved is on their way out: the
+        answer stays 'overflow', which `_overflow` does not repeat for a
+        task that has ended.
+        """
         self.ensure_one()
+        holding = task.state in HOLDING
+        if task.state == 'timed_out' or holding and task.overflow_move_failed_at:
+            return 'overflow'
         held_since = task._held_since()
         if (self.max_wait_time and self.max_wait_time > 0 and held_since
-                and task.state in HOLDING):
+                and holding):
             held = (fields.Datetime.now() - held_since).total_seconds()
             if held >= self.max_wait_time:
                 _logger.info(
@@ -581,11 +612,7 @@ class ConnectQueue(models.Model):
                     'wait=%ss max=%ss', task.id, self.id, int(held),
                     self.max_wait_time)
                 return 'overflow'
-        if task.state == 'timed_out':
-            ended_at = task.ended_at or task.entered_at
-            since = (fields.Datetime.now() - ended_at).total_seconds()
-            return 'overflow' if since >= OVERFLOW_RETRY_SECONDS else 'hold'
-        if (not task.is_bridge and task.callback_offer_eligible
+        if (holding and not task.is_bridge and task.callback_offer_eligible
                 and self._prompt_audio('callback_offer_audio_id')):
             _logger.info(
                 '[queue] event=conference_callback_offer task_id=%s '

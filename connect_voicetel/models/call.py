@@ -136,8 +136,10 @@ class Call(models.Model):
         channel = self.sudo().env['connect.channel'].search(
             [('sid', '=', params.get('CallSid'))]
         )
-        if channel and channel.call:
-            channel.call.write(
+        call = channel.call
+        if call:
+            heard = call.voicemail_url == url
+            call.write(
                 {
                     'voicemail_url': url,
                     'voicemail_duration': int(
@@ -145,6 +147,8 @@ class Call(models.Model):
                     ),
                 }
             )
+            if not heard:
+                call._on_voicemail_arrival(params.get('RecordingSid'))
         return True
 
     @api.private

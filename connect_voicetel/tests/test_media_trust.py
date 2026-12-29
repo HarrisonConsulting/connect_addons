@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+from unittest.mock import patch
+
 from odoo.tests import TransactionCase, tagged
 
 
@@ -63,3 +65,16 @@ class TestVoicemail(TransactionCase):
             'RecordingDuration': '3',
         })
         self.assertFalse(result)
+
+    def test_a_new_voicemail_is_filed_once(self):
+        call = self.env['connect.call'].create({
+            'caller': '+15550001111', 'called': '+15550002222', 'status': 'no-answer', 'direction': 'incoming'})
+        self.env['connect.channel'].create({
+            'sid': 'CA-voicemail-fixture', 'call': call.id, 'caller': '+15550001111', 'called': '+15550002222',
+            'status': 'no-answer', 'technical_direction': 'inbound'})
+        params = {'CallSid': 'CA-voicemail-fixture', 'RecordingSid': 'RE-voicemail-fixture', 'RecordingDuration': '3',
+                  'RecordingUrl': 'https://%s/rec/1.wav' % self.env['connect.settings']._voicetel_api_host()}
+        with patch.object(type(call), '_on_voicemail_arrival') as arrival:
+            for _delivery in range(2):
+                self.assertTrue(self.env['connect.call'].sudo().on_voicetel_vm_recording_status(params))
+        arrival.assert_called_once_with('RE-voicemail-fixture')

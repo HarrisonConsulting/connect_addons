@@ -7,6 +7,7 @@ from twilio.twiml.messaging_response import MessagingResponse
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 from odoo.addons.connect.tools.contact_contract import (
     TEXT_CHANNELS, ContactRefused, normalize_destination, register_honoured_revocation,
 )
@@ -217,26 +218,48 @@ class ConnectMessage(models.Model):
             if previous:
                 previous += scope
         domain.append(('to_number', 'in', list(addresses)))
-        matched = addresses and messages._twilio_conversation(
-            values, domain, original_sid, opaque, previous, routed=bool(route))
-        if not matched:
+        found = dict(values)
+        matched = addresses and messages._twilio_step(
+            sid, 'match', messages._twilio_conversation, found, domain, original_sid, opaque, previous,
+            routed=bool(route))
+        if matched:
+            values = found
+        else:
             values.update(twilio_unmatched=True, parent_message=False, partner=False)
         if whatsapp:
             known = (registration and not registration.no_sync and registration.status == 'ONLINE'
                      and (not service_sid or route))
             inbound_location(messages.env, values, params, verified and not recovered_at and known)
         message = messages.create(values)
-        if verified and not recovered_at and not whatsapp:
-            keyword = self.env['connect.twilio.messaging.consent'].sudo().with_context({})._inbound(message, params)
-            if keyword:
-                event.keep_decision = keyword != 'HELP'
-                message.twilio_opt_out_type = keyword
+        self.env.flush_all()
+        # The text is stored. Nothing that follows may take it, or its opt-out, away again.
+        if (verified or recovered_at) and not whatsapp:
+            messages._twilio_step(sid, 'consent', message._twilio_consent, event, params, recovered_at)
         if verified and whatsapp and not recovered_at and addresses:
-            self.env['connect.twilio.whatsapp.permission'].sudo()._record_reply(message, params)
+            messages._twilio_step(sid, 'calling permission', self.env[
+                'connect.twilio.whatsapp.permission'].sudo()._record_reply, message, params)
         if matched and not message.res_id and not opaque:
-            message._twilio_route_inbound()
+            messages._twilio_step(sid, 'route', message._twilio_route_inbound)
         message._twilio_post()
         return response
+
+    @api.model
+    def _twilio_step(self, sid, label, step, *args, **kwargs):
+        """Run one step of an incoming text. Its failure undoes that step alone and is logged."""
+        try:
+            with self.env.cr.savepoint():
+                return step(*args, **kwargs)
+        except Exception as exc:
+            reraise_if_concurrency_retry(exc)
+            _logger.warning('Twilio message %s: the %s step failed with %s', sid, label, type(exc).__name__)
+            return False
+
+    def _twilio_consent(self, event, params, recovered_at):
+        keyword = self.env['connect.twilio.messaging.consent'].sudo().with_context({})._inbound(
+            self, params, recovered_at=recovered_at)
+        if keyword:
+            event.keep_decision = keyword != 'HELP'
+            self.twilio_opt_out_type = keyword
 
     @api.model
     def _record_contact_intake(self, params, from_number, to_number):
@@ -256,13 +279,11 @@ class ConnectMessage(models.Model):
     def _twilio_route_inbound(self):
         config = self.env['connect.twilio.message_configuration'].search(
             [('number.phone_number', '=', self.to_number),
-             ('number.twilio_account_sid', 'in', [False, self.account_sid])], limit=2)
-        if len(config) > 1:
-            self.twilio_unmatched = True
-            return
+             ('number.twilio_account_sid', 'in', [False, self.account_sid])], order='id', limit=1)
         model = config.destination or 'res.partner'
         if model not in self.env:
             return
+        foreign = False
         try:
             with self.env.cr.savepoint():
                 defaults = dict(ast.literal_eval(config.default_values or '{}'))
@@ -274,13 +295,15 @@ class ConnectMessage(models.Model):
                 if not target:
                     return
                 if 'company_id' in target and target.company_id and target.company_id != self.twilio_company_id:
+                    foreign = True
                     raise ValidationError('Review the destination company.')
                 values = {'res_model': model, 'res_id': target.id}
                 if model == 'res.partner' and not self.partner:
                     values['partner'] = target.id
                 self.write(values)
-        except Exception:
-            self.twilio_unmatched = True
+        except Exception as exc:
+            reraise_if_concurrency_retry(exc)
+            self.twilio_unmatched = foreign
             _logger.warning('Could not route Twilio message %s to %s', self.id, model)
 
     def _twilio_route_safe(self, model, defaults):

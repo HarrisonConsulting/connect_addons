@@ -58,7 +58,7 @@ class MessageAccess(models.Model):
                 raise AccessError('Twilio receipts can only be changed through their message actions.')
         result = super().write(vals)
         if {'twilio_company_id', 'twilio_unmatched', 'sender_user'} & vals.keys():
-            invalidate_read_access(self.env, self._name)
+            invalidate_read_access(self.env, self._name, 'connect.message.media')
         return result
 
     def unlink(self):

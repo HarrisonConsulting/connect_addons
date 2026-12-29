@@ -138,8 +138,12 @@ class MessagingConsent(models.Model):
         return rec
 
     @api.model
-    def _inbound(self, msg, data):
-        if (not msg.twilio_verified_arrival or not is_phone(msg.from_number)
+    def _inbound(self, msg, data, recovered_at=None):
+        """Record the keyword of a text Twilio delivered, or of one an administrator fetched from Twilio later.
+
+        A fetched text only ever stops, and never replaces a decision taken after it arrived.
+        """
+        if (not (msg.twilio_verified_arrival or recovered_at) or not is_phone(msg.from_number)
                 or msg.message_type not in ('sms', 'mms', 'RCS')
                 or not valid_sid(msg.message_sid, '(?:SM|MM)')):
             return False
@@ -157,6 +161,14 @@ class MessagingConsent(models.Model):
             kind = 'STOP' if text in STOP else False
         if kind not in ('STOP', 'START', 'HELP'):
             return False
+        if recovered_at:
+            if kind != 'STOP':
+                return False
+            if self.search_count([
+                    ('account_sid', '=', msg.account_sid), ('region', '=', msg.twilio_message_region),
+                    ('recipient', '=', msg.from_number), ('sender', 'in', targets(service, address)),
+                    ('decided_at', '>', recovered_at)], limit=1):
+                return kind
         if kind != 'HELP':
             self._provider(msg.account_sid, msg.twilio_message_region, msg.from_number, service, address,
                            'opt-out-message' if kind == 'STOP' else 'opt-in-message', msg.message_sid)

@@ -1,10 +1,12 @@
 """Texts and delivery receipts through the signed public webhooks."""
 
+from datetime import timedelta
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 from twilio.request_validator import RequestValidator
 
+from odoo import fields
 from odoo.tests import HttpCase, new_test_user, tagged
 
 from .common import fixture_number
@@ -260,6 +262,71 @@ class TestMessageWebhook(HttpCase):
         elsewhere = self._sent(quoted, message_type='WhatsApp', twilio_wa_registration=key('XE'))
         kept = self._text('Still yes', prefix='whatsapp:', OriginalRepliedMessageSid=elsewhere.message_sid)
         self.assertEqual((kept.parent_message, kept.res_id), (self.messages, latest.id))
+
+    def _fails(self, model, method):
+        return patch.object(type(self.env[model]), method, side_effect=ValueError('fixture'))
+
+    def _revoked(self, message):
+        return self.env['connect.contact.revocation'].sudo().search_count([('external_id', '=', message.message_sid)])
+
+    def test_a_failing_step_never_takes_the_text_or_its_stop(self):
+        for model, method, prefix in (
+                ('connect.twilio.messaging.consent', '_inbound', ''),
+                ('connect.twilio.whatsapp.permission', '_record_reply', 'whatsapp:')):
+            with self.subTest(method), self._fails(model, method), \
+                    self.assertLogs('odoo.addons.connect_twilio.models.message', 'WARNING') as log:
+                message = self._text('Stop', prefix=prefix)
+            self.assertEqual((message.body, message.res_id), ('Stop', self.partner.id))
+            self.assertTrue(message.with_user(self.reader).has_access('read'))
+            self.assertEqual(len(self._posts(message)), 1)
+            self.assertTrue(self._revoked(message))
+            self.assertNotIn(CUSTOMER, ''.join(log.output))
+
+    def test_a_failing_match_holds_the_text_and_keeps_the_stop(self):
+        with self._fails('connect.message', '_twilio_conversation'), \
+                self.assertLogs('odoo.addons.connect_twilio.models.message', 'WARNING'):
+            message = self._text('Stop')
+        self.assertTrue(message.twilio_unmatched)
+        self.assertTrue(self._revoked(message))
+        self.assertEqual(self.env['connect.twilio.messaging.consent'].sudo().search([
+            ('account_sid', '=', self.account), ('recipient', '=', CUSTOMER), ('sender', '=', LINE)]).decision, 'opt-out')
+
+    def test_a_text_stays_readable_when_its_record_cannot_be_created(self):
+        with self._fails('res.partner', 'create_record_from_message'), \
+                self.assertLogs('odoo.addons.connect_twilio.models.message', 'WARNING'):
+            message = self._text(sender=STRANGER)
+        self.assertFalse(message.res_id or message.twilio_unmatched)
+        self.assertTrue(message.with_user(self.reader).has_access('read'))
+
+    def test_a_text_delivered_again_after_a_failure_is_stored_once(self):
+        sid = key('SM')
+        data = {'AccountSid': self.account, 'MessageSid': sid, 'SmsStatus': 'received',
+                'From': CUSTOMER, 'To': LINE, 'Body': 'Stop', 'NumMedia': '0'}
+        with self._fails('connect.message', 'get_receive_message_values'), self.assertLogs('odoo.http', 'ERROR'):
+            self.assertEqual(self._post('/twilio/webhook/message', data).status_code, 500)
+        self.assertFalse(self.messages.search([('message_sid', '=', sid)]))
+        message = self._text('Stop', sid=sid)
+        self.assertEqual((len(message), message.res_id, len(self._posts(message))), (1, self.partner.id, 1))
+        self.assertEqual(self._revoked(message), 1)
+
+    def test_a_recovered_stop_is_recorded_unless_a_later_text_undid_it(self):
+        consent = self.env['connect.twilio.messaging.consent'].sudo()
+        webhook = self.env['connect.message'].with_user(self.env.ref('connect.user_connect_webhook'))
+
+        def recover(sender, received, body='Stop'):
+            sid = key('SM')
+            webhook._receive_twilio({'AccountSid': self.account, 'MessageSid': sid, 'SmsStatus': 'received',
+                                     'From': sender, 'To': LINE, 'Body': body}, recovered_at=received)
+            decision = consent.search([('account_sid', '=', self.account), ('recipient', '=', sender),
+                                       ('sender', '=', LINE)]).decision
+            return self.messages.search([('message_sid', '=', sid)]), decision
+
+        hour_ago = fields.Datetime.now() - timedelta(hours=1)
+        message, decision = recover(CUSTOMER, hour_ago)
+        self.assertEqual((message.twilio_opt_out_type, decision), ('STOP', 'opt-out'))
+        self._text('START', OptOutType='START')
+        self.assertEqual(recover(CUSTOMER, hour_ago)[1], 'opt-in')
+        self.assertFalse(recover(STRANGER, hour_ago, body='START')[1])
 
     def test_a_replayed_webhook_changes_nothing(self):
         sid, media = key('MM'), [key('ME')]

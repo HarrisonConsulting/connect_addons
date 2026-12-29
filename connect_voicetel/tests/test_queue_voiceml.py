@@ -360,7 +360,7 @@ class FakeVoiceML:
         if tail[-2] == 'Participants' and tail[-1] in self.joined:
             if request.method == 'DELETE':
                 return httpx.Response(204)
-            return httpx.Response(200, json={'call_sid': tail[-1]})
+            return httpx.Response(200, json={'call_sid': tail[-1], 'status': 'connected'})
         return httpx.Response(404, json={'code': 20404, 'message': 'not found', 'status': 404})
 
     def removals(self):

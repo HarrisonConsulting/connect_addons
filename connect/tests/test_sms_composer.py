@@ -2,6 +2,7 @@
 """The Send SMS dialog offers one From line, and only a line that can send."""
 from unittest.mock import patch
 
+from odoo.exceptions import ValidationError
 from odoo.tests import TransactionCase, tagged
 
 
@@ -54,3 +55,28 @@ class TestSmsComposerFrom(TransactionCase):
             with patch.object(type(self.env['connect.message']), 'send', send):
                 composer._action_send_sms()
         self.assertEqual(seen['outgoing'], '+15745550138')
+
+    def test_a_typed_number_is_read_in_its_contacts_country(self):
+        Composer = type(self.env['sms.composer'])
+        self.env.company.country_id = self.env.ref('base.us')
+        line = '+15745550138'
+        contact = self.env['res.partner'].create({
+            'name': 'Composer Contact', 'phone': '+442079460018', 'country_id': self.env.ref('base.uk').id})
+        with patch.object(Composer, '_list_all_numbers', return_value=[(line, line)]), \
+                patch.object(type(self.env['connect.settings']), '_get_message_provider', return_value=False), \
+                patch.object(type(self.env['connect.message']), 'send') as send:
+            composer = self.env['sms.composer'].create({
+                'body': 'Hi', 'composition_mode': 'comment', 'res_model': 'res.partner', 'res_id': contact.id,
+                'number_field_name': 'phone', 'outgoing_callerid': line})
+            composer.recipient_single_number_itf = '020 7946 0019'
+            composer._action_send_sms()
+            self.assertEqual(send.call_args.args[0], '+442079460019')
+            composer.write({'composition_mode': 'numbers', 'numbers': '020 7946 0020'})
+            composer._action_send_sms()
+            self.assertEqual(send.call_args.args[0], '+442079460020')
+            send.reset_mock()
+            for typed in ('not a number', '+442079460020,+442079460021', False):
+                composer.numbers = typed
+                with self.subTest(typed=typed), self.assertRaises(ValidationError):
+                    composer._action_send_sms()
+            send.assert_not_called()

@@ -209,33 +209,44 @@ class User(models.Model):
         return format_number(self, base, country) + suffix
 
     @api.model
-    def text_recipient(self, number, partner=None, line=None):
-        """The number a text goes to, in international form.
+    def text_recipient(self, number, partner=None, line=None, country=None):
+        """The number a text goes to: a plus sign and digits, or an error to the person.
 
-        A number without a country code is read in its contact's country. Without
-        one, it is read in the company's country only when the line it is sent
-        from has the same country code. Otherwise a guess could text a stranger.
+        A number without a country code is read in its contact's country, else in
+        `country`, that of the record it is sent from. Without either, it is read
+        in the company's country only when the line it is sent from has the same
+        country code. Otherwise a guess could text a stranger.
         """
         number = (number or '').strip()
-        if (not re.fullmatch(r'[0-9().\s-]+', number) or number.startswith('00')
-                or len(re.sub(r'\D', '', number)) < 7):
-            return self.normalize_dial_number(number)
-        partner = partner or self.env['res.partner']
-        if partner:
-            partner.check_access('read')
-        country = (partner.country_id or partner.commercial_partner_id.sudo().country_id).code
-        if not country:
-            country = (partner.company_id or self.env.company).sudo().country_id.code
-            try:
-                code = phonenumbers.parse(line or '', None).country_code
-            except phonenumbers.NumberParseException:
-                code = None
-            if not country or phonenumbers.country_code_for_region(country) != code:
-                raise ValidationError(_(
-                    'Enter this number with its country code, starting with +. '
-                    'Connect cannot tell which country it is in.'))
-        from .res_partner import format_number
-        return format_number(self, number, country)
+        national = (re.fullmatch(r'[0-9().\s-]+', number) and not number.startswith('00')
+                    and len(re.sub(r'\D', '', number)) >= 7)
+        if national:
+            partner = partner or self.env['res.partner']
+            if partner:
+                partner.check_access('read')
+            home = partner.country_id or partner.commercial_partner_id.sudo().country_id or country
+            code = home.code if home else self._line_country_code(line, partner)
+            from .res_partner import format_number
+            number = format_number(self, number, code)
+        else:
+            number = self.normalize_dial_number(number)
+        if not re.fullmatch(r'\+[0-9]+', number):
+            raise ValidationError(_('Enter an international phone number: a plus sign, the country code and the number.'))
+        return number
+
+    @api.model
+    def _line_country_code(self, line, partner):
+        """The company's country, when the sending line has its country code."""
+        code = (partner.company_id or self.env.company).sudo().country_id.code
+        try:
+            prefix = phonenumbers.parse(line or '', None).country_code
+        except phonenumbers.NumberParseException:
+            prefix = None
+        if not code or phonenumbers.country_code_for_region(code) != prefix:
+            raise ValidationError(_(
+                'Enter this number with its country code, starting with +. '
+                'Connect cannot tell which country it is in.'))
+        return code
 
     @api.model
     def refuse_pstn_extension(self, number):

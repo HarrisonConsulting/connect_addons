@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
-from odoo import api, fields, models
+from odoo import _, api, fields, models
+from odoo.exceptions import ValidationError
 
 
 class SendSMS(models.TransientModel):
@@ -53,9 +54,29 @@ class SendSMS(models.TransientModel):
             values['outgoing_callerid'] = fallback if fallback in allowed else False
         return values
 
+    def _recipient_to_send(self):
+        """The one number this text goes to, read as typed for the record's contact."""
+        self.ensure_one()
+        if self.composition_mode == 'numbers':
+            # The web phone edits numbers, not the document recipient widget.
+            typed = self.numbers
+        elif self.comment_single_recipient:
+            # The editable destination wins, an explicit clear included.
+            typed = self.recipient_single_number_itf
+        else:
+            typed = ','
+        if typed and ',' in typed:
+            raise ValidationError(_('Choose one recipient for a text message.'))
+        contact, country = self.env['res.partner'], None
+        if self.res_model and self.res_id:
+            record = self.env[self.res_model].browse(self.res_id).exists()
+            if record:
+                contact = record._mail_get_partners()[record.id][:1]
+                country = record._phone_get_country().get(record.id)
+        return self.env['connect.user'].text_recipient(
+            typed, contact, self._outgoing_callerid_to_send(), country)
+
     def _action_send_sms(self):
-        number = self.recipient_single_number or self.recipient_single_number_itf
-        number = self._phone_format(number=number)
         self.env['connect.message'].send(
-            number, self.body, self.res_id, self.res_model,
+            self._recipient_to_send(), self.body, self.res_id, self.res_model,
             self._outgoing_callerid_to_send())

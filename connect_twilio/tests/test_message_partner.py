@@ -126,6 +126,14 @@ class TestMessagePartner(TwilioTestCommon):
                 '020 7946 0018', 'hi', res_model='res.partner', res_id=self.ann.id, outgoing_callerid=self.line)
         carrier.assert_not_called()
 
+    def test_only_a_plus_and_digits_reach_the_carrier(self):
+        self.env.company.country_id = self.env.ref('base.us')
+        for typed in ('+1 202 555 0143 x42', 'sip:ann@example.com', '12345', 'ann', ''):
+            with self.subTest(typed=typed), patch.object(type(self), '_carrier') as carrier, \
+                    self.assertRaises(ValidationError):
+                self.env['connect.message'].send(typed, 'hi', outgoing_callerid=self.line)
+            carrier.assert_not_called()
+
     def test_a_failed_whatsapp_text_without_a_registration_can_be_retried(self):
         """A text recorded before registrations were kept names none."""
         self.env['connect.whatsapp_sender'].create({'number': self.line, 'status': 'ONLINE'}).sid = 'XE' + '7' * 32

@@ -80,16 +80,21 @@ class Call(models.Model):
              'transcript came from the recording behind the voicemail.')
 
     def write(self, vals):
-        """A call given a different voicemail drops the outcome of the one before."""
-        replaced = self.browse()
-        if 'voicemail_url' in vals:
-            replaced = self.filtered(lambda call: call.voicemail_url != vals['voicemail_url'])
-        if not replaced:
+        """A call given a different voicemail drops the outcome of the one before.
+
+        A carrier may report one voicemail again. The address it already has
+        is left out, so the report queues no second transcription.
+        """
+        if 'voicemail_url' not in vals:
             return super().write(vals)
+        replaced = self.filtered(lambda call: call.voicemail_url != vals['voicemail_url'])
+        repeated = {name: value for name, value in vals.items() if name != 'voicemail_url'}
+        if not replaced:
+            return super().write(repeated)
         # In one write with the new URL, so the queued transcription sees an empty state.
         dropped = {name: False for name in VOICEMAIL_OUTCOME_FIELDS}
         result = super(Call, replaced).write({**dropped, **vals})
-        return super(Call, self - replaced).write(vals) and result
+        return super(Call, self - replaced).write(repeated) and result
 
     @api.constrains('voicemail_url')
     def _auto_transcribe_voicemail(self):
@@ -110,6 +115,17 @@ class Call(models.Model):
                 description='Transcribe voicemail of call {}'.format(call.id),
             )._transcribe_voicemail_job()
 
+    @api.model
+    def _voicemail_job_running(self, job):
+        """True when a job for the same call started before JOB and has not ended.
+
+        The queue drops a second job only while the first one still waits.
+        """
+        return bool(job.identity_key and job.date_started and self.env['queue.job'].sudo().search_count([
+            ('identity_key', '=', job.identity_key), ('state', '=', 'started'), ('id', '!=', job.id),
+            '|', ('date_started', '<', job.date_started),
+            '&', ('date_started', '=', job.date_started), ('id', '<', job.id)], limit=1))
+
     def _transcribe_voicemail_job(self):
         """Transcribe a queued voicemail, trying a transient failure again.
 
@@ -124,6 +140,10 @@ class Call(models.Model):
             [('uuid', '=', self.env.context.get('job_uuid'))], limit=1)
         attempts = job.retry
         retry = bool(job) and attempts + 1 < job.max_retries
+        if retry and self._voicemail_job_running(job):
+            raise RetryableJobError(
+                'Another job transcribes the voicemail of call {}'.format(call.id),
+                seconds=RECORDING_WAITS[min(attempts, len(RECORDING_WAITS) - 1)])
         # A job that may commit stores the text apart from the request that made it.
         own = job_transaction(self.env) if job.job_function_id.allow_commit else nullcontext()
         try:

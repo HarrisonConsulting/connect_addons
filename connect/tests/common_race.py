@@ -155,7 +155,7 @@ class RaceCase(TransactionCase):
         if not hasattr(type(self.env['connect.call']), '_transcribe_voicemail_job'):
             return True
         from odoo.addons.queue_job.exception import RetryableJobError
-        from odoo.addons.queue_job.job import Job
+        from odoo.addons.queue_job.job import Job, identity_exact
 
         def audio(_call):
             with NamedTemporaryFile(delete=False, suffix='.wav') as file:
@@ -163,7 +163,10 @@ class RaceCase(TransactionCase):
             return file.name
 
         with self.committed() as env:
-            job = Job(env['connect.call'].browse(call_id)._transcribe_voicemail_job, max_retries=8)
+            job = Job(env['connect.call'].browse(call_id)._transcribe_voicemail_job, max_retries=8,
+                      identity_key=identity_exact)
+            job.store()
+            job.set_started()
             job.store()
             uuid = job.uuid
         try:
@@ -179,6 +182,24 @@ class RaceCase(TransactionCase):
         finally:
             with self.committed() as env:
                 env.cr.execute('DELETE FROM queue_job WHERE uuid = %s', [uuid])
+
+    def texts_queued(self):
+        """How often the job that writes a voicemail's text was queued. None without that job."""
+        Call = type(self.env['connect.call'])
+        if not hasattr(Call, '_transcribe_voicemail_job'):
+            return None
+        return Call.with_delay.return_value._transcribe_voicemail_job.call_count
+
+    def assert_a_repeat_is_not_sent(self, call_id, repeat):
+        """Report the call's voicemail again while its text is being written, and then once more."""
+        self.assertIn(self.texts_queued(), (1, None))
+        self.during = [repeat]
+        self.assertTrue(self.voicemail_text(call_id))
+        with self.committed() as env:
+            repeat(env)
+        self.assertIn(self.texts_queued(), (1, None), 'a repeated report queued the text again')
+        self.assertEqual(self.times_sent(), 1)
+        self.assertFalse(self.during, 'the repeated report never arrived')
 
     def assert_voicemail_sent_once(self, call_id):
         self.assertEqual(self.times_sent(), 1)

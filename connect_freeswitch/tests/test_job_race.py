@@ -168,6 +168,20 @@ class TestVoicemailsWritten(RaceCase):
             self.assertEqual(self.work_until_idle(cron_id), 1)
         self._assert_written(1)
 
+    def test_a_repeated_upload_does_not_send_it_again(self):
+        self._leave_voicemail()
+        with self.committed() as env:
+            recording = env['connect.recording'].browse(self.recording_ids)
+            # Its text comes from the voicemail job alone.
+            recording.transcription_pending = False
+            call_id = recording.call.id
+
+        def upload(env):
+            recording = env['connect.recording'].browse(self.recording_ids)
+            recording.call._freeswitch_show_voicemail(recording)
+
+        self.assert_a_repeat_is_not_sent(call_id, upload)
+
     def test_five_in_a_row_are_written_while_the_job_runs(self):
         def meanwhile(env):
             # The call record of the message being transcribed is sent again,

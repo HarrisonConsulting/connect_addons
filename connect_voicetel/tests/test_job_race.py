@@ -161,6 +161,29 @@ class TestVoiceTelVoicemail(RaceCase):
         self._write_recording()
         self.assert_voicemail_sent_once(self.call_id)
 
+    def test_a_repeated_report_does_not_send_it_again(self):
+        self._deliver(self._voicemail)
+        self.assert_a_repeat_is_not_sent(self.call_id, self._voicemail)
+        self.assert_voicemail_sent_once(self.call_id)
+
+    def test_a_second_job_waits_for_the_one_that_runs(self):
+        self._deliver(self._voicemail)
+        second = []
+        self.during = [lambda _env: second.append(self.voicemail_text(self.call_id))]
+        self.assertTrue(self.voicemail_text(self.call_id))
+        self.assertEqual(second, [False], 'the second job did not wait')
+        self.assertTrue(self.voicemail_text(self.call_id))
+        self.assert_voicemail_sent_once(self.call_id)
+
+    def test_another_voicemail_during_the_work_is_written_too(self):
+        self._deliver(self._voicemail)
+        other = dict(self._params(), RecordingSid='REother', RecordingUrl=self._params()['RecordingUrl'] + 'other')
+        self.during = [lambda env: env['connect.call'].on_voicetel_vm_recording_status(other)]
+        self.assertTrue(self.voicemail_text(self.call_id))
+        self.assertIn(self.texts_queued(), (2, None))
+        self.assertTrue(self.voicemail_text(self.call_id))
+        self.assertEqual(self.times_sent(), 2)
+
     def test_a_call_status_during_the_work_does_not_send_it_again(self):
         self._deliver(self._voicemail)
         self.during = [self._call_status]

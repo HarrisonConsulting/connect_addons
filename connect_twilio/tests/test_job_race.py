@@ -95,6 +95,23 @@ class TestTwilioJobRace(RaceCase):
             env['connect.recording']._cron_transcribe_recordings()
         self.assert_voicemail_sent_once(call_id)
 
+    def test_a_repeated_voicemail_report_does_not_send_it_again(self):
+        with self.committed() as env:
+            call = env['connect.call'].create(self.call_values())
+            env['connect.channel'].create({
+                'call': call.id, 'sid': self.leg, 'status': 'in-progress', 'technical_direction': 'inbound',
+                'twilio_account_sid': ACCOUNT})
+            call_id = call.id
+
+        def report(env):
+            self._recording_status(env, voicemail=True)
+
+        with patch.object(type(self.env['connect.call']), '_store_voicemail_as_attachment'):
+            with self.committed() as env:
+                report(env)
+            self.assert_a_repeat_is_not_sent(call_id, report)
+        self.assert_voicemail_sent_once(call_id)
+
     def test_audio_withheld_during_the_work_keeps_the_transcript_out(self):
         recording_id = self._recording()
         self.during = [lambda env: env['connect.recording'].browse(recording_id).write(

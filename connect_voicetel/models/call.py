@@ -141,15 +141,12 @@ class Call(models.Model):
         call = channel.call
         if call:
             heard = call.voicemail_url == url
-            call.write(
-                {
-                    'voicemail_url': url,
-                    'voicemail_duration': int(
-                        params.get('RecordingDuration') or 0
-                    ),
-                }
-            )
+            duration = int(params.get('RecordingDuration') or 0)
+            # VoiceML sends one report several times. A repeat leaves the call alone.
+            if heard and call.voicemail_duration != duration:
+                call.voicemail_duration = duration
             if not heard:
+                call.write({'voicemail_url': url, 'voicemail_duration': duration})
                 wanted = self.env['connect.settings'].sudo().get_param('voicetel_voicemail_announce')
                 announce = bool(wanted and call.voicemail_duration)
                 call._on_voicemail_arrival(params.get('RecordingSid'), announce=announce)

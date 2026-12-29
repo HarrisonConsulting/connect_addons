@@ -2,7 +2,7 @@
 
 {
     'name': 'Connect',
-    'version': '19.0.5.4.14',
+    'version': '19.0.5.4.15',
     'author': 'Oduist, Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
     'maintainer': 'Oduist',

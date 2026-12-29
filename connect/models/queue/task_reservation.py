@@ -238,7 +238,11 @@ class ConnectTaskReservation(models.Model):
                 with self.env.cr.savepoint():
                     self.agent_id._apply_transition(
                         talking.id, source='dispatch')
-            except Exception:
+            except Exception as exc:
+                # An agent left Reserved is taken off the live call when that
+                # state times out. The carrier is asked nothing before commit,
+                # so the replayed accept repeats no request to it.
+                reraise_if_concurrency_retry(exc)
                 _logger.exception(
                     '[reservation] event=accept_transition_failed '
                     'reservation_id=%s agent_id=%s', self.id, self.agent_id.id)
@@ -256,7 +260,8 @@ class ConnectTaskReservation(models.Model):
             try:
                 with self.env.cr.savepoint():
                     sib._close('revoked')
-            except Exception:
+            except Exception as exc:
+                reraise_if_concurrency_retry(exc)
                 _logger.exception(
                     '[reservation] event=revoke_sibling_failed '
                     'reservation_id=%s winner_id=%s', sib.id, self.id)

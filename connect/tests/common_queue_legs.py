@@ -14,6 +14,7 @@ from psycopg2.errors import SerializationFailure
 from odoo import fields
 from odoo.tests import new_test_user
 from odoo.tests.test_cursor import TestCursor
+from odoo.tools import mute_logger
 
 QUEUE_LOG = 'odoo.addons.connect.models.queue'
 NEVER_CONNECTED = ('busy', 'no-answer', 'failed', 'canceled')
@@ -34,6 +35,10 @@ class QueueLegReports:
 
     def set_up_carrier(self):
         """Store what the carrier needs to verify a report and to have an agent."""
+
+    def report_join(self, sid, task):
+        """Post the signed report that leg SID joined the room of TASK."""
+        raise NotImplementedError
 
     def connect_user_values(self, login):
         """What a connect.user of this carrier needs besides its Odoo user."""
@@ -77,9 +82,11 @@ class QueueLegReports:
                 act()
         self.env.invalidate_all()
 
-    def _act(self, _carrier, action, provider, *_args, **_kwargs):
+    def _act(self, carrier, action, provider, *args, **kwargs):
         self.assertEqual(provider, self.PROVIDER)
         self.actions.append(action)
+        if action == 'cancel_leg':
+            return getattr(carrier, carrier._carrier_method(action, provider))(*args, **kwargs)
         return action == 'redirect_leg'
 
     def _agent(self, name, idle_minutes):
@@ -111,6 +118,10 @@ class QueueLegReports:
         """The leg that rings the agent TASK is offered to. Returns its reservation."""
         reservation = task.reservation_ids.filtered(lambda row: row.state == 'offered')
         self.assertEqual(len(reservation), 1, 'the caller is not offered to an agent')
+        return self._leg(reservation)
+
+    def _leg(self, reservation):
+        task = reservation.task_id
         self.assertEqual(reservation.agent_id.activity_id.category, 'transitory')
         leg = self.env['connect.channel'].sudo().create({
             'sid': 'CA' + uuid4().hex, 'status': 'ringing', 'technical_direction': 'outbound-api',
@@ -191,3 +202,41 @@ class QueueLegReports:
                                   side_effect=SerializationFailure()), \
                         self.assertRaises(SerializationFailure), self.env.cr.savepoint():
                     reservation._close('completed' if connected else 'declined')
+
+    def test_an_accept_that_meets_a_concurrent_write_is_replayed(self):
+        """The winner talks, the other agent is Ready again, and each carrier request is made once."""
+        talking = self.env.ref('connect.activity_talking')
+        self.queue.strategy = 'ring_all'
+        agent_class = type(self.env['connect.agent'])
+        apply_transition = agent_class._apply_transition
+        for activity in (talking, self.ready):
+            with self.subTest(activity.name):
+                task = self._call()
+                task._ensure_conference_name()
+                winner, other = [self._leg(row) for row in task.reservation_ids]
+                self.actions.clear()
+                self.after_commit.clear()
+                conflicts = []
+
+                def conflict_once(agent, activity_id, *args, _conflicts=conflicts, _at=activity.id, **kwargs):
+                    if activity_id == _at and not _conflicts:
+                        _conflicts.append(agent.id)
+                        agent.env.cr.execute(
+                            "DO $$ BEGIN RAISE EXCEPTION 'conflict' USING ERRCODE = 'serialization_failure'; END $$")
+                    return apply_transition(agent, activity_id, *args, **kwargs)
+
+                self.env.flush_all()
+                with patch.object(agent_class, '_apply_transition', conflict_once), \
+                        mute_logger('odoo.sql_db'), self.assertNoLogs(QUEUE_LOG, 'ERROR'):
+                    response = self.report_join(winner.agent_call_sid, task)
+                self.assertEqual(response.status_code, 200)
+                self.env.invalidate_all()
+                self.assertTrue(conflicts)
+                self.assertEqual((task.state, winner.state), ('assigned', 'accepted'))
+                self.assertEqual(winner.agent_id.activity_id, talking)
+                self.assertEqual((other.state, other.outcome), ('closed', 'revoked'))
+                self.assertEqual(other.agent_id.activity_id, self.ready)
+                self.assertEqual(self.actions.count('bridge_winner'), 1)
+                carrier_work = [act for act in self.after_commit if act.__module__.startswith(
+                    'odoo.addons.connect_%s.' % self.PROVIDER)]
+                self.assertEqual(len(carrier_work), 1, 'the other leg is not ended exactly once')

@@ -34,6 +34,11 @@ class TestTwilioLegReports(QueueLegReports, HttpCase):
             'Caller': '+15550199', 'Called': 'client:agent', 'From': '+15550199', 'To': 'client:agent',
             'CallDuration': '0'})
 
+    def report_join(self, sid, task):
+        return self._post('/twilio/webhook/queue/task_conference_status', {
+            'AccountSid': self.account, 'StatusCallbackEvent': 'participant-join', 'CallSid': sid,
+            'ConferenceSid': 'CF' + uuid4().hex, 'FriendlyName': task.conference_name})
+
     def _post(self, path, data):
         signature = RequestValidator('fixture').compute_signature(
             (self.base_url() + path).replace('http:', 'https:'), data)

@@ -107,8 +107,10 @@ class TestParkTwilio(TwilioTestCommon):
             'call_id': self.call.id, 'root_id': self.caller_leg.id, 'account_sid': self.account,
             'caller_id': self.caller_id})
         self.caller_leg.sudo().twilio_room_id = room
-        with mute_logger(LOG):
+        with patch(LOG + '.logger') as log:
             result = self._park(5)
+        log.info.assert_called_once()
+        log.exception.assert_not_called()
         self.assertFalse(result['success'])
         self.assertIn('Use the conference controls on the call card.', result['error'])
         self.assertFalse(self._slot(5).call)

@@ -231,6 +231,9 @@ class ParkSlot(models.Model):
             self.env['connect.settings'].connect_reload_view('connect.park_slot')
             return {'success': True, 'slot': slot_number}
 
+        except UserError as e:
+            logger.info('park_call: Refused to park call %s: %s', channel.call.id, e)
+            return {'success': False, 'error': str(e)}
         except Exception as e:
             reraise_if_concurrency_retry(e)
             logger.exception('park_call: Failed to park call %s', channel.call.id)

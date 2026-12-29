@@ -169,6 +169,31 @@ class TestPortalFoundation(TransactionCase):
             with self.subTest(login=user.login):
                 self.assertFalse(token(user))
 
+    def test_a_portal_agent_is_told_only_their_own_and_the_default_caller_id(self):
+        settings = self.env['connect.settings'].sudo()
+        for name, value in (('account_sid', 'AC' + '0' * 32), ('twilio_api_key', 'SK' + '0' * 32),
+                            ('twilio_api_secret', 'secret')):
+            settings.set_param(name, value)
+        self.startPatcher(patch.object(
+            type(self.env['connect.user']), '_get_phone_provider', return_value='twilio'))
+        callers = self.env['connect.twilio.outgoing_callerid'].with_context(no_twilio_create=True)
+        callers.search([]).is_default = False
+        shared, own, other = callers.create([
+            {'friendly_name': name, 'number': number, 'callerid_type': 'number', 'is_default': default}
+            for name, number, default in (
+                ('Shared', '+15550100001', True),
+                ('Own', '+15550100002', False),
+                ('Other', '+15550100003', False))])
+        self.agent_a.connect_user_id.twilio_outgoing_callerid = own
+        self.agent_b.connect_user_id.twilio_outgoing_callerid = other
+
+        data = self.env['connect.user'].with_user(self.user_a).sudo().get_client_token()
+
+        self.assertEqual(data['caller_ids'], [own.number, shared.number])
+        self.assertEqual(data['outgoing_callerid'], own.number)
+        self.assertIsInstance(data['voice_messages'], bool)
+        self.assertIsInstance(data['browser_whatsapp'], bool)
+
     # ------------------------------------------------------------------
     # Record-rule isolation
     # ------------------------------------------------------------------

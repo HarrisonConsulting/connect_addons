@@ -132,7 +132,7 @@ class TestVoicemailBoxModel(ConnectTestCase):
     def test_user_has_voicemail_box_field(self):
         """connect.user.voicemail_box_id m2o exists and is settable."""
         box = self.Box.create({'name': 'Exec'})
-        cu = self.User.create({
+        cu = self.User.with_context(no_twilio_create=True).create({
             'username': 'vmboxtestuser',
             'user': self.bob.id,
             'domain': self.domain.id,

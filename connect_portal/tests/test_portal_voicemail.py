@@ -47,6 +47,8 @@ class PortalVoicemailCommon:
             'username': username,
             'domain': cls.domain.id,
             'user': user.id,
+            'voicemail_box_id': cls.env['connect.voicemail_box'].create({
+                'name': name, 'member_ids': [Command.link(user.id)]}).id,
         })
         cls.env['connect.agent'].create(
             {'connect_user_id': cuser.id, 'is_portal': True})
@@ -169,6 +171,7 @@ class TestPortalVoicemailRoutes(PortalVoicemailCommon, HttpCase):
         self.authenticate('vmb@example.com', 'vmb@example.com')
         resp = self.url_open(f'/connect-portal/voicemail/audio/{self.vm_a.id}')
         self.assertEqual(resp.status_code, 404)
+        self.assertNotIn(_RAW_AUDIO, resp.content)
 
     def test_serve_audio_missing_404(self):
         self.authenticate('vma@example.com', 'vma@example.com')

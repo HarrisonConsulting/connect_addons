@@ -2,7 +2,7 @@
 
 {
     'name': 'Connect PBX for Twilio',
-    'version': '19.0.1.0.2',
+    'version': '19.0.1.0.3',
     'author': 'Oduist, Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
     'license': 'Other proprietary',

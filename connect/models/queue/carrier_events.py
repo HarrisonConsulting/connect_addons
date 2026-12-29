@@ -163,12 +163,14 @@ class ConnectTask(models.Model):
                 Carrier._carrier_call(
                     'bridge_winner', provider, self, leg_ref, room_ref)
             except Exception:
+                # Not replayed: the carrier was already asked to join the legs.
                 _logger.exception(
                     '[reservation] event=bridge_winner_failed task_id=%s '
                     'sid=%s', self.id, leg_ref)
             try:
                 res._cancel_dial_legs(except_sid=leg_ref)
             except Exception:
+                # Not replayed: the carrier was already asked to join the legs.
                 _logger.warning(
                     'Failed to cancel redundant legs for reservation %s',
                     res.id)
@@ -181,6 +183,7 @@ class ConnectTask(models.Model):
             Carrier._carrier_call(
                 'drop_loser', provider, self, leg_ref, room_ref)
         except Exception:
+            # Not replayed: the carrier was already asked to drop the leg.
             _logger.warning(
                 '[reservation] event=drop_loser_failed task_id=%s sid=%s',
                 self.id, leg_ref)
@@ -264,6 +267,7 @@ class ConnectTask(models.Model):
             outcome = self.env['connect.carrier']._carrier_call(
                 'leg_state', provider, leg_ref)
         except Exception:
+            # Not replayed: this only reads the leg at the carrier.
             _logger.exception(
                 '[webhooks] event=caller_leg_fetch_failed sid=%s', leg_ref)
             return unreadable

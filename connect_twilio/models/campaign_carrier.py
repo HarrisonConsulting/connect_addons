@@ -184,6 +184,7 @@ class CallOut(models.Model):
             self.env['connect.settings'].connect_reload_view('connect.callout')
             return True
         except Exception:
+            # Not replayed: the next calls may already be placed.
             logger.error(
                 'on_callout_status failed for CallSid=%s\n%s',
                 params.get('CallSid'), traceback.format_exc())
@@ -244,6 +245,7 @@ class CallOut(models.Model):
                     }
                 )
             except Exception as e:
+                # Not replayed: this only renders the answer.
                 logger.exception('TwiML choice error:')
                 response = VoiceResponse()
                 self._twilio_system_message(response, 'error.choice_error')

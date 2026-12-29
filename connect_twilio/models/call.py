@@ -228,6 +228,7 @@ class Call(models.Model):
                 client = self.env['connect.settings'].sudo().get_client()
                 client.calls(call_sid).update(status='completed')
             except Exception:
+                # Not replayed: this only asks the carrier to hang up.
                 logger.error('AI call %s was refused at answer and could not be hung up.',
                              call_sid, exc_info=True)
         return decision

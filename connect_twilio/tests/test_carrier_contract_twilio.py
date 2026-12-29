@@ -2,6 +2,7 @@
 """Twilio meets the carrier contract."""
 
 from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request
@@ -50,6 +51,32 @@ class TestTwilioCarrierContract(CarrierContractCase):
     def test_unsigned_request_refused(self):
         with self.assertLogs('odoo.addons.connect_twilio.models.settings', 'ERROR'):
             super().test_unsigned_request_refused()
+
+    def test_agent_legs_are_ended_after_the_commit(self):
+        """A ringing leg refuses `completed` and is canceled instead."""
+        channels = self.env['connect.channel'].create(
+            [{'sid': 'CAanswered'}, {'sid': 'CAringing'}])
+        sent = []
+
+        def update(sid, status):
+            if (sid, status) == ('CAringing', 'completed'):
+                raise ValueError('not in progress')
+            sent.append((sid, status))
+
+        client = MagicMock()
+        client.calls.side_effect = lambda sid: SimpleNamespace(
+            update=lambda status: update(sid, status))
+        postcommit = self.env.cr.postcommit
+        postcommit.clear()
+        self.addCleanup(postcommit.clear)
+        with patch.object(type(self.env['connect.settings']), 'get_client',
+                          return_value=client):
+            self.Carrier._carrier_call(
+                'cancel_leg', 'twilio', self.env['connect.task.reservation'], channels)
+            self.assertFalse(client.calls.called)
+            postcommit.run()
+        self.assertCountEqual(
+            sent, [('CAanswered', 'completed'), ('CAringing', 'canceled')])
 
     def test_agent_targets_put_the_desk_phone_first(self):
         user = SimpleNamespace(sip_enabled=True, client_enabled=True,

@@ -206,7 +206,9 @@ class TestVoiceTelQueue(VoiceTelQueueCase):
         args = self.client.conferences.update_participant.call_args.args
         self.assertEqual(args[:2], ('CFroom', 'CAleg1'))
         self.assertIs(args[2].muted, False)
-        # The other agent's ringing leg is ended when the winner accepts.
+        # The other agent's ringing leg is ended once the accept commits.
+        self.assertNotIn(('CAleg2', 'completed'), self.updates())
+        self.commit_carrier_work()
         self.assertIn(('CAleg2', 'completed'), self.updates())
         # Had it answered before the cancel landed, it is removed from the room.
         self.assertEqual(self.room_event('join', 'CAleg2'), 'agent_dropped')
@@ -228,6 +230,8 @@ class TestVoiceTelQueue(VoiceTelQueueCase):
         self.leg_status('CAcaller', 'completed')
         task.invalidate_recordset()
         self.assertEqual(task.state, 'abandoned')
+        self.assertFalse(self.updates())
+        self.commit_carrier_work()
         self.assertEqual(
             sorted(sid for sid, status in self.updates() if status == 'completed'),
             ['CAleg1', 'CAleg2'])
@@ -413,6 +417,8 @@ class TestVoiceTelLateAgent(VoiceTelQueueCase):
 
     def test_ringing_loser_is_ended_as_a_call_and_cannot_join_late(self):
         self.assertEqual(self.join('CAleg1'), 'agent_won')
+        self.assertEqual(self.voiceml.calls['CAleg2'], 'ringing')
+        self.commit_carrier_work()
         self.assertEqual(self.voiceml.calls['CAleg2'], 'completed')
         self.assertFalse(self.voiceml.removals())
         self.assertHungUp(self.answer('CAleg2'))

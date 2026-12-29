@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from urllib.parse import urljoin
 from xml.etree import ElementTree as ET
 
-from odoo import api, models
+from odoo import SUPERUSER_ID, api, models
 
 from odoo.addons.connect.tools import carrier as neutral
 
@@ -253,15 +253,37 @@ class ConnectCarrier(models.AbstractModel):
 
     @api.model
     def _carrier_cancel_leg_twilio(self, reservation, channels):
-        """End each live agent leg."""
-        for ch in channels:
+        """End each live agent leg once this transaction commits.
+
+        The queue's locks are released by then, so a slow carrier holds up no
+        other event of the call, and a rolled-back transaction ends no leg.
+        The requests run on a cursor of their own, because the client reads
+        the database and the committed one takes no more work.
+        """
+        registry, reservation_id = self.env.registry, reservation.id
+        sids = channels.mapped('sid')
+
+        def end_legs():
             try:
-                self._carrier_end_leg_twilio(ch.sid)
+                with registry.cursor() as cr:
+                    env = api.Environment(cr, SUPERUSER_ID, {})
+                    env['connect.carrier']._twilio_end_legs(reservation_id, sids)
+            except Exception:
+                _logger.exception(
+                    '[reservation] event=cancel_legs_failed reservation_id=%s',
+                    reservation_id)
+        self.env.cr.postcommit.add(end_legs)
+
+    @api.model
+    def _twilio_end_legs(self, reservation_id, sids):
+        """End each leg; one Twilio refuses does not keep the others up."""
+        for sid in sids:
+            try:
+                self._carrier_end_leg_twilio(sid)
             except Exception:
                 _logger.warning(
                     '[reservation] event=cancel_leg_failed '
-                    'reservation_id=%s sid=%s', reservation.id, ch.sid,
-                    exc_info=True)
+                    'reservation_id=%s sid=%s', reservation_id, sid, exc_info=True)
 
     @api.model
     def _carrier_bridge_winner_twilio(self, task, leg_ref, room_ref):

@@ -527,19 +527,17 @@ class ConnectCarrier(models.AbstractModel):
 
     @api.model
     def _carrier_cancel_leg_voicetel(self, reservation, channels):
-        """End each live agent leg, ringing or answered."""
-        try:
-            client = self._voicetel_client()
-        except Exception:
-            _logger.exception(
-                '[reservation] event=cancel_legs_no_client reservation_id=%s',
-                reservation.id)
-            return
-        for channel in channels:
-            if not self._voicetel_end_leg(client, channel.sid):
-                _logger.warning(
-                    '[reservation] event=cancel_leg_failed reservation_id=%s '
-                    'sid=%s', reservation.id, channel.sid)
+        """End each live agent leg, ringing or answered, after commit."""
+        reservation_id, sids = reservation.id, channels.mapped('sid')
+
+        def end_legs(client):
+            for sid in sids:
+                if not self._voicetel_end_leg(client, sid):
+                    _logger.warning(
+                        '[reservation] event=cancel_leg_failed reservation_id=%s '
+                        'sid=%s', reservation_id, sid)
+
+        self._voicetel_after_commit(end_legs)
 
     @api.model
     def _carrier_bridge_winner_voicetel(self, task, leg_ref, room_ref):

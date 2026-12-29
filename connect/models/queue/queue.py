@@ -724,7 +724,7 @@ class Queue(models.Model):
     # Window: 12 buckets of 5 minutes = trailing 60 minutes. Bar height
     # is total task arrivals (entered_at) in the bucket; bar color
     # ('past'/'future') encodes whether the bucket is "mostly closed"
-    # (completed+abandoned dominant) vs "mostly live" (pending+offered+
+    # (every ended state dominant) vs "mostly live" (pending+offered+
     # assigned dominant). The bar widget treats 'past' / 'future' as
     # distinct color slots — see
     # /mnt/odoo/19.0/odoo/addons/web/static/src/views/fields/
@@ -773,7 +773,7 @@ class Queue(models.Model):
         # rows: [(queue_record, state_str, count, [entered_at, ...]), ...]
         # Task lifecycle states (see task.py).
         live_states = ('pending', 'offered', 'assigned')
-        closed_states = ('completed', 'abandoned')
+        closed_states = ('completed', 'abandoned', 'timed_out', 'failed')
         per_queue = {qid: [{'live': 0, 'closed': 0}
                            for _i in range(n_buckets)]
                      for qid in self.ids}

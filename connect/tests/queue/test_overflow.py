@@ -2,6 +2,7 @@
 """A caller stops holding: every open offer is withdrawn, no agent is blamed
 for it, and an agent answering at that instant either wins or loses whole."""
 
+import json
 import threading
 import time
 from contextlib import contextmanager
@@ -346,6 +347,17 @@ class TestOverflow(OverflowCase):
         self.assertEqual(program[0].room, self.task.conference_name)
         self.assertFalse(self.task.callback_pin)
         self.assertEqual(self.task.state, 'assigned')
+
+    def test_dashboard_graph_counts_every_ended_call(self):
+        """entered_at never changes, so each call is created in the window."""
+        queue = self.env['connect.queue'].create(
+            {'name': 'OVF graph', 'task_channel': 'voice'})
+        entered = fields.Datetime.now() - timedelta(minutes=20)
+        for state in ('completed', 'abandoned', 'timed_out', 'failed'):
+            self.env['connect.task'].create({
+                'queue_id': queue.id, 'state': state, 'entered_at': entered})
+        points = json.loads(queue.kanban_dashboard_graph)[0]['values']
+        self.assertEqual(sum(point['value'] for point in points), 4)
 
     def test_ended_task_cannot_be_accepted(self):
         """An offer that outlived its task ends as revoked, not as a decline."""

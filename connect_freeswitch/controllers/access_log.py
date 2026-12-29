@@ -2,7 +2,8 @@
 
 FreeSWITCH carries the token in the address of a recording or voicemail
 upload, and in ``?token=`` of a parking request. The HTTP server logs every
-address, so the token is masked before the line is written.
+address, and a stack dump names the address each thread serves, so the token is
+masked before the line is written.
 """
 import logging
 import re
@@ -42,7 +43,7 @@ class HideWebhookToken(logging.Filter):
         return True
 
 
-for _name in ('werkzeug', 'odoo.http.server', 'longpolling'):
+for _name in ('werkzeug', 'odoo.http.server', 'longpolling', 'odoo.tools.misc'):
     _access_logger = logging.getLogger(_name)
     if not any(getattr(item, 'connect_freeswitch_token', False) for item in _access_logger.filters):
         _access_logger.addFilter(HideWebhookToken())

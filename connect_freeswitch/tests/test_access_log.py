@@ -1,9 +1,12 @@
 """The shared webhook token never reaches the HTTP access log."""
 import logging
 import secrets
+import threading
+from unittest.mock import patch
 from uuid import uuid4
 
 from odoo.tests import HttpCase, tagged
+from odoo.tools.misc import dumpstacks
 
 from ..controllers.access_log import hide_token
 
@@ -53,7 +56,7 @@ class TestAccessLog(HttpCase):
     def test_every_server_logger_masks_every_form_of_the_line(self):
         address = '/freeswitch/webhook/recording/%s/a.wav' % self.token
         line = 'PUT %s HTTP/1.1' % address
-        for name in ('werkzeug', 'odoo.http.server', 'longpolling'):
+        for name in ('werkzeug', 'odoo.http.server', 'longpolling', 'odoo.tools.misc'):
             access = logging.getLogger(name)
             with self.subTest(name):
                 self.assertEqual(len([f for f in access.filters if getattr(f, 'connect_freeswitch_token', False)]), 1)
@@ -65,6 +68,16 @@ class TestAccessLog(HttpCase):
                 for text in (*captured.output, record.http_request_line, record.colored_message):
                     self.assertNotIn(self.token, text)
                 self.assertIn('/recording/[redacted]/a.wav HTTP/1.1" 200', captured.output[0])
+
+    def test_a_stack_dump_shows_no_token(self):
+        thread = threading.current_thread()
+        address = 'http://localhost/freeswitch/webhook/recording/%s/a.wav' % self.token
+        with patch.object(thread, 'url', address, create=True), \
+                self.assertLogs('odoo.tools.misc', logging.INFO) as captured:
+            dumpstacks(thread_idents=[thread.ident])
+        logged = '\n'.join(captured.output)
+        self.assertNotIn(self.token, logged)
+        self.assertIn('/freeswitch/webhook/recording/[redacted]/a.wav', logged)
 
     def test_other_addresses_are_left_alone(self):
         for text in ('GET /web/content/1?token=abc HTTP/1.1', 'GET /freeswitch/webhook/cdr HTTP/1.1',

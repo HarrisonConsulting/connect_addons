@@ -268,6 +268,38 @@ class TestOverflow(OverflowCase):
         sweep()
         self.assertEqual(self.task.state, 'abandoned')
 
+    def offer_callback(self):
+        """The queue decides to offer the holding caller a callback."""
+        with patch.object(type(self.queue), '_hold_decision',
+                          return_value='callback_offer'), \
+                patch.object(type(self.env['connect.carrier']), 'carrier_capabilities',
+                             return_value={'originate_callback': True}):
+            return self.queue.on_hold(PROVIDER, self.task)
+
+    def test_callback_is_offered_only_while_the_caller_holds(self):
+        self.assertTrue(self.offers[0]._accept())
+        self.task.callback_offer_eligible = True
+        self.calls.clear()
+        self.offer_callback()
+        self.assertEqual(self.asked(), ['hold_loop'])
+        self.assertEqual(self.calls[0][2], 'hold')
+        self.assertTrue(self.task.callback_offer_eligible)
+        with patch.object(type(self.queue), '_prompt_audio', return_value=True):
+            self.assertEqual(self.queue._hold_decision(self.task), 'hold')
+
+    def test_agent_who_accepts_during_the_callback_offer_keeps_the_caller(self):
+        """The caller leaving the room for the offer ends no call."""
+        self.refuse_moves(outcome=True)
+        self.offer_callback()
+        self.assertEqual(self.task.state, 'offered')
+        self.assertTrue(self.offers[0]._accept())
+        self.assertFalse(self.leave())
+        self.assertEqual(self.task.state, 'assigned')
+        self.assertEqual(self.offers[0].state, 'accepted')
+        self.refuse_moves(leg_state='completed')
+        self.assertEqual(self.leave(), 'finished')
+        self.assertEqual(self.task.state, 'completed')
+
     def test_overflowed_caller_can_enter_the_queue_again(self):
         self.task._overflow()
         again = self.queue._admit_inbound_task('OVF', entering=True)

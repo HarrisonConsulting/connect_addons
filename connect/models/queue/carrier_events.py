@@ -177,7 +177,9 @@ class ConnectTask(models.Model):
         - On a connected task the caller leaving, or the room ending,
           finishes the call by closing the accepted reservation. That close
           is idempotent, so this signal and the caller leg's own end
-          signal never double-finish.
+          signal never double-finish. A caller the queue moved out to answer
+          the callback offer is on their way back to the agent who accepted
+          meanwhile, so their leaving finishes nothing.
         - A holding caller leaving abandons, unless the queue moved the
           caller out of the room itself (`_caller_moved_out`). When that move
           was an overflow the carrier never confirmed, the caller leaving
@@ -190,6 +192,9 @@ class ConnectTask(models.Model):
                 self.id, leg_ref)
             return False
         if self.state == 'assigned':
+            if (not self.overflow_move_failed_at
+                    and self._caller_moved_out(provider, leg_ref)):
+                return False
             if room_ended or not leg_ref or leg_ref == self.caller_sid:
                 res = self.current_reservation_id
                 if res and res.state == 'accepted':
@@ -441,6 +446,8 @@ class ConnectQueue(models.Model):
             # The carrier cannot call back, so the offer is spent here and
             # the next hold request does not decide it again.
             task.sudo().write({'callback_offer_eligible': False})
+            decision = 'hold'
+        if decision == 'callback_offer' and not task._claim_holding():
             decision = 'hold'
         if decision == 'overflow':
             task._overflow()

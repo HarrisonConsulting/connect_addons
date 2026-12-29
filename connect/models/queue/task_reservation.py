@@ -27,6 +27,8 @@ from odoo import _, api, fields, models
 
 from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 
+from .task import HOLDING
+
 _logger = logging.getLogger(__name__)
 
 
@@ -155,24 +157,30 @@ class ConnectTaskReservation(models.Model):
     def _accept(self):
         """Transition offered -> accepted; agent -> Talking; task -> assigned.
 
-        First-accept-wins. Under ``ring_all`` several reservations are open
-        for one task (one per ringing agent); the FIRST to accept claims the
-        task and the rest are revoked. The claim is a single atomic
-        ``UPDATE ... WHERE state != 'assigned' RETURNING id`` — the row-level
-        write lock serializes concurrent accepts for the same task across
-        agents (the per-agent advisory lock cannot, since each agent locks a
-        different key). A reservation that loses the race is a no-op (its
-        agent is NOT pushed to Talking) and is later kicked from the
-        conference.
+        First-accept-wins, and only while the caller holds. Under
+        ``ring_all`` several reservations are open for one task (one per
+        ringing agent); the FIRST to accept claims the task and the rest are
+        revoked. The claim is a single atomic
+        ``UPDATE ... WHERE state IN (holding states) RETURNING id`` — the
+        row-level write lock serializes concurrent accepts for the same task
+        across agents (the per-agent advisory lock cannot, since each agent
+        locks a different key). A reservation that loses to another agent is
+        a no-op (its agent is NOT pushed to Talking) and is later kicked from
+        the conference. One whose task has ended is closed as revoked: the
+        agent answered, so nothing counts against them.
 
         Idempotent: re-entry on a non-offered reservation is a no-op.
-        Holds the per-agent advisory lock so a concurrent timeout cannot
-        close-then-redispatch under us.
+        Holds the task and per-agent advisory locks, in that order, so a
+        concurrent timeout or overflow cannot close the offer under us.
 
         Returns True only for the winning accept.
         """
         self.ensure_one()
-        from .agent import LOCK_NS
+        from .agent import LOCK_NS, TASK_LOCK_NS
+        self.env.cr.execute(
+            "SELECT pg_advisory_xact_lock(%s, %s)",
+            (TASK_LOCK_NS, self.task_id.id),
+        )
         self.env.cr.execute(
             "SELECT pg_advisory_xact_lock(%s, %s)",
             (LOCK_NS, self.agent_id.id),
@@ -192,14 +200,16 @@ class ConnectTaskReservation(models.Model):
         self.task_id.flush_recordset(['state'])
         self.env.cr.execute(
             "UPDATE connect_task SET state = 'assigned' "
-            "WHERE id = %s AND state != 'assigned' RETURNING id",
-            (self.task_id.id,),
+            "WHERE id = %s AND state IN %s RETURNING id",
+            (self.task_id.id, HOLDING),
         )
         if not self.env.cr.fetchone():
             _logger.info(
                 '[reservation] event=accept_lost_race reservation_id=%s '
                 'task_id=%s agent_id=%s',
                 self.id, self.task_id.id, self.agent_id.id)
+            if self.task_id.state != 'assigned':
+                self._close('revoked')
             return False
         # The SQL write bypassed the ORM cache; drop the stale 'state' value.
         self.task_id.invalidate_recordset(['state'])

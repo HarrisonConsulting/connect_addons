@@ -12,9 +12,11 @@ import psycopg2.errors
 
 from odoo import SUPERUSER_ID, api, fields
 from odoo.modules.registry import DummyRLock, Registry
+from odoo.sql_db import Cursor
 from odoo.tests import TransactionCase, tagged
 from odoo.tools import mute_logger
 
+from odoo.addons.connect.models.queue.agent import LOCK_NS, TASK_LOCK_NS
 from odoo.addons.connect.tools import carrier as neutral
 
 PROVIDER = 'stand-in'
@@ -197,6 +199,33 @@ class TestOverflow(OverflowCase):
         self.assertEqual(program[0].room, self.task.conference_name)
         self.assertFalse(self.task.callback_pin)
         self.assertEqual(self.task.state, 'assigned')
+
+    def test_ended_task_cannot_be_accepted(self):
+        """An offer that outlived its task ends as revoked, not as a decline."""
+        offer = self.offers[0]
+        for state in ('abandoned', 'timed_out', 'completed', 'failed'):
+            with self.subTest(state=state):
+                self.task.write({'state': state})
+                offer.write({'state': 'offered', 'outcome': False})
+                self.assertFalse(offer._accept())
+                self.assertEqual(self.task.state, state)
+                self.assertFalse(self.task.assigned_agent_id)
+                self.assertEqual((offer.state, offer.outcome), ('closed', 'revoked'))
+                self.assertEqual(offer.agent_id.activity_id, self.ready)
+
+    def test_accept_locks_the_task_before_the_agent(self):
+        locks = []
+        execute = Cursor.execute
+
+        def spy(cursor, query, params=None, log_exceptions=True):
+            if 'pg_advisory_xact_lock' in str(query) and params:
+                locks.append(tuple(params))
+            return execute(cursor, query, params, log_exceptions=log_exceptions)
+
+        with patch.object(Cursor, 'execute', spy):
+            self.offers[0]._accept()
+        self.assertEqual(locks[:2], [
+            (TASK_LOCK_NS, self.task.id), (LOCK_NS, self.offers[0].agent_id.id)])
 
 
 @tagged('post_install', '-at_install')

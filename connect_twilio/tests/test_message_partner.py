@@ -8,6 +8,7 @@ from twilio.rest import Client
 
 from odoo.tests import new_test_user, tagged
 
+from ..models.message import ConnectMessage
 from .common import TwilioTestCommon
 
 
@@ -116,7 +117,7 @@ class TestMessagePartner(TwilioTestCommon):
             'status': 'failed', 'from_number': self.line, 'to_number': self.shared_phone,
             'body': 'hi', 'sender_user': self.env.uid, 'res_model': 'res.partner', 'res_id': self.ann.id})
         with patch.object(type(failed), 'send') as send:
-            failed.action_retry()
+            ConnectMessage.action_retry(failed)
         self.assertEqual(send.call_args.kwargs['recipient'], self.shared_phone)
         self.assertTrue(send.call_args.kwargs['whatsapp'])
 

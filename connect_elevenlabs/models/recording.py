@@ -80,7 +80,11 @@ class Recording(models.Model):
                 # The exception type only: its message may quote the text.
                 logger.error('Transcribe error on recording %s: %s', self.id, type(e).__name__)
                 result['transcription_error'] = type(e).__name__
-            finally:
-                write_result(self.env, lambda: self.exists().write(result))
+
+            def store():
+                if self.exists() and self._takes_transcript():
+                    self.write(result)
+
+            write_result(self.env, store)
         else:
             return super().transcribe_recording(openai_api_key, summary_prompt)

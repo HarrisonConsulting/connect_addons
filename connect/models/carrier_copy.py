@@ -181,12 +181,22 @@ class CarrierCopy(models.AbstractModel):
     def _work_carrier_copy(self):
         """Archive this copy, verify it, then delete it at the carrier."""
         self._ingest_archive_copy()
+        if not self.exists():
+            return
         if self._provider_delete_ready():
             self._delete_at_provider()
         else:
-            # The row leaves the queue, so it cannot starve the batch.
-            # Its owner queues it again once the copy may go.
-            write_result(self.env, self._leave_carrier_queue)
+            write_result(self.env, self._await_provider_delete)
+
+    def _await_provider_delete(self):
+        """Leave the queue, so the row cannot starve the batch, until its owner queues it again."""
+        if not self.exists():
+            return
+        if self._provider_delete_ready():
+            # The copy became ready since it was asked, while still queued.
+            wake_cron(self.env, self._carrier_cron)
+        else:
+            self._leave_carrier_queue()
 
     def _carrier_copy_kept(self, error):
         reason = redact_urls(str(error) or type(error).__name__)

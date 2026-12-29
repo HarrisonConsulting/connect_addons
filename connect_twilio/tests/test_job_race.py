@@ -9,7 +9,8 @@ from psycopg2.errors import SerializationFailure
 from odoo import fields
 from odoo.tests import tagged
 
-from odoo.addons.connect.tests.common_race import RaceCase
+from odoo.addons.connect.tests.common_race import WAV, RaceCase
+from odoo.addons.connect.tools.job import job_transaction
 
 ACCOUNT = 'AC' + 'a' * 32
 
@@ -82,6 +83,24 @@ class TestTwilioJobRace(RaceCase):
             recording = env['connect.recording'].browse(recording_id)
             self.assertFalse(recording.transcript)
             self.assertFalse(recording.transcription_pending)
+
+    def test_audio_withheld_during_the_download_is_not_archived(self):
+        recording_id = self._recording(recording_attachment=False)
+        Recording = type(self.env['connect.recording'])
+
+        def download(_recording):
+            self.arrive()
+            return WAV
+
+        self.during = [lambda env: env['connect.recording'].browse(recording_id).write(
+            {'twilio_audio_state': 'review'})]
+        with self.job() as env, patch.object(Recording, '_archive_mode', return_value='attachment'), \
+                patch.object(Recording, '_archive_available', return_value=False), \
+                patch.object(Recording, '_download_recording_bytes', download), job_transaction(env):
+            self.assertFalse(env['connect.recording'].browse(recording_id)._ingest_archive_copy())
+        self.assertFalse(self.during)
+        with self.committed() as env:
+            self.assertFalse(env['connect.recording'].browse(recording_id).recording_attachment)
 
     def test_a_price_check_neither_blocks_nor_loses_to_a_call_status_callback(self):
         recording_id = self._recording()

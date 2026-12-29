@@ -343,7 +343,7 @@ class Recording(models.Model):
         here reads audio, so a request that rewrites a recording stays fast.
         """
         now = fields.Datetime.now()
-        due = self.browse()
+        due, again = self.browse(), self.browse()
         for rec in self:
             has_spans = bool(rec._redaction_spans())
             if not has_spans and rec._has_unplaced_card_data():
@@ -352,6 +352,8 @@ class Recording(models.Model):
                 continue
             if has_spans and rec.redaction_state != 'pending':
                 due |= rec
+            elif has_spans:
+                again |= rec
             elif not has_spans and rec.redaction_state in ('pending', 'failed'):
                 rec.with_context(recording_redaction=True).write({
                     'redaction_state': 'none',
@@ -365,6 +367,10 @@ class Recording(models.Model):
                 'redaction_attempts': 0,
                 'redaction_next_at': now,
             })
+        if again:
+            # A job that is silencing this recording must meet the new stretch.
+            again.with_context(recording_redaction=True).write({'redaction_next_at': now})
+        if due or again:
             wake_cron(self.env, 'connect.cron_redact_recordings')
 
     def _redaction_copies_current(self):
@@ -406,15 +412,33 @@ class Recording(models.Model):
             if not redacted:
                 write_result(self.env, lambda: rec._redaction_failed(note))
                 continue
-            write_result(self.env, lambda: rec.with_context(recording_redaction=True).write({
-                'recording_attachment': base64.b64encode(redacted),
-                'redaction_note': note[:200],
-            }))
-            rec._refresh_kept_copies()
-            write_result(self.env, lambda: rec._audio_silenced(spans))
+            if write_result(self.env, lambda: rec._store_silenced_audio(redacted, note)):
+                rec._refresh_kept_copies()
+                write_result(self.env, lambda: rec._audio_silenced(spans))
+
+    def _store_silenced_audio(self, redacted, note):
+        """Returns False when the audio went away while it was silenced."""
+        if not self.exists():
+            return False
+        if not (self.recording_attachment or self._takes_audio()):
+            self._redaction_failed('The audio was withheld while it was silenced')
+            return False
+        self.with_context(recording_redaction=True).write({
+            'recording_attachment': base64.b64encode(redacted),
+            'redaction_note': note[:200],
+        })
+        return True
+
+    def _silence_again(self):
+        self.with_context(recording_redaction=True).write({
+            'redaction_state': 'pending', 'redaction_next_at': fields.Datetime.now()})
+        wake_cron(self.env, 'connect.cron_redact_recordings')
 
     def _nothing_to_silence(self):
-        if self._has_unplaced_card_data():
+        if self._redaction_spans():
+            # A stretch arrived since the spans were read.
+            self._silence_again()
+        elif self._has_unplaced_card_data():
             self._redaction_failed(UNPLACED_NOTE)
         elif self.redaction_state != 'none':
             self.with_context(recording_redaction=True).write({
@@ -446,8 +470,7 @@ class Recording(models.Model):
         rec = self.with_context(recording_redaction=True)
         if self._redaction_spans() != spans:
             # A stretch that arrived during the work is not silenced yet.
-            rec.write({'redaction_state': 'pending', 'redaction_next_at': fields.Datetime.now()})
-            wake_cron(self.env, 'connect.cron_redact_recordings')
+            self._silence_again()
         elif self._has_unplaced_card_data():
             self._redaction_failed(UNPLACED_NOTE)
         elif self._redaction_copies_current():
@@ -583,7 +606,7 @@ class Recording(models.Model):
         extension = '.wav' if content.startswith(b'RIFF') else '.mp3'
 
         def store():
-            if self._archive_available():
+            if not self.exists() or self._archive_available() or not self._takes_audio():
                 return False
             self.write({
                 'recording_attachment': base64.b64encode(content),
@@ -1003,6 +1026,10 @@ class Recording(models.Model):
                 self.sudo().unstored_transcription = False
 
         write_result(self.env, store)
+        return True
+
+    def _takes_audio(self):
+        """Whether audio read earlier may still be stored: False once it is withheld or removed."""
         return True
 
     def _takes_transcript(self):

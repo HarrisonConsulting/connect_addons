@@ -84,7 +84,7 @@ class MessageMedia(models.Model):
         extension = mimetypes.guess_extension(content_type) or ''
 
         def store():
-            if self._archive_available():
+            if not self.exists() or self._archive_available():
                 return False
             self.write({
                 'content': base64.b64encode(content),

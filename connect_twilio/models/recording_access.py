@@ -196,6 +196,9 @@ class Recording(models.Model):
             return False
         return self.twilio_audio_state not in BLOCKED and not self.twilio_voicemail and super()._auto_transcribe()
 
+    def _takes_audio(self):
+        return super()._takes_audio() and self.twilio_audio_state not in BLOCKED
+
     def _get_media_src(self, proxy_recordings):
         if self.twilio_audio_state in BLOCKED:
             return ''

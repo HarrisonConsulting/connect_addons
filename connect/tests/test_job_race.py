@@ -177,6 +177,99 @@ class TestTranscriptionRace(RaceCase):
             recording = env['connect.recording'].browse(recording_id)
             self.assertEqual((recording.redaction_state, recording.duration), ('silenced', 41))
 
+    def _await_silencing(self, recording_id):
+        with self.committed() as env:
+            env['connect.recording'].browse(recording_id).with_context(recording_redaction=True).write(
+                {'redaction_state': 'pending'})
+
+    def _silence(self, recording_id):
+        with self.job() as env, job_transaction(env):
+            recording = env['connect.recording'].browse(recording_id)
+            return run_item(env, recording._redact_stored_audio, recording._silencing_raised)
+
+    def test_a_pause_mark_that_arrives_while_there_was_nothing_to_silence_is_kept(self):
+        recording_id = self.committed_recording(transcription_pending=False)
+        self._await_silencing(recording_id)
+        Recording = type(self.env['connect.recording'])
+        read = Recording._redaction_spans
+
+        for arrives_before_read in range(2):
+            # The mark lands after the spans were read: once before the outcome
+            # is written, once within the write itself.
+            reads = []
+
+            def spans(recording):
+                found = read(recording)
+                if recording.id == recording_id:
+                    reads.append(found)
+                    if len(reads) == arrives_before_read + 1:
+                        self.arrive()
+                return found
+
+            def mark(env):
+                recording = env['connect.recording'].browse(recording_id)
+                env['connect.recording.mark'].create({
+                    'call': recording.call.id, 'kind': 'stop', 'occurred_at': recording.start_time})
+
+            with self.committed() as env:
+                recording = env['connect.recording'].browse(recording_id)
+                env['connect.recording.mark'].search([('call', '=', recording.call.id)]).unlink()
+                recording.with_context(recording_redaction=True).write({
+                    'start_time': fields.Datetime.now(), 'redaction_state': 'pending',
+                    'redaction_next_at': fields.Datetime.now() - timedelta(minutes=1)})
+            self.during = [mark]
+            with patch.object(Recording, '_redaction_spans', spans), mute_logger('odoo.sql_db'):
+                self.assertTrue(self._silence(recording_id))
+            self.assertFalse(self.during)
+            with self.committed() as env:
+                recording = env['connect.recording'].browse(recording_id)
+                self.assertTrue(recording._redaction_spans())
+                self.assertEqual(recording.redaction_state, 'pending')
+
+    def test_a_recording_deleted_while_it_is_silenced_stays_deleted(self):
+        recording_id = self.committed_recording(transcription_pending=False)
+        self._await_silencing(recording_id)
+        Recording = type(self.env['connect.recording'])
+
+        def silence(payload, _spans, fill='tone'):
+            self.arrive()
+            return payload + b'silenced'
+
+        self.during = [lambda env: env['connect.recording'].browse(recording_id).unlink()]
+        with patch.object(Recording, '_redaction_spans', return_value=[(0, 500)]), \
+                patch.object(Recording, '_redaction_summary', return_value='Silenced'), \
+                patch('odoo.addons.connect.models.recording.silence_wav_spans', side_effect=silence), \
+                mute_logger('odoo.sql_db'):
+            self.assertTrue(self._silence(recording_id))
+        self.assertFalse(self.during)
+        with self.committed() as env:
+            self.assertFalse(env['connect.recording'].browse(recording_id).exists())
+            self.assertFalse(env['ir.attachment'].search([
+                ('res_model', '=', 'connect.recording'), ('res_id', '=', recording_id),
+                ('res_field', '=', 'recording_attachment')]))
+
+    def test_a_recording_silenced_meanwhile_stays_in_the_carrier_delete_queue(self):
+        recording_id = self.committed_recording(transcription_pending=False, provider_delete_pending=True)
+        self._await_silencing(recording_id)
+        Recording = type(self.env['connect.recording'])
+        ready = Recording._provider_delete_ready
+        answers = []
+
+        def asked(recording):
+            answers.append(ready(recording))
+            self.arrive()
+            return answers[-1]
+
+        self.during = [lambda env: env['connect.recording'].browse(recording_id).with_context(
+            recording_redaction=True).write({'redaction_state': 'silenced'})]
+        with self.job() as env, patch.object(Recording, '_provider_delete_ready', asked), \
+                patch.object(Recording, '_ingest_archive_copy', return_value=False), job_transaction(env):
+            recording = env['connect.recording'].browse(recording_id)
+            self.assertTrue(run_item(env, recording._work_carrier_copy, recording._carrier_copy_kept))
+        self.assertEqual(answers, [False, True])
+        with self.committed() as env:
+            self.assertTrue(env['connect.recording'].browse(recording_id).provider_delete_pending)
+
     def test_a_carrier_delete_outlives_a_callback(self):
         recording_id = self.committed_recording(transcription_pending=False)
         self.during = [self._change(recording_id, duration=41)]

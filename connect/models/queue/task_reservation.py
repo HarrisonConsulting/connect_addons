@@ -610,8 +610,12 @@ class ConnectTaskReservation(models.Model):
         Idempotent guard: only fires when the reservation is still
         `offered`. The reconciler cron is the at-least-once safety net
         for the case where the runner is down.
+
+        The job runs with the rights it was queued with, which may be those of
+        the webhook user, so the queue closes the offer as the system.
         """
         self.ensure_one()
+        self = self.sudo()
         if self.state != 'offered':
             return False
         # If timeout is in the future (clock skew or rescheduling), bail.

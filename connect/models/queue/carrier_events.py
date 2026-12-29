@@ -429,7 +429,8 @@ class ConnectTask(models.Model):
         Returns what `verify_pin_and_rejoin` returns: the task, 'expired' or
         False.
         """
-        result = self.sudo().verify_pin_and_rejoin(pin, caller_number, call_sid=leg_ref)
+        self = self.sudo()
+        result = self.verify_pin_and_rejoin(pin, caller_number, call_sid=leg_ref)
         if isinstance(result, models.BaseModel) and result:
             try:
                 self.env['connect.dispatcher'].dispatch_task(result)

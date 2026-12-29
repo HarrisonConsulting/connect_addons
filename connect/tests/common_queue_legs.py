@@ -20,6 +20,16 @@ QUEUE_LOG = 'odoo.addons.connect.models.queue'
 NEVER_CONNECTED = ('busy', 'no-answer', 'failed', 'canceled')
 
 
+class QueuedJob:
+    """Stands for the queue job of RECORD and notes in JOBS what it would run."""
+
+    def __init__(self, record, jobs):
+        self.record, self.jobs = record, jobs
+
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: self.jobs.append((self.record, name))
+
+
 class QueueLegReports:
     """Mixed into an HttpCase of a carrier module."""
 
@@ -54,6 +64,10 @@ class QueueLegReports:
             'max_dial_attempts': 2, 'overflow_action': self.OVERFLOW})
         self.tool = self.env['connect.tool'].create({'name': 'Leg reports', 'adapter': self.PROVIDER})
         self.actions = []
+        self.jobs = []
+        self.startPatcher(patch.object(
+            type(self.env['connect.task.reservation']), 'with_delay',
+            lambda record, **_options: QueuedJob(record, self.jobs), create=True))
         self.after_commit = []
         self.startPatcher(patch.object(TestCursor, 'commit', self._commit()))
         self.startPatcher(patch.object(
@@ -118,6 +132,8 @@ class QueueLegReports:
         """The leg that rings the agent TASK is offered to. Returns its reservation."""
         reservation = task.reservation_ids.filtered(lambda row: row.state == 'offered')
         self.assertEqual(len(reservation), 1, 'the caller is not offered to an agent')
+        timeouts = [job.env.su for job, name in self.jobs if job == reservation and name == '_maybe_timeout']
+        self.assertEqual(timeouts, [True], 'the offer is not timed out by the system')
         return self._leg(reservation)
 
     def _leg(self, reservation):
@@ -165,6 +181,32 @@ class QueueLegReports:
         self._report(self._ring(task).agent_call_sid, 'busy')
         self._offer_after_commit()
         self.assertEqual(self._ring(waiting).agent_id, self.agents)
+
+    def test_a_hang_up_offers_the_next_caller_and_that_offer_times_out(self):
+        self.queue.max_dial_attempts = 1
+        self.agents = self._agent('legone', 20)
+        ahead, waiting = self._caller(), self._caller()
+        self._ring(ahead)
+        self._report(ahead.caller_sid, 'completed')
+        self.assertEqual(ahead.state, 'abandoned')
+        self._offer_after_commit()
+        offer = self._ring(waiting)
+        self.assertEqual(offer.agent_id, self.agents)
+        self._time_out(offer)
+        self.assertTrue(waiting.hunt_exhausted_at)
+
+    def test_an_offer_timed_out_with_the_rights_of_the_webhook_user_is_closed(self):
+        self.queue.max_dial_attempts = 1
+        self._time_out(self._ring(self._call()))
+
+    def _time_out(self, offer):
+        """Run the timeout job of OFFER as one queued by the webhook user."""
+        offer.timeout_at = fields.Datetime.now() - timedelta(seconds=1)
+        with self.assertNoLogs(QUEUE_LOG, 'ERROR'):
+            offer.with_user(self.env.ref('connect.user_connect_webhook'))._maybe_timeout()
+        self.env.invalidate_all()
+        self.assertEqual((offer.state, offer.outcome), ('closed', 'timed_out'))
+        self.assertEqual(offer.agent_id.activity_id, self.ready)
 
     def test_a_waiting_caller_rings_an_agent_who_becomes_ready_on_their_screen(self):
         self.agents = self._agent('legone', 20)

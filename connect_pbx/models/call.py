@@ -145,7 +145,7 @@ class Call(models.Model):
 
     @api.model
     def _file_voicemail_backlog(self, since):
-        """Queue the voicemails that arrived unfiled. Sends nothing, changes no status."""
+        """File the voicemails that arrived without it: queue, box and status. Sends nothing."""
         calls = self.sudo().with_context(
             tracking_disable=True, mail_notrack=True, mail_create_nolog=True).search([
                 ('voicemail_url', '!=', False), ('create_date', '>=', since),
@@ -156,6 +156,11 @@ class Call(models.Model):
         for call in calls:
             vals = call._voicemail_queue_vals(
                 call.voicemail_sid or recording_sid_from_url(call.voicemail_url), stage)
+            box = call.called_pbx_users.voicemail_box_id
+            if len(box) == 1 and not call.voicemail_box_id:
+                vals['voicemail_box_id'] = box.id
+            if not call.answered_user and call.status not in ('answered', 'voicemail'):
+                vals['status'] = 'voicemail'
             if vals:
                 call.write(vals)
                 filed += 1

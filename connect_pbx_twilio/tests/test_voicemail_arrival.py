@@ -249,7 +249,6 @@ class TestVoicemailBacklog(ConnectTestCase):
         cls.c = cls._vm(URL_A, called, before)
         cls.d = cls._vm('https://api.twilio.com/r/plain.mp3', called, after)
         cls.all = cls.a | cls.b | cls.c | cls.d
-        cls.statuses = {c.id: c.status for c in cls.all}
 
     @classmethod
     def _vm(cls, url, called, created, **kw):
@@ -277,8 +276,19 @@ class TestVoicemailBacklog(ConnectTestCase):
         self.assertFalse(self.c.voicemail_sid)
         self.assertEqual(self.d.voicemail_stage_id, self.stage)
         self.assertFalse(self.d.voicemail_sid)
-        for call in self.all:
-            self.assertEqual(call.status, self.statuses[call.id])
+        for call in self.a | self.b | self.d:
+            self.assertEqual(call.status, 'voicemail')
+        self.assertEqual(self.c.status, 'completed')
+
+    def test_backfill_names_the_box_and_leaves_an_answered_call(self):
+        connect_user = self.user.connect_user or self.env['connect.user'].create({'user': self.user.id})
+        box = connect_user.voicemail_box_id or self.env['connect.voicemail_box'].create({'name': 'Dana'})
+        connect_user.voicemail_box_id = box
+        self.a.called_pbx_users = connect_user
+        self.b.answered_user = self.user
+        self.Call._file_voicemail_backlog(self.CUTOFF)
+        self.assertEqual((self.a.voicemail_box_id, self.a.status), (box, 'voicemail'))
+        self.assertEqual(self.b.status, 'completed')
 
     def test_backfill_sends_nothing(self):
         before = self.env['mail.message'].search_count([('model', '=', 'connect.call')])

@@ -108,6 +108,18 @@ class TestMessagePartner(TwilioTestCommon):
             '(202) 555-0143', 'hi from us', outgoing_callerid=self.line)
         self.assertEqual(sent.to_number, '+12025550143')
 
+    def test_a_failed_whatsapp_text_without_a_registration_can_be_retried(self):
+        """A text recorded before registrations were kept names none."""
+        self.env['connect.whatsapp_sender'].create({'number': self.line, 'status': 'ONLINE'}).sid = 'XE' + '7' * 32
+        failed = self.env['connect.message'].sudo().create({
+            'message_sid': 'SM' + '7' * 32, 'account_sid': self.account_sid, 'message_type': 'WhatsApp',
+            'status': 'failed', 'from_number': self.line, 'to_number': self.shared_phone,
+            'body': 'hi', 'sender_user': self.env.uid, 'res_model': 'res.partner', 'res_id': self.ann.id})
+        with patch.object(type(failed), 'send') as send:
+            failed.action_retry()
+        self.assertEqual(send.call_args.kwargs['recipient'], self.shared_phone)
+        self.assertTrue(send.call_args.kwargs['whatsapp'])
+
     def test_reply_inherits_contact_of_answered_text(self):
         self._send_from(self.ann)
         reply = self._reply()

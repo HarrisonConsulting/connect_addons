@@ -553,7 +553,8 @@ class ConnectMessage(models.Model):
                 raise ValidationError('Open a new composer and choose a new time for this scheduled message.')
             if self.message_type == 'WhatsApp':
                 registration = self.env['connect.whatsapp_sender']._registration(account, self.from_number)
-                if self.sudo().twilio_wa_registration != registration.sid:
+                original = self.sudo().twilio_wa_registration
+                if original and original != registration.sid:
                     raise ValidationError('The WhatsApp sender registration changed. Open a new message.')
             self._check_retry_service()
             # A second RPC must see the retry marker before it can submit.

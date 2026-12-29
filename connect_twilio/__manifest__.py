@@ -46,6 +46,7 @@
         'views/message_content_template_views.xml',
         'wizard/whatsapp_composer_views.xml',
         'wizard/sms_composer_views.xml',
+        'wizard/message_filing_views.xml',
         'data/twiml.xml',
         'data/ir_cron.xml',
         'data/whatsapp_templates.xml',

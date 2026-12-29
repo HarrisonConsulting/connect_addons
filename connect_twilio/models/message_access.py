@@ -1,12 +1,15 @@
 """Document-scoped access to Twilio files and safe conversation matching."""
 
+from datetime import timedelta
+
 from markupsafe import Markup
 
-from odoo import api, fields, models
+from odoo import _, api, fields, models
 from odoo.addons.connect.compat import invalidate_read_access
-from odoo.exceptions import AccessError, MissingError, ValidationError
+from odoo.exceptions import AccessError, MissingError, UserError, ValidationError
 
 from .message_media import STATES
+from .twilio_api import require_admin
 from .whatsapp import is_bsuid, is_phone
 
 ADMIN = 'connect.group_admin'
@@ -18,7 +21,9 @@ class MessageAccess(models.Model):
     twilio_media_ids = fields.One2many('connect.twilio.message.media', 'message_id', groups=ADMIN, copy=False)
     twilio_files = fields.Html('Attachments', compute='_compute_twilio_files', compute_sudo=False)
     twilio_company_id = fields.Many2one('res.company', readonly=True, copy=False, index=True, ondelete='restrict')
-    twilio_unmatched = fields.Boolean('Needs routing review', readonly=True, copy=False)
+    twilio_unmatched = fields.Boolean(
+        'Waiting for an administrator', readonly=True, copy=False,
+        help='Connect could not tell whose text this is. Only Connect administrators see it until it is filed on a record.')
     twilio_received_at = fields.Datetime('Received by Twilio', readonly=True, copy=False)
 
     @api.depends('status', 'account_sid')
@@ -160,6 +165,51 @@ class MessageAccess(models.Model):
             return set(), []
         values['twilio_identity_verified'] = True
         return addresses, history + [('res_id', '!=', False), ('twilio_unmatched', '=', False)]
+
+    def action_twilio_file(self):
+        """Choose the record a received text belongs to."""
+        self.ensure_one()
+        require_admin(self)
+        return {'type': 'ir.actions.act_window', 'name': _('File on a record'), 'view_mode': 'form', 'target': 'new',
+                'res_model': 'connect.twilio.message.filing', 'context': {'default_message_id': self.id}}
+
+    def _twilio_file(self, target):
+        """File a received text on a record: its company, contact and readers follow from there."""
+        self.ensure_one()
+        require_admin(self)
+        message = self.sudo()
+        if not message.account_sid or message.direction != 'incoming' or message.res_id:
+            raise UserError(_('Choose a received text that is not on a record yet.'))
+        target.ensure_one()
+        target.check_access('write')
+        company = target.sudo().company_id if 'company_id' in target else self.env['res.company']
+        if company and company not in self.env.companies:
+            raise AccessError(_('Use a document in an active company.'))
+        number = message.from_number if is_phone(message.from_number) else False
+        message.write({
+            'res_model': target._name, 'res_id': target.id, 'twilio_unmatched': False,
+            'partner': message._message_partner(number, target._name, target.id).id,
+            'twilio_company_id': (company or message.twilio_company_id or self.env.company).id})
+        message._twilio_post()
+
+    def _twilio_tell_held(self):
+        """Tell the Connect administrators that a text waits for them, once a day for each sender."""
+        self.ensure_one()
+        if self.search_count([
+                ('twilio_unmatched', '=', True), ('from_number', '=', self.from_number), ('id', '!=', self.id),
+                ('create_date', '>', fields.Datetime.now() - timedelta(days=1))], limit=1):
+            return
+        admins = self.env.ref(ADMIN).all_user_ids.filtered(
+            lambda user: user.active and self.twilio_company_id in user.company_ids)
+        if admins:
+            link = Markup('<a href="/web#id=%s&amp;model=connect.message&amp;view_type=form">%s</a>') % (
+                self.id, _('Open the text'))
+            # Precedent: /mnt/19/odoo/addons/mail/models/mail_thread.py message_notify
+            self.env['mail.thread'].message_notify(
+                partner_ids=admins.partner_id.ids, subject=_('A text is waiting to be filed'),
+                body=Markup('<p>%s %s</p>') % (
+                    _('Connect received a text and could not tell which record it belongs to. '
+                      'Only administrators see it until it is filed.'), link))
 
     @api.model
     def _twilio_owner(self, model, res_id):

@@ -179,7 +179,7 @@ class ConnectMessage(models.Model):
             if whatsapp:
                 values['message_type'] = 'WhatsApp'
                 inbound_location(messages.env, values, params, False)
-            messages.create(values)
+            messages._twilio_step(sid, 'notice', messages.create(values)._twilio_tell_held)
             return response
         if (rcs and route or whatsapp) and verified and not recovered_at:
             values.update(messages._twilio_buttons(params))
@@ -241,6 +241,8 @@ class ConnectMessage(models.Model):
         if matched and not message.res_id and not opaque:
             messages._twilio_step(sid, 'route', message._twilio_route_inbound)
         message._twilio_post()
+        if message.twilio_unmatched and not recovered_at:
+            messages._twilio_step(sid, 'notice', message._twilio_tell_held)
         return response
 
     @api.model

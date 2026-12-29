@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_twilio_message_filing_form" model="ir.ui.view">
+        <field name="name">connect.twilio.message.filing.form</field>
+        <field name="model">connect.twilio.message.filing</field>
+        <field name="arch" type="xml">
+            <form string="File on a record">
+                <group>
+                    <field name="message_id" invisible="1"/>
+                    <field name="record" required="1" options="{'no_create': True}"/>
+                    <div class="text-muted" colspan="2">
+                        The text appears in the record's history, and the people who may read the record can read it.
+                    </div>
+                </group>
+                <footer>
+                    <button name="action_file" type="object" string="File" class="btn-primary"/>
+                    <button special="cancel" string="Cancel" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

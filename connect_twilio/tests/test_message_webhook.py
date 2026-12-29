@@ -7,6 +7,7 @@ from uuid import uuid4
 from twilio.request_validator import RequestValidator
 
 from odoo import fields
+from odoo.exceptions import AccessError, UserError
 from odoo.tests import HttpCase, new_test_user, tagged
 
 from .common import fixture_number
@@ -327,6 +328,58 @@ class TestMessageWebhook(HttpCase):
         self._text('START', OptOutType='START')
         self.assertEqual(recover(CUSTOMER, hour_ago)[1], 'opt-in')
         self.assertFalse(recover(STRANGER, hour_ago, body='START')[1])
+
+    def _held(self):
+        """A text from a number that contacts of two companies hold."""
+        self.env['res.partner'].create([
+            {'name': 'Holder %s' % company.id, 'phone': STRANGER, 'company_id': company.id}
+            for company in (self.company, self._other_company())])
+        message = self._text('Private words', sender=STRANGER, media=[key('ME')])
+        self.assertTrue(message.twilio_unmatched)
+        return message
+
+    def _user(self, login, group):
+        return new_test_user(self.env, login=login, company_id=self.company.id,
+                             groups='base.group_user,base.group_partner_manager,' + group)
+
+    def test_administrators_are_told_once_that_a_text_is_held(self):
+        admin = self._user('webhook-admin', 'connect.group_admin')
+        notices = [('partner_ids', 'in', admin.partner_id.ids), ('message_type', '=', 'user_notification')]
+        self._text()
+        self.assertFalse(self.env['mail.message'].search(notices))
+        message = self._held()
+        self._text('More private words', sender=STRANGER)
+        notice = self.env['mail.message'].search(notices)
+        self.assertEqual(len(notice), 1)
+        self.assertIn('id=%s&' % message.id, notice.body.replace('&amp;', '&'))
+        self.assertNotIn(self.reader.partner_id, notice.partner_ids)
+        self.assertNotIn('Private words', notice.body)
+        self.assertNotIn(STRANGER, notice.body)
+
+    def test_an_administrator_files_a_held_text(self):
+        admin = self._user('webhook-admin', 'connect.group_admin')
+        message = self._held()
+        self.assertIn(message, self.messages.with_user(admin).search([('twilio_unmatched', '=', True)]))
+        contact = self.env['res.partner'].search([('phone', '=', STRANGER), ('company_id', '=', self.company.id)])
+        action = message.with_user(admin).action_twilio_file()
+        filing = self.env[action['res_model']].with_user(admin).with_context(action['context'])
+        filing.create({'record': 'res.partner,%s' % contact.id}).action_file()
+        self.assertEqual((message.partner, message.res_model, message.res_id, message.twilio_company_id),
+                         (contact, 'res.partner', contact.id, self.company))
+        self.assertTrue(message.with_user(self.reader).has_access('read'))
+        self.assertTrue(message.media_ids.with_user(self.reader).has_access('read'))
+        self.assertEqual(self._posts(message).res_id, contact.id)
+        with self.assertRaises(UserError):
+            filing.create({'record': 'res.partner,%s' % self.partner.id}).action_file()
+
+    def test_only_an_administrator_files_a_text(self):
+        message = self._held()
+        with self.assertRaises(AccessError):
+            message.with_user(self.reader)._twilio_file(self.partner)
+        with self.assertRaises(AccessError):
+            self.env['connect.twilio.message.filing'].with_user(self.reader).create(
+                {'message_id': message.id, 'record': 'res.partner,%s' % self.partner.id})
+        self.assertTrue(message.twilio_unmatched)
 
     def test_a_replayed_webhook_changes_nothing(self):
         sid, media = key('MM'), [key('ME')]

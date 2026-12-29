@@ -475,7 +475,7 @@ class TestCatalog(TwilioTestCommon):
         self.settings.action_twilio_compare_route()
         self._apply_route()
         self.assertEqual(self.api.changes[1][2], {
-            'SmsUrl': 'https://site.example.org/twilio/webhook/message#e=ashburn', 'SmsMethod': 'POST'})
+            'SmsUrl': 'https://site.example.org/twilio/webhook/message#e=ashburn&rp=ct,rt,5xx&rc=2', 'SmsMethod': 'POST'})
 
     def test_number_sms_fallback_does_not_change_voice(self):
         number = self._select_number()
@@ -489,7 +489,7 @@ class TestCatalog(TwilioTestCommon):
         self.settings.action_twilio_compare_route()
         self._apply_route()
         self.assertEqual(self.api.changes[-1][2]['SmsFallbackUrl'],
-                         'https://backup.example.org/odoo/twilio/webhook/message#e=ashburn')
+                         'https://backup.example.org/odoo/twilio/webhook/message#e=ashburn&rp=ct,rt,5xx&rc=2')
         self.assertEqual(self.api.changes[-1][2]['SmsFallbackMethod'], 'POST')
         self.assertEqual(number.message_fallback_url, self.api.changes[-1][2]['SmsFallbackUrl'])
         self.assertFalse(number.voice_fallback_url)
@@ -530,7 +530,7 @@ class TestCatalog(TwilioTestCommon):
         self.assertNotIn('hidden', self.settings.twilio_route_preview)
         self._apply_route()
         self.assertEqual(self.api.changes[0][2], {'webhook': {
-            'callback_url': 'https://site.example.org/twilio/webhook/message#e=ashburn',
+            'callback_url': 'https://site.example.org/twilio/webhook/message#e=ashburn&rp=ct,rt,5xx&rc=2',
             'callback_method': 'POST', 'status_callback_method': 'POST',
             'status_callback_url': 'https://site.example.org/twilio/webhook/message_status#e=ashburn'}})
         self.settings.twilio_route_kind = 'application'

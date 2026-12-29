@@ -5,7 +5,7 @@ from odoo import fields, models, api
 
 from odoo.addons.connect.models.settings import debug
 
-from .twilio_api import message_fallback
+from .twilio_api import RETRY, message_fallback
 
 
 class Number(models.Model):
@@ -62,11 +62,11 @@ class Number(models.Model):
             ):
                 rec.message_url = urljoin(
                     api_url,
-                    'twilio/webhook/message#e={}'.format(edge),
+                    'twilio/webhook/message#e={}'.format(edge) + RETRY,
                 )
                 rec.message_fallback_url = urljoin(
                     sms_backup.rstrip('/') + '/',
-                    'twilio/webhook/message#e={}'.format(edge),
+                    'twilio/webhook/message#e={}'.format(edge) + RETRY,
                 ) if sms_backup else ''
             else:
                 rec.message_url = ''

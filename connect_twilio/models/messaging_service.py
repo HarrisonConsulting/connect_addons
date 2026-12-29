@@ -8,7 +8,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from .catalog import ADMIN, REVIEW_LIFETIME, check_rows, review_values
 from .routing import shown
 from .twilio_api import (
-    account_sid, callback_url, message_fallback, messaging_client, paid_request, read_pages,
+    account_sid, callback_url, message_callback, message_fallback, messaging_client, paid_request, read_pages,
     request, require_admin, revision, valid_sid, validate_origin, verified_callbacks,
 )
 
@@ -316,7 +316,7 @@ class MessagingService(models.Model):
         url_key, method_key = prefix + 'fallback_url', prefix + 'fallback_method'
         base = message_fallback(self.env)
         if base:
-            wanted[url_key] = callback_url(self.env, 'message', base=base)
+            wanted[url_key] = message_callback(self.env, base=base)
             wanted[method_key] = 'POST'
         elif old:
             host = shown(url_key, old)
@@ -332,7 +332,7 @@ class MessagingService(models.Model):
         if self.inbound_mode != 'keep':
             data['use_inbound_webhook_on_number'] = self.inbound_mode == 'number'
         if self.inbound_mode == 'connect':
-            data.update(inbound_request_url=callback_url(self.env, 'message'), inbound_method='POST')
+            data.update(inbound_request_url=message_callback(self.env), inbound_method='POST')
             note = self._message_fallback(data, row.fallback_url)
         if self.publish_status:
             data['status_callback'] = callback_url(self.env, 'message_status')

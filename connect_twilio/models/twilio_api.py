@@ -30,6 +30,10 @@ def account_sid(env):
     return sid
 
 
+# Connection overrides Twilio reads from the fragment of a webhook URL: repeat twice after a timeout or a 5xx answer.
+RETRY = '&rp=ct,rt,5xx&rc=2'
+
+
 def message_fallback(env):
     settings = env['connect.settings']
     return settings.get_param('twilio_message_fallback_url') or settings.get_param('api_fallback_url')
@@ -44,6 +48,11 @@ def callback_url(env, path, *, edge=True, base=None):
     if edge:
         url += '#e=' + (settings.get_param('twilio_edge') or 'ashburn')
     return url
+
+
+def message_callback(env, base=None):
+    """Where Twilio delivers texts. It repeats a delivery Odoo could not take, which by default it does not."""
+    return callback_url(env, 'message', base=base) + RETRY
 
 
 def verified_callbacks(env):

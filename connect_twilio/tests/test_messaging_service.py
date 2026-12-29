@@ -330,7 +330,8 @@ class TestMessagingService(ServiceCommon):
         service = self.api.changes[-1][2]
         for kind, prefix in ((short, 'Sms'), (service, '')):
             self.assertEqual(kind[prefix + 'FallbackMethod'], 'POST')
-            self.assertEqual(kind[prefix + 'FallbackUrl'], 'https://backup.example.org/twilio/webhook/message#e=ashburn')
+            self.assertEqual(kind[prefix + 'FallbackUrl'],
+                             'https://backup.example.org/twilio/webhook/message#e=ashburn&rp=ct,rt,5xx&rc=2')
         self.assertNotIn('StatusCallback', service)
 
     def test_fallback_is_validated_scoped_and_reset_when_switching_accounts(self):

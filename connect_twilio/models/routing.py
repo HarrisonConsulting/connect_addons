@@ -8,7 +8,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from .catalog import ADMIN, check_review, review_values
 from .sms_region import KINDS as SMS_REGIONS, REGIONS, SmsRegion
 from .twilio_api import (
-    JsonPayload, account_sid, callback_url, message_fallback, messaging_client, request, require_admin,
+    JsonPayload, account_sid, callback_url, message_callback, message_fallback, messaging_client, request, require_admin,
     revision, sms_client, valid_sid, verified_callbacks,
 )
 from .whatsapp import is_phone
@@ -108,9 +108,9 @@ class RouteChange:
         if self.kind == 'sms':
             if row.sms_application_sid or not capabilities.get('sms'):
                 raise ValidationError('Use an SMS-capable number without an assigned SMS application.')
-            self.wanted = {'sms_url': callback_url(self.env, 'message'), 'sms_method': 'POST'}
+            self.wanted = {'sms_url': message_callback(self.env), 'sms_method': 'POST'}
             if self.fallback:
-                self.wanted.update(sms_fallback_url=callback_url(self.env, 'message', base=self.fallback),
+                self.wanted.update(sms_fallback_url=message_callback(self.env, base=self.fallback),
                                    sms_fallback_method='POST')
             elif row.sms_fallback_url:
                 raise ValidationError('Review the existing SMS fallback at %s. Configure the Twilio messaging '
@@ -169,7 +169,7 @@ class RouteChange:
             original = row.configuration or {}
         else:
             original = row.webhook or {}
-            self.wanted = {'callback_url': callback_url(self.env, 'message'), 'callback_method': 'POST',
+            self.wanted = {'callback_url': message_callback(self.env), 'callback_method': 'POST',
                            'status_callback_url': callback_url(self.env, 'message_status'),
                            'status_callback_method': 'POST'}
         if not isinstance(original, dict):

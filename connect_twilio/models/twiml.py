@@ -15,7 +15,8 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.models.settings import debug
 
 from .twilio_api import (
-    account_sid, callback_url, message_fallback, read_pages, reload_form, request, require_admin, valid_sid, verified_callbacks,
+    account_sid, callback_url, message_callback, message_fallback, read_pages, reload_form, request, require_admin,
+    valid_sid, verified_callbacks,
 )
 
 logger = logging.getLogger(__name__)
@@ -142,8 +143,8 @@ class TwiML(models.Model):
         if self.twilio_manage_sms:
             sms_backup = message_fallback(self.env)
             values.update(
-                sms_url=callback_url(self.env, 'message'), sms_method='POST',
-                sms_fallback_url=callback_url(self.env, 'message', base=sms_backup) if sms_backup else '',
+                sms_url=message_callback(self.env), sms_method='POST',
+                sms_fallback_url=message_callback(self.env, base=sms_backup) if sms_backup else '',
                 sms_fallback_method='POST', message_status_callback=callback_url(self.env, 'message_status'))
         for field, mode in [('voice_caller_id_lookup', self.twilio_caller_lookup),
                             ('public_application_connect_enabled', self.twilio_public_connect)]:

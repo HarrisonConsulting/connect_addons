@@ -8,6 +8,7 @@ from odoo import _, models, fields, api
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.models import Constraint
 
+from .twilio_api import RETRY
 from .whatsapp import address, is_bsuid, is_phone
 
 
@@ -103,7 +104,7 @@ class ConnectWhatsappSender(models.Model):
         api_url = self.env['connect.settings'].get_param('api_url')
         edge = self.env['connect.settings'].get_param('twilio_edge')
         for rec in self:
-            rec.callback_url = urljoin(api_url, f'twilio/webhook/message#e={edge}')
+            rec.callback_url = urljoin(api_url, f'twilio/webhook/message#e={edge}{RETRY}')
             rec.status_callback_url = urljoin(api_url, f'twilio/webhook/message_status#e={edge}')
 
     @api.model

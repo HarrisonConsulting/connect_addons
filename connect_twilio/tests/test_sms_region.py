@@ -16,6 +16,7 @@ SHORT_PATH = '/v3/ShortCodes/IE/44220'
 PHONE_API = PREFIX + '/IncomingPhoneNumbers/' + PN + '.json'
 SHORT_API = PREFIX + '/SMS/ShortCodes/' + SC + '.json'
 CALLBACK = 'https://site.example.org/twilio/webhook/message#e='
+RETRY = '&rp=ct,rt,5xx&rc=2'
 
 
 class SmsRegionHTTP(RegionalHTTP):
@@ -28,7 +29,7 @@ class SmsRegionHTTP(RegionalHTTP):
         self.regional = {}
         for region, edge in (('us1', 'ashburn'), ('ie1', 'dublin')):
             for uri, row in ((PHONE_API, self.phone), (SHORT_API, self.short)):
-                self.regional[region, uri] = dict(row, sms_url=CALLBACK + edge, sms_method='POST')
+                self.regional[region, uri] = dict(row, sms_url=CALLBACK + edge + RETRY, sms_method='POST')
         self.pooled = None
         self.fail_after = False
         self.bad_voice = False
@@ -128,7 +129,7 @@ class TestSmsRegion(ServiceCommon):
         self.assertNotIn('private_value', self.settings.twilio_route_preview)
         self.assertIn('private.example.org', self.settings.twilio_route_preview)
         self.publish()
-        self.assertEqual(self.api.changes, [('POST', SHORT_API, {'SmsUrl': CALLBACK + 'dublin', 'SmsMethod': 'POST'})])
+        self.assertEqual(self.api.changes, [('POST', SHORT_API, {'SmsUrl': CALLBACK + 'dublin' + RETRY, 'SmsMethod': 'POST'})])
         self.assertEqual(self.api.hosts[-1], IE_API)
         self.assertFalse(self.api.routes)
         self.settings.twilio_route_sms_step = 'region'
@@ -146,7 +147,7 @@ class TestSmsRegion(ServiceCommon):
         target.update(account_sid=ACCOUNT)
         self.assertTrue(self.compare())
         self.publish()
-        self.assertEqual(self.api.changes, [('POST', PHONE_API, {'SmsUrl': CALLBACK + 'dublin'})])
+        self.assertEqual(self.api.changes, [('POST', PHONE_API, {'SmsUrl': CALLBACK + 'dublin' + RETRY})])
         self.assertFalse(self.api.routes)
 
     def test_bound_region_and_credential_lifecycle(self):

@@ -7,7 +7,8 @@ from odoo.exceptions import UserError, ValidationError
 from twilio.rest.routes.v3.iso_country_code import IsoCountryCodeList
 
 from .twilio_api import (
-    account_sid, callback_url, message_fallback, messaging_client, paid_request, request, require_us1, revision, valid_sid,
+    RETRY, account_sid, callback_url, message_fallback, messaging_client, paid_request, request, require_us1, revision,
+    valid_sid,
 )
 from .whatsapp import is_phone
 
@@ -103,7 +104,7 @@ class SmsRegion:
         edge = 'dublin' if self.target == 'ie1' else self.settings.twilio_edge or 'ashburn'
 
         def destination(base=None):
-            return callback_url(self.env, 'message', edge=False, base=base) + '#e=' + edge
+            return callback_url(self.env, 'message', edge=False, base=base) + '#e=' + edge + RETRY
 
         wanted = {'sms_url': destination(), 'sms_method': 'POST'}
         fallback = message_fallback(self.env)

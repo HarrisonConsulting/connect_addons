@@ -9,7 +9,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from .catalog import check_rows
 from .messaging_service import MEMBER, SERVICE, changes, verify
 from .routing import shown
-from .twilio_api import callback_url, paid_request, read_pages, request, require_admin, valid_sid
+from .twilio_api import message_callback, paid_request, read_pages, request, require_admin, valid_sid
 
 KINDS = [('phone', 'Phone number'), ('short', 'Short code'), ('channel', 'Channel'),
          ('alpha', 'Alphanumeric sender'), ('destination', 'Alphanumeric by country')]
@@ -208,7 +208,7 @@ class ServicePool(models.Model):
             self._routing_allowed()
             if not row.use_inbound_webhook_on_number:
                 raise ValidationError('Choose a short code on a service using individual sender webhooks.')
-            wanted = {'sms_url': callback_url(self.env, 'message'), 'sms_method': 'POST'}
+            wanted = {'sms_url': message_callback(self.env), 'sms_method': 'POST'}
             if self.short_current_api:
                 wanted['api_version'] = '2010-04-01'
             elif old.api_version and old.api_version != '2010-04-01':

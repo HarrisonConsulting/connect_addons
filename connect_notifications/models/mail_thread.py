@@ -1,6 +1,7 @@
 import logging
 
 from odoo import models
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 
 _logger = logging.getLogger(__name__)
 
@@ -20,6 +21,7 @@ class MailThread(models.AbstractModel):
             with self.env.cr.savepoint():
                 self.env['connect.notification.text']._queue_for_message(
                     self, message, msg_vals or {}, recipients_data)
-        except Exception:  # noqa: BLE001 - a text must never break posting
+        except Exception as error:  # noqa: BLE001 - a text must never break posting
+            reraise_if_concurrency_retry(error)
             _logger.exception('Could not queue notification texts for %s', self._name)
         return recipients_data

@@ -7,6 +7,7 @@ import uuid
 
 from odoo import api, fields, models
 
+from ..tools.concurrency import reraise_if_concurrency_retry
 from ..tools.contact_contract import CHANNELS, COMMITMENT_KEY_PARAM, commitment, normalize_destination
 
 _logger = logging.getLogger(__name__)
@@ -122,8 +123,8 @@ class ContactRevocation(models.Model):
     def _record_intake(self, company, source, external_id, sender, line_e164, channel, text):
         """Record an inbound message that revokes, restores or holds contact.
 
-        Runs in a savepoint and never raises, so intake cannot break the
-        inbound handler. Returns the row, or an empty recordset.
+        Runs in a savepoint and raises only a concurrent write, which replays
+        the inbound request, so intake cannot break the handler. Returns the row, or an empty recordset.
         """
         classifier, keyword = classify(text)
         if classifier in ('other', 'help'):
@@ -153,7 +154,8 @@ class ContactRevocation(models.Model):
                     'dnc_marketing': classifier == 'revoke',
                     'text_sha256': hashlib.sha256((text or '').encode()).hexdigest(),
                 }])
-        except Exception:
+        except Exception as error:
+            reraise_if_concurrency_retry(error)
             _logger.exception('Contact revocation from %s could not be recorded.', source)
             return self.browse()
 

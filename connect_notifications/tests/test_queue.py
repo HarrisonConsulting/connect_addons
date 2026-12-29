@@ -1,4 +1,7 @@
+from unittest.mock import patch
+
 from markupsafe import Markup
+from psycopg2.errors import SerializationFailure
 
 from odoo.tests import tagged
 
@@ -10,6 +13,11 @@ class TestQueue(NotificationTextCase):
 
     def _follow(self, *users):
         self.partner.message_subscribe(partner_ids=[u.partner_id.id for u in users])
+
+    def test_a_conflict_while_queuing_reaches_the_request(self):
+        with patch.object(type(self.Text), '_queue_for_message', side_effect=SerializationFailure()), \
+                self.assertRaises(SerializationFailure):
+            self._post(self.partner)
 
     def test_never_queues_nothing(self):
         bob = self._user('bob', connect_notify_text='never',

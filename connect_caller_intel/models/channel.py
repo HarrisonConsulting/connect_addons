@@ -3,6 +3,8 @@ from datetime import timedelta
 
 from odoo import api, fields, models
 
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
+
 from ..services import heuristics, numbering, stir
 from .reputation import ATTESTATIONS
 
@@ -73,12 +75,14 @@ class ConnectChannel(models.Model):
         try:
             with self.env.cr.savepoint():
                 result = self._caller_intel_assess(evidence)
-        except Exception:
+        except Exception as error:
+            reraise_if_concurrency_retry(error)
             _logger.warning('Caller intel ingest failed for channel %s', self.id, exc_info=True)
             return False
         try:
             self._caller_intel_notify(result)
-        except Exception:
+        except Exception as error:
+            reraise_if_concurrency_retry(error)
             _logger.warning('Caller intel notification failed for channel %s', self.id, exc_info=True)
         return result
 
@@ -237,5 +241,6 @@ class ConnectChannel(models.Model):
         try:
             with self.env.cr.savepoint():
                 rep.sudo()._enqueue_stale_sources()
-        except Exception:
+        except Exception as error:
+            reraise_if_concurrency_retry(error)
             _logger.warning('Caller intel enqueue failed for %s', rep.e164, exc_info=True)

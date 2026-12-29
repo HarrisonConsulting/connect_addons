@@ -5,6 +5,8 @@ from markupsafe import Markup, escape
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
+
 from ..services import heuristics, numbering
 from .reputation import ATTESTATIONS
 
@@ -127,7 +129,8 @@ class ConnectCall(models.Model):
             try:
                 with self.env.cr.savepoint():
                     self.browse(call_id)._caller_intel_copy_snapshot(channel)
-            except Exception:
+            except Exception as error:
+                reraise_if_concurrency_retry(error)
                 _logger.warning('Caller intel snapshot failed for call %s', call_id, exc_info=True)
         return call_id
 
@@ -241,7 +244,8 @@ class ConnectCall(models.Model):
                 line = obj._caller_intel_missed_line()
                 if line:
                     kwargs['body'] = Markup('%s<br/>%s') % (escape(kwargs.get('body') or ''), line)
-            except Exception:
+            except Exception as error:
+                reraise_if_concurrency_retry(error)
                 _logger.warning('Caller intel missed-call enrichment failed', exc_info=True)
         return super().register_call_post_message(obj, **kwargs)
 

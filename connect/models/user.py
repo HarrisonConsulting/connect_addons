@@ -273,6 +273,15 @@ class User(models.Model):
         return {'token': False}
 
     @api.model
+    def _can_issue_client_token(self):
+        """Whether the current user may be given a browser phone credential.
+
+        A module that lets other people use the phone widens this for them.
+        """
+        user = self.env.user
+        return user.has_group('connect.group_user') or user.has_group('connect.group_admin')
+
+    @api.model
     def _softphone_scripts(self):
         """URLs of the scripts a page loads before it registers the current
         user's softphone outside the backend phone, which loads its

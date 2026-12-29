@@ -694,13 +694,7 @@ class User(models.Model):
         if self._get_phone_provider() != 'twilio':
             return super().get_client_token(nonce)
         try:
-            has_user_group = self.env.user.has_group(
-                'connect.group_user'
-            )
-            has_admin_group = self.env.user.has_group(
-                'connect.group_admin'
-            )
-            if not (has_user_group or has_admin_group):
+            if not self._can_issue_client_token():
                 return {'token': False}
             user = self.search(
                 [('user', '=', self.env.user.id)]

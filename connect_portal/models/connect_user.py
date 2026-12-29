@@ -63,10 +63,10 @@ class ConnectUser(models.Model):
 
     @api.model
     def _can_issue_client_token(self):
-        """Widen Twilio token issuance to portal agents.
-
-        One issuance path, one source of truth: portal agents mint a device
-        token through the same ``get_client_token`` internal agents use.
-        """
-        return super()._can_issue_client_token() or self.env.user.has_group(
-            'connect_portal.group_connect_portal_agent')
+        """Also a portal agent whose agent and telephony records are in use."""
+        user = self.env.user
+        return super()._can_issue_client_token() or bool(
+            user.active and user.has_group('connect_portal.group_connect_portal_agent')
+            and self.env['connect.agent'].sudo().search_count([
+                ('user_id', '=', user.id), ('is_portal', '=', True),
+                ('connect_user_id.active', '=', True)], limit=1))

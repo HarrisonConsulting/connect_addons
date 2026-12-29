@@ -7,6 +7,8 @@ access gate, the is_portal flag, the branched group assignment, the widened
 token predicate, and record-rule isolation between portal agents.
 """
 
+from unittest.mock import patch
+
 from odoo import Command
 from odoo.exceptions import AccessError
 from odoo.tests import TransactionCase, tagged
@@ -43,13 +45,15 @@ class TestPortalFoundation(TransactionCase):
 
     @classmethod
     def _make_agent(cls, user, username):
-        """Create a connect.user (auto-makes a voicemail box) + connect.agent."""
+        """Create a connect.user with a voicemail box of their own + connect.agent."""
         cuser = cls.env['connect.user'].with_context(no_twilio_create=True).create({
             'username': username,
             'domain': cls.domain.id,
             'user': user.id,
             'sip_enabled': False,
             'client_enabled': True,
+            'voicemail_box_id': cls.env['connect.voicemail_box'].create({
+                'name': user.name, 'member_ids': [Command.set(user.ids)]}).id,
         })
         agent = cls.env['connect.agent'].create({
             'connect_user_id': cuser.id,
@@ -140,8 +144,30 @@ class TestPortalFoundation(TransactionCase):
         self.assertTrue(
             ConnectUser.with_user(self.user_a)._can_issue_client_token())
         plain = self._make_portal_user('Plain Portal 2', 'plain2@example.com')
-        self.assertFalse(
-            ConnectUser.with_user(plain)._can_issue_client_token())
+        grouped = self._make_portal_user('Group Only', 'grouponly@example.com')
+        grouped.group_ids += self.portal_group
+        self.agent_b.connect_user_id.active = False
+        for user in (plain, grouped, self.user_b, self.env.ref('base.public_user')):
+            with self.subTest(login=user.login):
+                self.assertFalse(ConnectUser.with_user(user)._can_issue_client_token())
+
+    def test_only_a_portal_agent_in_use_is_given_a_twilio_token(self):
+        settings = self.env['connect.settings'].sudo()
+        for name, value in (('account_sid', 'AC' + '0' * 32), ('twilio_api_key', 'SK' + '0' * 32),
+                            ('twilio_api_secret', 'secret')):
+            settings.set_param(name, value)
+        self.startPatcher(patch.object(
+            type(self.env['connect.user']), '_get_phone_provider', return_value='twilio'))
+        self.agent_b.connect_user_id.active = False
+        plain = self._make_portal_user('Plain Portal 3', 'plain3@example.com')
+
+        def token(user):
+            return self.env['connect.user'].with_user(user).sudo().get_client_token()['token']
+
+        self.assertTrue(token(self.user_a))
+        for user in (plain, self.user_b, self.env.ref('base.public_user')):
+            with self.subTest(login=user.login):
+                self.assertFalse(token(user))
 
     # ------------------------------------------------------------------
     # Record-rule isolation

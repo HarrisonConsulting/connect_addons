@@ -129,7 +129,9 @@ class FreeSwitchGateway(models.Model):
             for line in (gw.inbound_ips or '').splitlines():
                 ip = line.strip()
                 if ip:
-                    result.append({'ip': ip, 'gateway': gw.name})
+                    # FreeSWITCH ignores an address without a mask.
+                    network = ipaddress.ip_network(ip, strict=False)
+                    result.append({'ip': str(network), 'gateway': gw.name})
         return result
 
     def generate_sofia_gateway_xml(self):

@@ -150,3 +150,14 @@ class TestGatewaySofiaReload(TransactionCase):
             self.env.cr.postcommit.run()
         self.assertIn(("sofia", "profile external start"), calls)
         self.assertIn(("reloadacl", ""), calls)
+
+    def test_an_inbound_address_without_a_mask_is_one_host(self):
+        _calls, patcher = self._patch_api("Invalid Profile!")
+        with patcher:
+            gateway = self.Gateway.create({
+                "name": "gw5", "proxy": "sip.example.com",
+                "inbound_ips": "212.51.140.20\n185.3.68.0/24\n\n2001:db8::1"})
+            self.env.cr.postcommit.run()
+        self.assertEqual(
+            [entry["ip"] for entry in self.Gateway._get_all_acl_ips() if entry["gateway"] == gateway.name],
+            ["212.51.140.20/32", "185.3.68.0/24", "2001:db8::1/128"])

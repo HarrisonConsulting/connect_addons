@@ -19,6 +19,8 @@ class MediaCase(TransactionCase):
         settings = self.env['connect.settings'].sudo()
         settings.set_param('recording_storage', 'odoo_filestore')
         settings.set_param('delete_provider_media', True)
+        # A copy of a production database is neutralized, and then no copy is queued.
+        self.env['ir.config_parameter'].sudo().set_param('database.is_neutralized', False)
         self.events = []
         self.deleted = []
         self.owned = True
@@ -166,7 +168,8 @@ class TestMessageMedia(MediaCase):
         media = self._media(content=base64.b64encode(PNG))
         self.env.flush_all()
         attachments = self.env['ir.attachment'].sudo().search([
-            ('res_model', '=', 'connect.message.media'), ('res_id', '=', media.id)])
+            ('res_model', '=', 'connect.message.media'), ('res_id', '=', media.id),
+            ('res_field', '=', 'content')])
         self.assertTrue(attachments)
         self.message.unlink()
         self.assertFalse(media.exists())

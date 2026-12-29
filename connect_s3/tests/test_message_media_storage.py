@@ -74,16 +74,6 @@ class TestS3MessageMedia(TransactionCase):
         self.env.cr.postcommit.run()
         self.client.delete_object.assert_called_once_with(Bucket='test-media', Key=key)
 
-    def test_rolled_back_unlink_keeps_the_s3_object(self):
-        self.media._ingest_archive_copy()
-        key = self.media.s3_key
-        self.env.cr.commit()
-        self.message.unlink()
-        self.env.cr.rollback()
-        self.env.cr.postcommit.run()
-        self.client.delete_object.assert_not_called()
-        self.assertIn(key, self.stored)
-
     def test_unlink_without_permission_leaves_the_object(self):
         self.media._ingest_archive_copy()
         user = self.env['res.users'].create({

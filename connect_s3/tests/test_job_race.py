@@ -84,3 +84,27 @@ class TestStorageRace(RaceCase):
         self.assertFalse(self.during)
         key = client.upload_fileobj.call_args.args[2]
         client.delete_object.assert_called_once_with(Bucket='bucket', Key=key)
+
+    def test_rolled_back_unlink_keeps_the_s3_object(self):
+        with self.committed() as env:
+            message_id = env['connect.message'].create({
+                'message_sid': 'SM' + self.tag, 'from_number': '+15550100', 'to_number': '+15550101',
+                'body': 'photo', 'num_media': 1}).id
+            media_id = env['connect.message.media'].create({
+                'message_id': message_id, 'content_type': 'image/png', 's3_key': 'media/' + self.tag}).id
+        client = MagicMock()
+        settings = SimpleNamespace(s3_bucket='bucket', get_s3_client=lambda: client)
+        Media = type(self.env['connect.message.media'])
+        with patch.object(Media, '_s3_settings', return_value=settings):
+            try:
+                with self.job() as env:
+                    env['connect.message'].browse(message_id).unlink()
+                    env.cr.rollback()
+                    env.cr.commit()
+                client.delete_object.assert_not_called()
+                with self.committed() as env:
+                    self.assertEqual(env['connect.message.media'].browse(media_id).s3_key, 'media/' + self.tag)
+            finally:
+                with self.committed() as env:
+                    env['connect.message'].browse(message_id).unlink()
+        client.delete_object.assert_called_once_with(Bucket='bucket', Key='media/' + self.tag)

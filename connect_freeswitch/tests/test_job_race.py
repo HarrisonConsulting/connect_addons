@@ -148,7 +148,12 @@ class TestVoicemailsWritten(RaceCase):
     def _assert_written(self, count):
         self.assert_route()
         self.assertEqual(len(self.recording_ids), count)
-        self.assertEqual(self.transcriber.audio.transcriptions.create.call_count, count)
+        # The voicemail text is taken from the recording and not asked for again.
+        with self.committed() as env:
+            calls = env['connect.recording'].browse(self.recording_ids).call.ids
+        for call_id in calls:
+            self.assertTrue(self.voicemail_text(call_id))
+        self.assertEqual(self.times_sent(), count)
         with self.committed() as env:
             for recording in env['connect.recording'].browse(self.recording_ids):
                 self.assertIn(SAID, recording.transcript or '')

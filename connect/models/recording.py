@@ -1361,12 +1361,9 @@ class Recording(models.Model):
         if self.env.context.get('skip_transcription'):
             recs = super().create(vals_list)
         else:
-            transcript_calls = self.env['connect.settings'].sudo().get_param('transcript_calls')
             recs = super(Recording, self.with_context(
                 mail_create_nosubscribe=True, mail_create_nolog=True)).create(vals_list)
-            settings = self.env['connect.settings'].sudo()
-            if transcript_calls or (
-                    self._card_guard_enabled() and settings.get_param('card_guard_scan_all')):
+            if self._transcription_wanted():
                 # Defer transcription to _cron_transcribe_recordings. Running
                 # the Whisper + GPT round trip inline blocked the provider
                 # webhook that created the recording (timeout -> retry ->
@@ -1381,6 +1378,13 @@ class Recording(models.Model):
         recs._mark_redaction_pending()
         recs._queue_provider_delete()
         return recs
+
+    @api.model
+    def _transcription_wanted(self):
+        """True when every new recording is transcribed, for its text or to find card data."""
+        settings = self.env['connect.settings'].sudo()
+        return bool(settings.get_param('transcript_calls') or (
+            self._card_guard_enabled() and settings.get_param('card_guard_scan_all')))
 
     def _auto_transcribe(self):
         """Provider policy can further restrict the global opt-in."""

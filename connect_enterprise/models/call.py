@@ -1,6 +1,7 @@
 import logging
 import os
 import re
+from contextlib import nullcontext
 
 from odoo import api, fields, models
 
@@ -8,15 +9,22 @@ from ..tools import speech_presence
 
 from odoo.addons.connect.models.media_fetch import TransientMediaError
 from odoo.addons.connect.models.recording import MAX_TRANSCRIPTION_ATTEMPTS
+from odoo.addons.connect.tools.job import job_transaction, write_result
 from odoo.addons.queue_job.exception import RetryableJobError
 from odoo.addons.queue_job.job import identity_exact
 
 logger = logging.getLogger(__name__)
 
+
+class RecordingQueued(TransientMediaError):
+    """The recording behind the voicemail is still queued for its own transcription."""
+
 # The address get_attachment_media_url gives a voicemail one of our recordings holds.
 OWN_RECORDING_URL = re.compile(r'^/connect/recording/([0-9]+)$')
 
 DEFAULT_TRANSCRIPTION_MODEL = 'whisper-1'
+# Seconds before a voicemail first looks again for the transcript of its recording.
+RECORDING_WAIT = 10
 
 TRANSCRIPTION_STATES = [
     ('pending', 'Waiting for transcription'),
@@ -115,15 +123,21 @@ class Call(models.Model):
             [('uuid', '=', self.env.context.get('job_uuid'))], limit=1)
         attempts = job.retry
         retry = bool(job) and attempts + 1 < job.max_retries
+        # A job that may commit stores the text apart from the request that made it.
+        own = job_transaction(self.env) if job.job_function_id.allow_commit else nullcontext()
         try:
-            call.transcribe_voicemail(retry_transient=retry)
+            with own:
+                call.transcribe_voicemail(retry_transient=retry)
         except Exception as error:
             recording = self.env['connect.recording']
             if not (retry and recording._is_transient_error(error)):
                 raise
+            delay = recording._transcription_retry_delay(attempts)
+            if isinstance(error, RecordingQueued) and not attempts:
+                delay = RECORDING_WAIT
             raise RetryableJobError(
                 'Voicemail transcription of call {} met {}'.format(call.id, type(error).__name__),
-                seconds=recording._transcription_retry_delay(attempts)) from error
+                seconds=delay) from error
 
     def action_transcribe(self):
         """Extend to handle voicemail transcription and summary."""
@@ -167,6 +181,24 @@ class Call(models.Model):
             self.summary = result['summary']
             logger.info("Generated voicemail summary for call %s", self.id)
 
+    def _is_voicemail_audio(self, recording):
+        """True when RECORDING holds the audio of this voicemail.
+
+        A carrier may report one message twice, as the voicemail and as a
+        recording of the call.
+        """
+        self.ensure_one()
+        return bool(self.voicemail_url) and (
+            recording == self.voicemail_recording_id
+            or bool(recording.media_url) and recording.media_url == self.voicemail_url
+            or bool(recording.sid) and recording.sid == self.voicemail_sid)
+
+    def _voicemail_recording(self):
+        """The recording behind this voicemail, linked to it or reported beside it."""
+        self.ensure_one()
+        call = self.sudo()
+        return call.voicemail_recording_id or call.recording_ids.filtered(call._is_voicemail_audio)[:1]
+
     def _recording_transcript(self):
         """The transcript the recording behind this voicemail already holds.
 
@@ -174,7 +206,7 @@ class Call(models.Model):
         the call.
         """
         self.ensure_one()
-        recording = self.sudo().voicemail_recording_id
+        recording = self._voicemail_recording()
         if recording:
             return '' if recording.transcription_error else recording.transcript or ''
         own = OWN_RECORDING_URL.match(self.voicemail_url or '')
@@ -193,15 +225,15 @@ class Call(models.Model):
         self.ensure_one()
         kept = self._recording_transcript()
         if kept:
-            self.write({
+            self._store_voicemail_outcome({
                 **{name: False for name in VOICEMAIL_OUTCOME_FIELDS},
                 'voicemail_transcript': kept,
                 'voicemail_transcription_state': 'transcribed',
                 'voicemail_transcription_date': fields.Datetime.now(),
             })
             return
-        if retry_transient and self.sudo().voicemail_recording_id.transcription_pending:
-            raise TransientMediaError('The recording behind the voicemail is queued for transcription')
+        if retry_transient and self._voicemail_recording().transcription_pending:
+            raise RecordingQueued('The recording behind the voicemail is queued for transcription')
         client = self.env['connect.settings'].get_openai_client()
         if not client:
             self._write_voicemail_outcome(None, None, 'OpenAI client not configured')
@@ -273,4 +305,31 @@ class Call(models.Model):
             evidence['connect_suppressed_text'] = masked['transcript']
         values['voicemail_transcription_date'] = fields.Datetime.now()
         values['voicemail_transcription_route'] = route
-        self.write(values)
+        self._store_voicemail_outcome(values)
+
+    def _store_voicemail_outcome(self, values):
+        """Write VALUES, again when a concurrent write refuses them, unless the voicemail was replaced."""
+        self.ensure_one()
+        url = self.voicemail_url
+
+        def write():
+            call = self.exists()
+            if not call or call.voicemail_url != url:
+                return
+            call.write(values)
+            call._silence_voicemail_recording()
+
+        write_result(self.env, write)
+
+    def _silence_voicemail_recording(self):
+        """Transcribe the recording as well when the voicemail holds card data.
+
+        Its own transcription is what finds the seconds to silence.
+        """
+        self.ensure_one()
+        recording = self._voicemail_recording()
+        if (self.voicemail_card_data and recording and not recording.transcription_pending
+                and not recording.transcription_error and recording._transcription_wanted()
+                and recording._auto_transcribe()):
+            recording.transcription_pending = True
+            recording._wake_transcription()

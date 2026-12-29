@@ -97,6 +97,87 @@ class TestVoiceTelJobRace(RaceCase):
 
 
 @tagged('post_install', '-at_install')
+class TestVoiceTelVoicemail(RaceCase):
+    """VoiceML reports one message as a voicemail and as a recording of the call."""
+
+    PARAMS = {'transcript_calls': True, 'voicetel_voicemail_announce': False, 'voicetel_fetch_call_prices': False}
+
+    def setUp(self):
+        super().setUp()
+        with self.committed() as env:
+            call = env['connect.call'].create(self.call_values())
+            env['connect.channel'].create({
+                'call': call.id, 'sid': self.tag, 'status': 'in-progress', 'technical_direction': 'inbound'})
+            self.call_id = call.id
+        self.startPatcher(patch.object(
+            type(self.env['connect.recording']), '_voicetel_fetch_media', return_value=(WAV, 'audio/wav')))
+        self.startPatcher(patch.object(type(self.env['connect.call']), '_store_voicemail_as_attachment'))
+
+    def _params(self):
+        host = self.env['connect.settings']._voicetel_api_host()
+        return {'RecordingSid': 'RE' + self.tag, 'CallSid': self.tag, 'RecordingDuration': '23',
+                'RecordingStatus': 'completed', 'RecordingUrl': 'https://%s/Recordings/%s' % (host, self.tag)}
+
+    def _voicemail(self, env):
+        env['connect.call'].on_voicetel_vm_recording_status(self._params())
+
+    def _recording(self, env):
+        env['connect.recording'].on_voicetel_recording_status(self._params())
+
+    def _call_status(self, env):
+        env['connect.call'].on_call_status({
+            'CallSid': self.tag, 'From': '+15550100', 'To': '+15550101', 'Direction': 'inbound',
+            'CallStatus': 'completed', 'CallDuration': '23'})
+
+    def _deliver(self, *callbacks):
+        for callback in callbacks:
+            with self.committed() as env:
+                callback(env)
+
+    def _write_recording(self):
+        with self.committed() as env:
+            ours = env['connect.recording'].search([('call', '=', self.call_id)]).ids
+        with self.job() as env, self.only(ours):
+            env['connect.recording']._cron_transcribe_recordings()
+
+    def test_a_recording_reported_first_is_sent_once(self):
+        self._deliver(self._recording, self._voicemail)
+        if hasattr(type(self.env['connect.call']), '_transcribe_voicemail_job'):
+            self.assertFalse(self.voicemail_text(self.call_id), 'the voicemail did not wait for its recording')
+        self._write_recording()
+        self.assertTrue(self.voicemail_text(self.call_id))
+        self.assert_voicemail_sent_once(self.call_id)
+
+    def test_a_voicemail_reported_first_is_sent_once(self):
+        self._deliver(self._voicemail, self._recording)
+        self.assertTrue(self.voicemail_text(self.call_id))
+        self._write_recording()
+        self.assert_voicemail_sent_once(self.call_id)
+
+    def test_a_recording_reported_during_the_work_is_not_sent_as_well(self):
+        self._deliver(self._voicemail)
+        self.during = [self._recording]
+        self.assertTrue(self.voicemail_text(self.call_id))
+        self._write_recording()
+        self.assert_voicemail_sent_once(self.call_id)
+
+    def test_a_call_status_during_the_work_does_not_send_it_again(self):
+        self._deliver(self._voicemail)
+        self.during = [self._call_status]
+        self.assertTrue(self.voicemail_text(self.call_id))
+        self.assert_voicemail_sent_once(self.call_id)
+        with self.committed() as env:
+            self.assertEqual(env['connect.call'].browse(self.call_id).duration, 23)
+
+
+@tagged('post_install', '-at_install')
+class TestVoiceTelVoicemailAlone(TestVoiceTelVoicemail):
+
+    ALONE = True
+    allow_inherited_tests_method = True
+
+
+@tagged('post_install', '-at_install')
 class TestVoiceTelJobRaceAlone(TestVoiceTelJobRace):
 
     ALONE = True

@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """A voicemail held by a recording is transcribed by a queued job that survives an outage."""
+from tempfile import NamedTemporaryFile
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -35,6 +36,9 @@ class TestVoicemailFromRecording(TransactionCase):
         self.client.audio.transcriptions.with_raw_response.create.return_value = _raw('call me back')
         self.startPatcher(patch.object(
             type(settings), 'get_openai_client', autospec=True, return_value=self.client))
+        # The job commits its result; a test cursor must not.
+        self.startPatcher(patch.object(
+            self.registry['ir.cron'], '_commit_progress', return_value=float('inf')))
         Recording = type(self.env['connect.recording'])
         # The audio lives only in an archive behind the media seam.
         self.startPatcher(patch.object(
@@ -172,3 +176,41 @@ class TestVoicemailFromRecording(TransactionCase):
             usage=None)
         self.call.action_transcribe()
         self.assertEqual(self.call.voicemail_transcript, 'from the button')
+
+    def _reported_twice(self):
+        """A voicemail the carrier also reports as a recording of the call, the voicemail first."""
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('transcript_calls', True)
+        url = 'https://carrier.test/message'
+        self.recording.unlink()
+        self.call.write({'voicemail_url': url, 'voicemail_recording_id': False})
+        audio = self.startPatcher(patch.object(
+            type(self.call), '_download_voicemail_audio', autospec=True))
+        audio.side_effect = lambda call: self._audio()
+        return self.env['connect.recording'].create(
+            {'status': 'completed', 'call': self.call.id, 'media_url': url})
+
+    @staticmethod
+    def _audio():
+        with NamedTemporaryFile(delete=False, suffix='.wav') as file:
+            file.write(b'RIFF')
+        return file.name
+
+    def test_a_recording_that_repeats_the_voicemail_is_not_queued(self):
+        recording = self._reported_twice()
+        self.assertFalse(recording.transcription_pending)
+        self._job()._transcribe_voicemail_job()
+        self.assertEqual(self.call.voicemail_transcript, 'call me back')
+        self.assertFalse(recording.transcription_pending)
+        other = self.env['connect.recording'].create(
+            {'status': 'completed', 'call': self.call.id, 'media_url': 'https://carrier.test/other'})
+        self.assertTrue(other.transcription_pending)
+
+    def test_a_recording_that_repeats_card_data_is_queued_to_be_silenced(self):
+        recording = self._reported_twice()
+        self.client.audio.transcriptions.with_raw_response.create.return_value = _raw(
+            'my card is 4111 1111 1111 1111')
+        with self.assertLogs('odoo.addons.connect.models.recording', 'WARNING'):
+            self._job()._transcribe_voicemail_job()
+        self.assertTrue(self.call.voicemail_card_data)
+        self.assertTrue(recording.transcription_pending)

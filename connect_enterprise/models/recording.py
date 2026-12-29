@@ -5,6 +5,16 @@ from odoo.addons.connect.models.settings import debug
 class Recording(models.Model):
     _inherit = 'connect.recording'
 
+    def _auto_transcribe(self):
+        """A recording that repeats a voicemail is not sent when the voicemail is.
+
+        One that holds card data is sent all the same, to find what to silence.
+        """
+        call = self.sudo().call
+        sent = (call.voicemail_transcription_state not in (False, 'failed')
+                and not call.voicemail_card_data and call._is_voicemail_audio(self))
+        return not sent and super()._auto_transcribe()
+
     def get_transcript(self, fail_silently=False):
         self.ensure_one()
         # First check if the call matches the transcription rules.

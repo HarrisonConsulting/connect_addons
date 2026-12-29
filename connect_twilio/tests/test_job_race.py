@@ -36,13 +36,15 @@ class TestTwilioJobRace(RaceCase):
                 'twilio_audio_state': 'available', 'status': 'processing',
                 'media_url': 'https://api.twilio.com/%s' % self.audio}, **values))
 
-    def _recording_status(self, env):
+    def _recording_status(self, env, voicemail=False):
         row = SimpleNamespace(
             account_sid=ACCOUNT, sid=self.audio, call_sid=self.leg, conference_sid=None, status='completed',
-            source='DialVerb', error_code=None, duration='23', start_time=None, price=None, price_unit=None,
+            source='RecordVerb' if voicemail else 'DialVerb', error_code=None, duration='23', start_time=None, price=None, price_unit=None,
             channels=2, encryption_details=None, media_url='https://api.twilio.com/%s' % self.audio)
         with patch.object(type(env['connect.recording']), '_twilio_fetch_audio', return_value=row):
-            self.assertTrue(env['connect.recording'].on_recording_status({
+            handler = env['connect.call'].on_vm_recording_status if voicemail else \
+                env['connect.recording'].on_recording_status
+            self.assertTrue(handler({
                 'AccountSid': ACCOUNT, 'RecordingSid': self.audio, 'CallSid': self.leg,
                 'RecordingStatus': 'completed'}))
 
@@ -73,6 +75,25 @@ class TestTwilioJobRace(RaceCase):
         self.assert_transcribed(recording_id)
         with self.committed() as env:
             self.assertEqual(env['connect.recording'].browse(recording_id).call.status, 'completed')
+
+    def test_a_voicemail_is_sent_once_when_a_call_status_arrives_during_the_work(self):
+        with self.committed() as env:
+            call = env['connect.call'].create(self.call_values())
+            env['connect.channel'].create({
+                'call': call.id, 'sid': self.leg, 'status': 'in-progress', 'technical_direction': 'inbound',
+                'twilio_account_sid': ACCOUNT})
+            call_id = call.id
+        with patch.object(type(self.env['connect.call']), '_store_voicemail_as_attachment'):
+            for _delivery in range(2):
+                with self.committed() as env:
+                    self._recording_status(env, voicemail=True)
+        self.during = [self._call_status]
+        with self.committed() as env:
+            ours = env['connect.recording'].search([('call', '=', call_id)]).ids
+        self.assertTrue(self.voicemail_text(call_id))
+        with self.job() as env, self.only(ours):
+            env['connect.recording']._cron_transcribe_recordings()
+        self.assert_voicemail_sent_once(call_id)
 
     def test_audio_withheld_during_the_work_keeps_the_transcript_out(self):
         recording_id = self._recording()

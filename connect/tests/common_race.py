@@ -7,6 +7,7 @@ stands for the request runs the callback on a second connection and commits it.
 import base64
 from contextlib import contextmanager
 from datetime import timedelta
+from tempfile import NamedTemporaryFile
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
@@ -49,6 +50,8 @@ class RaceCase(TransactionCase):
         self.during = []
         self.transcriber = MagicMock()
         self.transcriber.audio.transcriptions.create.side_effect = self._transcribe
+        # The voicemail text asks for the raw response of the same service.
+        self.transcriber.audio.transcriptions.with_raw_response.create.side_effect = self._transcribe_raw
         self.transcriber.chat.completions.create.return_value = SimpleNamespace(
             choices=[SimpleNamespace(message=SimpleNamespace(content='A visit on Tuesday.'))], usage=None)
         self.startPatcher(patch.object(Settings, 'get_openai_client', return_value=self.transcriber))
@@ -71,7 +74,8 @@ class RaceCase(TransactionCase):
     def _leave_out_overrides(self, name):
         classes = type(self.env[name])._model_classes__
         for index, cls in enumerate(classes):
-            if cls._name != name or cls._module.startswith('connect'):
+            # A plain Python base of the model carries no name.
+            if getattr(cls, '_name', None) != name or cls._module.startswith('connect'):
                 continue
             for attribute, value in list(vars(cls).items()):
                 if callable(value) and not attribute.startswith('__') and any(
@@ -132,6 +136,60 @@ class RaceCase(TransactionCase):
         self.arrive()
         return SimpleNamespace(
             segments=[SimpleNamespace(text=SAID, start=0.0, end=4.0)], words=[], text=SAID, duration=4.0)
+
+    def _transcribe_raw(self, **_kwargs):
+        answer = self._transcribe()
+        return SimpleNamespace(headers={}, parse=lambda: answer)
+
+    def times_sent(self):
+        """How often audio went to the transcriber, whichever job sent it."""
+        audio = self.transcriber.audio.transcriptions
+        return audio.create.call_count + audio.with_raw_response.create.call_count
+
+    def voicemail_text(self, call_id):
+        """Run the queued job that writes the text of the call's voicemail, as a queue worker does.
+
+        Returns False when the job asks to be run again later. Without the
+        add-on that has this job there is nothing to do.
+        """
+        if not hasattr(type(self.env['connect.call']), '_transcribe_voicemail_job'):
+            return True
+        from odoo.addons.queue_job.exception import RetryableJobError
+        from odoo.addons.queue_job.job import Job
+
+        def audio(_call):
+            with NamedTemporaryFile(delete=False, suffix='.wav') as file:
+                file.write(WAV)
+            return file.name
+
+        with self.committed() as env:
+            job = Job(env['connect.call'].browse(call_id)._transcribe_voicemail_job, max_retries=8)
+            job.store()
+            uuid = job.uuid
+        try:
+            with self.job() as env, patch.object(
+                    type(env['connect.call']), '_download_voicemail_audio', audio):
+                call = env['connect.call'].browse(call_id)
+                try:
+                    call.with_context(job_uuid=uuid)._transcribe_voicemail_job()
+                except RetryableJobError:
+                    env.cr.rollback()
+                    return False
+            return True
+        finally:
+            with self.committed() as env:
+                env.cr.execute('DELETE FROM queue_job WHERE uuid = %s', [uuid])
+
+    def assert_voicemail_sent_once(self, call_id):
+        self.assertEqual(self.times_sent(), 1)
+        self.assertFalse(self.during, 'the callback never arrived')
+        with self.committed() as env:
+            call = env['connect.call'].browse(call_id)
+            if 'voicemail_transcription_state' in call._fields:
+                self.assertEqual(call.voicemail_transcription_state, 'transcribed')
+                self.assertIn(SAID, call.voicemail_transcript)
+            else:
+                self.assertIn(SAID, call.transcript)
 
     def call_values(self):
         return {'direction': 'incoming', 'status': 'in-progress',
@@ -239,7 +297,7 @@ class RaceCase(TransactionCase):
             self.assertIn(SAID, recording.call.transcript or '')
             self.assertFalse(recording.transcription_pending)
             self.assertFalse(recording.transcription_error)
-        self.assertEqual(self.transcriber.audio.transcriptions.create.call_count, times)
+        self.assertEqual(self.times_sent(), times)
         self.assertFalse(self.during, 'the callback never arrived')
         self.assert_route()
 

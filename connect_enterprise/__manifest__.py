@@ -1,7 +1,7 @@
 # -*- encoding: utf-8 -*-
 {
     'name': 'Connect Enterprise',
-    'version': '19.0.1.4.4',
+    'version': '19.0.1.4.5',
     'author': 'Oduist, Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
     'license': 'Other proprietary',
@@ -13,6 +13,8 @@
         # Security
         'security/admin.xml',
         'security/user.xml',
+        # Data
+        'data/queue_job_data.xml',
         # Views
         'views/message.xml',
         'views/settings.xml',

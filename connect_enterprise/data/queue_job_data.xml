@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <!-- The finished text is stored in short transactions of its own, so a
+         concurrent write repeats the store and not the paid request. -->
+    <record id="job_function_transcribe_voicemail" model="queue.job.function">
+        <field name="model_id" ref="connect.model_connect_call"/>
+        <field name="method">_transcribe_voicemail_job</field>
+        <field name="allow_commit" eval="True"/>
+    </record>
+</odoo>

@@ -115,6 +115,11 @@ class Settings(models.Model):
         string="Fetch VoiceTel Call Prices",
         help="Fetch call prices from the VoiceML API after call completion."
     )
+    voicetel_voicemail_announce = fields.Boolean(
+        string='Announce New Voicemails',
+        help='Tell people of a voicemail left through VoiceTel: on screen, the people '
+             'called and the members of its voicemail box; by email, the people called who '
+             'have Voicemail to Email on. Off, voicemails are only listed under Voicemails.')
 
     @api.model
     def _voicetel_api_url(self):

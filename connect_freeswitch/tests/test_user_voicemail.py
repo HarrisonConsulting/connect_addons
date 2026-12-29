@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 """FreeSWITCH user voicemail fallback tests."""
 import base64
+import io
+import wave
 from unittest.mock import patch
 
-from odoo.tests import tagged
+from odoo.tests import new_test_user, tagged
 from odoo.tests.common import HttpCase, TransactionCase
 
 from .common import FsTestCommon
@@ -156,6 +158,67 @@ class TestVoicemailWebhook(HttpCase):
         self.assertEqual(call.voicemail_duration, 12)
         self.assertIn('fa-envelope-o', call.voicemail_icon)
         self.assertIn('/connect/voicemail/%d' % call.id, call.voicemail_widget)
+
+    def _leave(self, uuid, user, sample, **values):
+        """One voicemail for `user` through the upload FreeSWITCH makes, a second of `sample`."""
+        audio = io.BytesIO()
+        with wave.open(audio, 'wb') as writer:
+            writer.setparams((1, 2, 8000, 0, 'NONE', 'not compressed'))
+            writer.writeframes(sample * 8000)
+        call = self.env['connect.call'].create({
+            'caller': '+15550001111', 'called': '9102', 'status': 'no-answer', 'direction': 'incoming',
+            'called_users': [(6, 0, user.ids)], **values})
+        self.env['connect.channel'].create({
+            'sid': uuid, 'call': call.id, 'caller': '+15550001111', 'called': '9102',
+            'status': 'no-answer', 'technical_direction': 'inbound'})
+        with patch.object(type(self.env['mail.template']), 'send_mail', return_value=False) as send, \
+                patch.object(type(self.env['bus.bus']), '_sendone', autospec=True) as bus:
+            reply = self.opener.put(self.base_url() + '/freeswitch/webhook/voicemail/%s/%s.wav' % (
+                self._token(), uuid), data=audio.getvalue())
+        self.assertEqual(reply.status_code, 200)
+        call.invalidate_recordset()
+        self.assertTrue(call.voicemail_url)
+        self.told = {item.args[1] for item in bus.call_args_list if item.args[2] == 'voicemail_new'}
+        return call, send
+
+    def test_a_voicemail_is_filed_and_announced_only_when_asked(self):
+        if 'connect.voicemail_box' not in self.env:
+            self.skipTest('Requires Connect PBX')
+        user = new_test_user(self.env, login='fs-voicemail', email='fs-voicemail@example.com',
+                             groups='base.group_user,connect.group_user')
+        agent = self.env['connect.user'].with_context(no_twilio_create=True).create({'user': user.id})
+        self.assertTrue(agent.voicemail_email_enabled)
+        companies = self.env['res.company'].search([])
+        companies.email = 'office@example.com'
+        settings = self.env['connect.settings'].sudo()
+        self.assertFalse(settings.get_param('freeswitch_voicemail_announce'))
+        loud, quiet = b'\x00\x20', b'\x00\x00'
+        member, stranger = (new_test_user(self.env, login=login, groups='base.group_user,connect.group_user')
+                            for login in ('fs-member', 'fs-stranger'))
+        box = {'voicemail_box_id': self.env['connect.voicemail_box'].create(
+            {'name': 'Main line', 'member_ids': [(6, 0, member.ids)]}).id}
+        call, send = self._leave('vm-off', user, loud, **box)
+        send.assert_not_called()
+        self.assertFalse(self.told)
+        self.assertTrue(call.voicemail_stage_id)
+        self.assertEqual((call.voicemail_assignee_ids, call.status), (user, 'voicemail'))
+        self.assertFalse(self.env['mail.notification'].search([('res_partner_id', '=', user.partner_id.id)]))
+        settings.set_param('freeswitch_voicemail_announce', True)
+        call, send = self._leave('vm-on', user, loud, **box)
+        self.assertEqual(self.told, {'connect_actions_%d' % person.id for person in (user, member)})
+        self.assertEqual(send.call_count, 1)
+        self.assertFalse(send.call_args.kwargs['force_send'])
+        self.assertEqual(send.call_args.kwargs['email_values'], {
+            'email_to': user.email, 'email_from': 'office@example.com'})
+        call, send = self._leave('vm-silent', user, quiet, **box)
+        send.assert_not_called()
+        self.assertFalse(self.told)
+        self.assertTrue(call.voicemail_stage_id)
+        companies.email = False
+        with self.assertLogs('odoo.addons.connect_pbx.models.call', 'WARNING') as logs:
+            call, send = self._leave('vm-no-sender', user, loud)
+        send.assert_not_called()
+        self.assertIn('no email address to send from', logs.output[0])
 
 
 @tagged('post_install', '-at_install', 'connect_freeswitch', 'voicemail')

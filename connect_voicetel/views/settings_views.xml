@@ -22,6 +22,14 @@
                                 <group string="Calls">
                                     <field name="voicetel_fetch_call_prices"/>
                                 </group>
+                                <group string="Voicemail">
+                                    <field name="voicetel_voicemail_announce"/>
+                                    <div colspan="2" class="text-muted">
+                                        When this is on, each new VoiceTel voicemail is shown on screen to the people called and
+                                        the members of its box, and emailed to the people called who have Voicemail to
+                                        Email on. When it is off, nobody is told: voicemails are only listed under Voicemails.
+                                    </div>
+                                </group>
                             </group>
                         </page>
                         <page name="voicetel_api" string="Account">

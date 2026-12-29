@@ -110,6 +110,13 @@ class Settings(models.Model):
              "afterwards. Visible only to administrators.",
     )
 
+    freeswitch_voicemail_announce = fields.Boolean(
+        string="Announce New Voicemails",
+        help="Tell people of a voicemail left through FreeSWITCH: on screen, the people "
+             "called and the members of its voicemail box; by email, the people called who "
+             "have Voicemail to Email on. Off, voicemails are only listed under Voicemails.",
+    )
+
     # Status fields (populated by check_freeswitch_status button)
     freeswitch_status = fields.Char(string="Server Status", readonly=True,
         help='Server status FreeSWITCH last reported.')

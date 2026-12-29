@@ -122,19 +122,22 @@ class Call(models.Model):
             vals['voicemail_assignee_ids'] = [Command.set(self.called_users.ids)]
         return vals
 
-    def _on_voicemail_arrival(self, recording_sid=False):
-        super()._on_voicemail_arrival(recording_sid)
+    def _on_voicemail_arrival(self, recording_sid=False, *, announce='now'):
+        super()._on_voicemail_arrival(recording_sid, announce=announce)
         self.ensure_one()
         vals = self._voicemail_queue_vals(recording_sid, self._first_voicemail_stage())
         if not self.answered_user and self.status != 'answered':
             vals['status'] = 'voicemail'
         if vals:
             self.write(vals)
-        for step in ('_notify_voicemail_new', '_store_voicemail_if_configured',
-                     '_send_voicemail_email'):
+        steps = [('_store_voicemail_if_configured', {})]
+        if announce:
+            steps = [('_notify_voicemail_new', {}), *steps,
+                     ('_send_voicemail_email', {'queue': announce == 'queue'})]
+        for step, options in steps:
             try:
                 with self.env.cr.savepoint():
-                    getattr(self, step)()
+                    getattr(self, step)(**options)
             except Exception:
                 _logger.exception('Voicemail %s failed for call %s', step, self.id)
 
@@ -221,8 +224,11 @@ class Call(models.Model):
             return '/web/content/{}?download=false'.format(self.voicemail_attachment_id.id)
         return self.voicemail_url
 
-    def _send_voicemail_email(self):
-        """Email the users who were called, when they have voicemail email on."""
+    def _send_voicemail_email(self, queue=False):
+        """Email the users who were called, when they have voicemail email on.
+
+        With `queue` the mail queue sends it, so a slow mail server holds nothing up here.
+        """
         self.ensure_one()
         if not self.voicemail_url:
             return
@@ -233,17 +239,27 @@ class Call(models.Model):
         url = self._get_voicemail_listen_url()
         if url and url.startswith('/'):
             url = self.get_base_url() + url
+        queued = False
         for user in self.called_users.sudo():
             if not user.email or not user.connect_user.voicemail_email_enabled:
+                continue
+            sender = self.env.company.email or user.company_id.email
+            if not sender:
+                _logger.warning(
+                    'Voicemail %s was not emailed: company "%s" has no email address to send from. '
+                    'Set one in Settings, Companies.', self.id, user.company_id.name)
                 continue
             template.sudo().with_context(voicemail_listen_url=url).send_mail(
                 self.id,
                 email_layout_xmlid='mail.mail_notification_layout',
-                force_send=True,
+                force_send=not queue,
                 email_values={
                     'email_to': user.email,
-                    'email_from': self.env.company.email or 'noreply@example.com',
+                    'email_from': sender,
                 })
+            queued = queue
+        if queued:
+            self.env.ref('mail.ir_cron_mail_scheduler_action').sudo()._trigger()
 
     def process_call_event(self, channel, error_data=None):
         call_id = super().process_call_event(channel, error_data)

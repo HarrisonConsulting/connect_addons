@@ -370,8 +370,12 @@ class Call(models.Model):
                 rec.recording = False
                 rec.recording_widget = ''
 
-    def _on_voicemail_arrival(self, recording_sid=False):
-        """Hook called once when a voicemail left on this call can be played."""
+    def _on_voicemail_arrival(self, recording_sid=False, *, announce='now'):
+        """Hook called once when a voicemail left on this call can be played.
+
+        `announce` says how people are told, on screen and by email: 'now',
+        'queue' to leave the email to the mail queue, or False to tell nobody.
+        """
 
     def _get_voicemail_widget(self):
         proxy_recordings = self.env['connect.settings'].sudo().get_param('proxy_recordings')

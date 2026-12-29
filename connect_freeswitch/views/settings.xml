@@ -29,6 +29,14 @@
                                     <field name="freeswitch_xmlrpc_host"
                                            placeholder="fs.example.com"/>
                                 </group>
+                                <group string="Voicemail">
+                                    <field name="freeswitch_voicemail_announce"/>
+                                    <div colspan="2" class="text-muted">
+                                        When this is on, each new FreeSWITCH voicemail is shown on screen to the people called and
+                                        the members of its box, and emailed to the people called who have Voicemail to
+                                        Email on. When it is off, nobody is told: voicemails are only listed under Voicemails.
+                                    </div>
+                                </group>
                             </group>
                             <group>
                                 <group string="Status">

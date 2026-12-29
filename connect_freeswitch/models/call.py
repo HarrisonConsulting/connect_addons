@@ -1,5 +1,9 @@
+import base64
+import io
 import logging
 import re
+import wave
+from array import array
 from contextlib import contextmanager
 from odoo import fields, models, api, _
 from odoo.exceptions import UserError
@@ -7,6 +11,9 @@ from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 
 logger = logging.getLogger(__name__)
+
+# The loudest sample of a line nobody speaks on stays under 1% of full scale.
+SILENCE_PEAK = 328
 
 # FreeSWITCH hangup causes → connect call statuses
 HANGUP_CAUSE_MAP = {
@@ -24,6 +31,22 @@ HANGUP_CAUSE_MAP = {
     'INVALID_NUMBER_FORMAT': 'failed',
     'NORMAL_UNSPECIFIED': 'completed',
 }
+
+
+def has_sound(audio):
+    """False for a wav nobody could have spoken in. One we cannot measure counts as sound."""
+    try:
+        with wave.open(io.BytesIO(audio)) as reader:
+            width, frames = reader.getsampwidth(), reader.readframes(reader.getnframes())
+    except (wave.Error, EOFError):
+        return True
+    if not frames:
+        # A long file whose header gives no length was still recorded.
+        return len(audio) > 4096
+    if width != 2:
+        return True
+    samples = array('h', frames[:len(frames) // 2 * 2])
+    return max(max(samples), -min(samples)) >= SILENCE_PEAK
 
 
 class Call(models.Model):
@@ -327,7 +350,10 @@ class Call(models.Model):
             'voicemail_duration': recording.duration or 0,
         })
         if not heard:
-            self._on_voicemail_arrival(recording.sid)
+            wanted = self.env['connect.settings'].sudo().get_param('freeswitch_voicemail_announce')
+            # The call is locked here, so the mail queue sends the email.
+            announce = 'queue' if wanted and has_sound(base64.b64decode(recording.recording_attachment)) else False
+            self._on_voicemail_arrival(recording.sid, announce=announce)
 
     @api.model
     def _cdr_technical_direction(self, cdr_data):

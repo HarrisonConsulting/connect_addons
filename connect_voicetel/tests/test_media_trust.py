@@ -77,4 +77,21 @@ class TestVoicemail(TransactionCase):
         with patch.object(type(call), '_on_voicemail_arrival') as arrival:
             for _delivery in range(2):
                 self.assertTrue(self.env['connect.call'].sudo().on_voicetel_vm_recording_status(params))
-        arrival.assert_called_once_with('RE-voicemail-fixture')
+        arrival.assert_called_once_with('RE-voicemail-fixture', announce=False)
+
+    def test_a_voicemail_is_announced_only_when_asked_and_not_empty(self):
+        settings = self.env['connect.settings'].sudo()
+        for asked, seconds, announce in ((False, '3', False), (True, '3', 'queue'), (True, '0', False)):
+            sid = 'CA-voicemail-%s-%s' % (asked, seconds)
+            settings.set_param('voicetel_voicemail_announce', asked)
+            call = self.env['connect.call'].create({
+                'caller': '+15550001111', 'called': '+15550002222', 'status': 'no-answer', 'direction': 'incoming'})
+            self.env['connect.channel'].create({
+                'sid': sid, 'call': call.id, 'caller': '+15550001111', 'called': '+15550002222',
+                'status': 'no-answer', 'technical_direction': 'inbound'})
+            with self.subTest(asked=asked, seconds=seconds), \
+                    patch.object(type(call), '_on_voicemail_arrival') as arrival:
+                self.env['connect.call'].sudo().on_voicetel_vm_recording_status({
+                    'CallSid': sid, 'RecordingSid': 'RE-fixture', 'RecordingDuration': seconds,
+                    'RecordingUrl': 'https://%s/rec/%s.wav' % (settings._voicetel_api_host(), sid)})
+                arrival.assert_called_once_with('RE-fixture', announce=announce)

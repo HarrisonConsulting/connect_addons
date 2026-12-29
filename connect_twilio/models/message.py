@@ -156,8 +156,7 @@ class ConnectMessage(models.Model):
         count = str(params.get('NumMedia', 0))
         count = min(int(count), MAX_FILES) if count.isdecimal() and len(count) <= 3 else 0
         values = self.get_receive_message_values(dict(params, NumMedia=count))
-        # Never render an untrusted callback URL or retain a signed CDN link.
-        values.update(media_url=False, media_content_type=False, twilio_company_id=messages.env.company.id,
+        values.update(twilio_company_id=messages.env.company.id,
                       twilio_service_name=route.friendly_name if route else False,
                       twilio_verified_arrival=bool(verified and not recovered_at),
                       twilio_received_at=recovered_at or fields.Datetime.now())

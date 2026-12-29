@@ -24,6 +24,9 @@ from odoo.addons.connect.tools import carrier as neutral
 
 PROVIDER = 'stand-in'
 
+# A test waiting for a lock its own process holds fails within this time.
+LOCK_TIMEOUT = "SET LOCAL lock_timeout = '10s'"
+
 
 def make_agents(env, tag):
     """Two agents, each with an Odoo user of their own."""
@@ -71,6 +74,7 @@ class OverflowCase(TransactionCase):
 
     def setUp(self):
         super().setUp()
+        self.env.cr.execute(LOCK_TIMEOUT)
         self.calls = []
 
         def carrier_call(carrier, capability, provider, *args):
@@ -463,7 +467,7 @@ class TestOverflow(OverflowCase):
             return super(type(Dispatcher), Dispatcher).dispatch_for_agent(agent)
 
         with self.registry.cursor() as other:
-            other.execute("SET LOCAL lock_timeout = '5s'")
+            other.execute(LOCK_TIMEOUT)
             other.execute('SELECT pg_advisory_xact_lock(%s, %s)',
                           (TASK_LOCK_NS, decided.id))
             self.assertTrue(pull())
@@ -502,6 +506,7 @@ class TestOverflowRace(OverflowCase):
     @contextmanager
     def committed(cls):
         with cls.registry.cursor() as cr:
+            cr.execute(LOCK_TIMEOUT)
             yield api.Environment(cr, SUPERUSER_ID, {})
 
     @classmethod
@@ -527,7 +532,7 @@ class TestOverflowRace(OverflowCase):
     @contextmanager
     def worker(self):
         with self.committed() as env:
-            env.cr.execute("SET LOCAL lock_timeout = '20s'")
+            env.cr.execute("SET LOCAL statement_timeout = '20s'")
             yield env['connect.task'].browse(self.task_id)
 
     def hold(self, task):

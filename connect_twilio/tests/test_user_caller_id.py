@@ -150,6 +150,16 @@ class TestUserCallerId(TwilioTestCommon):
         self.assertNotIn('<Parameter name="From"', dialplan)
 
 
+    def _carrier(self, sid):
+        """A Twilio client that confirms every call as SID."""
+        account = 'AC' + '0' * 32
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('account_sid', account)
+        settings.set_param('api_url', 'https://calls.example.org/')
+        fake = MagicMock()
+        fake.calls.create.return_value.configure_mock(sid=sid, account_sid=account)
+        return fake
+
     def _voice_choices(self):
         default = self._default_callerid()
         own = self.env['connect.twilio.outgoing_callerid'].create({
@@ -248,15 +258,15 @@ class TestUserCallerId(TwilioTestCommon):
         own, default, other = self._voice_choices()
         self.pbx_user.originate_provider = 'twilio'
         settings = self.env['connect.settings']
-        fake = MagicMock()
-        fake.calls.create.return_value.sid = 'CAselectedcallerid'
+        sid = 'CA' + '1' * 32
+        fake = self._carrier(sid)
         with patch.object(type(settings), 'get_client', return_value=fake):
             settings.with_user(self.pbx_user.user).originate_call(
                 '+15550006666', caller_id=default.number)
             args = fake.calls.create.call_args.kwargs
             self.assertEqual(args['from_'], default.number)
             self.assertEqual(ElementTree.fromstring(args['twiml']).find('Dial').attrib['callerId'], default.number)
-            channel = self.env['connect.channel'].search([('sid', '=', 'CAselectedcallerid')])
+            channel = self.env['connect.channel'].search([('sid', '=', sid)])
             self.assertEqual(channel.caller, default.number)
             fake.calls.create.reset_mock()
             with self.assertRaises(ValidationError):
@@ -324,8 +334,7 @@ class TestUserCallerId(TwilioTestCommon):
             'country_id': self.env.ref('base.uk').id,
         })
         settings = self.env['connect.settings'].with_user(self.pbx_user.user)
-        fake = MagicMock()
-        fake.calls.create.return_value.sid = 'CAcontactcountry'
+        fake = self._carrier('CA' + '2' * 32)
         with patch.object(type(settings), 'get_client', return_value=fake):
             settings.originate_call(partner.phone, res_model='res.partner', res_id=partner.id)
         dial = ElementTree.fromstring(fake.calls.create.call_args.kwargs['twiml']).find('Dial')

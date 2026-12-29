@@ -32,6 +32,7 @@ class TestWhatsAppLocation(TwilioTestCommon):
             cls.settings.set_param(field, value)
         set_system_param(cls.env, 'connect.api_url', 'https://messages.example.org/')
         cls.settings.invalidate_model(['api_url'])
+        cls.env.user.group_ids += cls.env.ref('connect.group_user')
         cls.messages = cls.env['connect.message']
         cls.user = new_test_user(cls.env, login='wa_point', groups='base.group_user,connect.group_user')
         cls.sender = cls.env['connect.whatsapp_sender'].create({

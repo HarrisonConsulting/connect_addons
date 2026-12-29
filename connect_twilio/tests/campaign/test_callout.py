@@ -170,11 +170,13 @@ class TestCallout(TransactionCase):
         self.assertEqual(next_contact, self.contact2)
 
     def test_get_next_contact_returns_empty_when_all_done(self):
-        """Test get_next_contact() returns empty recordset and sets done when no contacts remain."""
+        """With every contact called there is no next one, and the campaign ends."""
         self.contact1.status = 'completed'
         self.contact2.status = 'completed'
-        result = self.callout.get_next_contact()
-        self.assertFalse(result)
+        self.assertFalse(self.callout.get_next_contact())
+        with patch.object(type(self.callout), 'originate_call') as originate:
+            self.callout.run()
+        originate.assert_not_called()
         self.assertEqual(self.callout.status, 'done')
 
     def test_render_returns_voice_response(self):

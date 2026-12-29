@@ -37,6 +37,10 @@ class TwilioTestCommon(TransactionCase):
         # Isolate tests that turn verification off from an installed
         # database's stricter shared-key policy. Rolled back by TransactionCase.
         settings = cls.env['connect.settings'].sudo()
+        # An installed database keeps these as parameters, which win over the
+        # record the tests write to.
+        cls.env['ir.config_parameter'].sudo().search(
+            [('key', 'in', ['connect_twilio.region', 'connect_twilio.edge'])]).unlink()
         settings.set_param('twilio_signature_mode', 'token')
         settings.set_param('twilio_auto_sync', False)
         settings.search([], limit=1).write({'twilio_sms_ie_key': False, 'display_twilio_sms_ie_secret': False,

@@ -4,6 +4,7 @@
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.exceptions import AccessError
 from odoo.tests import new_test_user, tagged
 
@@ -19,6 +20,8 @@ class TestToolRightsTwilio(TwilioTestCommon):
         Settings.set_param('account_sid', 'AC' + '0' * 32)
         Settings.set_param('twilio_api_key', 'SK' + '0' * 32)
         Settings.set_param('twilio_api_secret', 's' * 32)
+        set_system_param(self.env, 'connect.api_url', 'https://calls.example.org/')
+        Settings.invalidate_model(['api_url'])
         tag = uuid4().hex[:12]
         domain = self.env['connect.twilio.domain'].with_context(
             no_twilio_create=True,
@@ -59,7 +62,8 @@ class TestToolRightsTwilio(TwilioTestCommon):
 
     def test_originates(self):
         fake = MagicMock()
-        fake.calls.create.return_value.sid = 'CAtest0000000000000000000000000002'
+        fake.calls.create.return_value.sid = 'CA' + '2' * 32
+        fake.calls.create.return_value.account_sid = 'AC' + '0' * 32
         self.env['connect.twilio.outgoing_callerid'].create({
             'friendly_name': 'Default', 'number': '+15005550006', 'callerid_type': 'number', 'is_default': True})
         settings = self.env['connect.settings'].with_user(self.plain)

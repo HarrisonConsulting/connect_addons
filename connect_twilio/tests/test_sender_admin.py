@@ -277,7 +277,7 @@ class TestSenderAdmin(TwilioTestCommon):
         with self.assertRaises(ValidationError):
             old.action_twilio_reply()
         with self.assertRaisesRegex(ValidationError, '24-hour'):
-            self.sender.send_whatsapp(CUSTOMER, 'New conversation')
+            self.sender.with_user(self.operator).send_whatsapp(CUSTOMER, 'New conversation')
         failed = self.messages.create({
             'account_sid': ACCOUNT, 'message_sid': 'SM' + uuid4().hex,
             'direction': 'outgoing', 'status': 'failed', 'from_number': PHONE, 'to_number': CUSTOMER,

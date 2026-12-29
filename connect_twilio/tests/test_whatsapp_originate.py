@@ -138,8 +138,11 @@ class TestOriginateOrigin(TwilioTestCommon):
         cls.settings = cls.env['connect.settings'].sudo()
 
     def _to(self, **kwargs):
+        account = 'AC' + '0' * 32
+        self.settings.set_param('account_sid', account)
+        self.settings.set_param('api_url', 'https://calls.example.org/')
         fake = MagicMock()
-        fake.calls.create.return_value.sid = 'CAtest0000000000000000000000000002'
+        fake.calls.create.return_value.configure_mock(sid='CA' + '2' * 32, account_sid=account)
         with patch.object(type(self.settings), 'get_client', return_value=fake):
             self.settings.with_user(self.caller).originate_call(
                 '+37360681783', **kwargs)

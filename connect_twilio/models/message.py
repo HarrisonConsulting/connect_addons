@@ -291,8 +291,9 @@ class ConnectMessage(models.Model):
                 incoming = self.direction == 'incoming'
                 author = self.partner if incoming else self.sender_user.partner_id
                 body = Markup('<div>%s</div>') % (note or self.body or '')
+                label = _('Media in Connect') if incoming and self.media_ids else _('Message')
                 body += Markup('<small><a href="/web#id=%s&amp;model=connect.message&amp;view_type=form">'
-                               'Message</a></small>') % self.id
+                               '%s</a></small>') % (self.id, label)
                 kind = self.message_type if self.message_type in ('RCS', 'WhatsApp') else 'sms'
                 chatter = obj.with_context(mail_create_nosubscribe=True).message_post(
                     body=body, subtype_xmlid='mail.mt_comment' if incoming else 'mail.mt_note',

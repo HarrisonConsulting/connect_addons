@@ -3,6 +3,7 @@ import logging
 
 from odoo import http
 from odoo.http import request, Response
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 
 from .token_auth import check_fs_webhook_auth, unauthorized_response
 
@@ -87,6 +88,8 @@ class FreeSwitchRecordingController(http.Controller):
                 return self._store_audio(
                     uuid, recording_sid, filename, file_data, source, is_voicemail)
         except Exception as e:
+            # Odoo replays a request that met a concurrent write.
+            reraise_if_concurrency_retry(e)
             logger.exception('Failed to process recording for %s: %s', uuid, e)
             return Response('Processing error', status=500)
 

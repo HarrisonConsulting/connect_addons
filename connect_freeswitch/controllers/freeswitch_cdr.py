@@ -5,6 +5,7 @@ from xml.etree import ElementTree as ET
 
 from odoo import http
 from odoo.http import request, Response
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 
 from .token_auth import check_fs_webhook_auth, unauthorized_response
 
@@ -52,6 +53,8 @@ class FreeSwitchCDRController(http.Controller):
                 request.env.ref('connect.user_connect_webhook').id
             ).on_freeswitch_cdr(cdr_data)
         except Exception as e:
+            # Odoo replays a request that met a concurrent write.
+            reraise_if_concurrency_retry(e)
             logger.exception('Failed to process FreeSWITCH CDR: %s', e)
             return Response('Processing error', status=500)
 

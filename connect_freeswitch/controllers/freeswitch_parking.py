@@ -2,6 +2,7 @@ import logging
 
 from odoo import http
 from odoo.http import request, Response
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 
 from .token_auth import check_fs_webhook_auth, unauthorized_response
 
@@ -58,6 +59,8 @@ class FreeSwitchParkingController(http.Controller):
             else:
                 return Response('Unknown event', status=400)
         except Exception as e:
+            # Odoo replays a request that met a concurrent write.
+            reraise_if_concurrency_retry(e)
             logger.exception(
                 'Parking webhook failed (event=%s, slot=%s): %s',
                 event, exten, e)

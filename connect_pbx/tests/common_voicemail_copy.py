@@ -294,6 +294,7 @@ class VoicemailCopyMixin:
         recording._mark_redaction_pending()
         self._run_jobs()
         self.assertEqual(recording.redaction_state, 'pending')
+        self.assertTrue(self.carrier.audio, 'the carrier copy stays while silencing is pending')
         self.assertFalse(self._own_copy(), 'the audio is not silenced yet')
         self.call._store_voicemail_as_attachment()
         self.assertFalse(self._own_copy(), 'nor is the audio at the carrier')

@@ -29,7 +29,7 @@ class TestVoicemailCopyInS3(VoicemailCopyMixin, HttpCase):
         self.startPatcher(patch.object(type(self.settings), 'get_s3_client', return_value=client))
 
     def _upload(self, media, _bucket, key, **_options):
-        if self.refused:
+        if self.refused is True or self.refused and key.startswith(self.refused):
             raise ClientError({'Error': {'Code': '503', 'Message': 'away'}}, 'PutObject')
         self.objects[key] = media.read()
 
@@ -97,6 +97,29 @@ class TestVoicemailCopyInS3(VoicemailCopyMixin, HttpCase):
             'name': 'older', 'raw': AUDIO, 'res_model': 'connect.call', 'res_id': self.call.id})
         self.call._migrate_voicemail_to_s3(self.settings)
         self.assertEqual(self.objects[self.call.voicemail_s3_key], b'RIFF silenced')
+
+    def _run_silencing(self, recording):
+        recording.redaction_next_at = False
+        Recording = type(recording)
+        with patch.object(Recording, '_redaction_spans', return_value=[(0, 1)]), \
+                patch.object(Recording, '_silenced_audio', return_value=(b'RIFF silenced', 'note')):
+            Recording._cron_redact_recordings(self.env['connect.recording'])
+        self.env.invalidate_all()
+
+    def test_a_recording_is_not_silenced_until_the_voicemail_object_is(self):
+        recording = self._report_recording()
+        self._leave_voicemail()
+        self._run_jobs()
+        recording.redaction_state = 'pending'
+        self.refused = 'connect/voicemails/'
+        self._run_silencing(recording)
+        self.assertEqual(recording.redaction_state, 'failed')
+        self.assertTrue(self._bucket_holds(AUDIO), 'the voicemail object still has the card data')
+        self.refused = False
+        self._run_silencing(recording)
+        self.assertEqual(recording.redaction_state, 'silenced')
+        self.assertFalse(self._bucket_holds(AUDIO))
+        self._assert_everywhere(b'RIFF silenced')
 
     def test_silencing_fails_while_the_bucket_cannot_be_reached(self):
         self._report_recording()

@@ -122,6 +122,25 @@ class TestCarrierSourceRules(BaseCase):
         self.write('connect/static/src/phone.js', 'orm.call("connect.channel", "hold_softphone_call")')
         self.assertNotIn(('unreached', 'hold'), self.found())
 
+    def test_a_name_that_presses_nothing(self):
+        """A string that spells a method, and a button or a call on another
+        model, leave the step unreached."""
+        self.carrier()
+        self.write('connect/models/channel.py',
+                   "class C(models.Model):\n    _inherit = 'connect.channel'\n"
+                   "    def hold_softphone_call(self, payload):\n        return self.take('hold')\n\n"
+                   '    @http.route()\n    def offered(self):\n'
+                   "        return self.capabilities['hold_softphone_call']\n")
+        self.assertIn(('unreached', 'hold'), self.found())
+        view = ('<odoo><record id="v" model="ir.ui.view"><field name="model">%s</field>'
+                '<field name="arch" type="xml"><form><button name="hold_softphone_call" type="object"/>'
+                '</form></field></record></odoo>')
+        self.write('connect/views/channel.xml', view % 'connect.call')
+        self.write('connect/static/src/phone.js', 'orm.call("connect.call", "hold_softphone_call")')
+        self.assertIn(('unreached', 'hold'), self.found())
+        self.write('connect/views/channel.xml', view % 'connect.channel')
+        self.assertNotIn(('unreached', 'hold'), self.found())
+
     def test_built_and_waiting_for_a_live_call(self):
         self.carrier('def _carrier_leg_state_one(self, leg_ref): pass\n'
                      '    def _carrier_unsupervise_one(self, task, leg_ref): pass',

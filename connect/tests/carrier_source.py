@@ -13,6 +13,7 @@ from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = 'connect/tools/carrier_contract.py'
@@ -20,6 +21,7 @@ ANSWERS = 'carrier_answers.py'
 STEP_METHOD = re.compile(r'_(carrier|softphone)_(\w+)_([a-z0-9]+)$')
 TRANSPORT = re.compile(r'telephony_transports["\']\)\s*\.add\(\s*["\'](\w+)["\']')
 STEP_MODEL = {'carrier': 'connect.carrier', 'softphone': 'connect.channel'}
+ORM_CALL = re.compile(r'\borm(?:\.silent)?\.call\(\s*["\']([\w.]+)["\']\s*,\s*["\'](\w+)["\']')
 QUEUE_KINDS = ('required', 'action', 'feature')
 # Longest reason a reader gets, and how alike two carriers' code is before
 # the matrix says so.
@@ -34,6 +36,7 @@ class Function(NamedTuple):
     name: str
     node: ast.AST
     words: frozenset
+    refs: frozenset
     is_route: bool
     klass: ast.AST
 
@@ -69,14 +72,51 @@ def _strings(node):
             if isinstance(n, ast.Constant) and isinstance(n.value, str)}
 
 
-def _words(node):
-    words = _strings(node)
-    for n in ast.walk(node):
-        if isinstance(n, ast.Attribute):
-            words.add(n.attr)
-        elif isinstance(n, ast.Name):
-            words.add(n.id)
-    return frozenset(words)
+def _refs(node):
+    """The attributes and names the code under `node` reads."""
+    return frozenset(
+        n.attr if isinstance(n, ast.Attribute) else n.id
+        for n in ast.walk(node) if isinstance(n, (ast.Attribute, ast.Name)))
+
+
+def _parents(klass):
+    """The models a class names in `_inherit`."""
+    for item in klass.body:
+        if (isinstance(item, ast.Assign) and isinstance(item.targets[0], ast.Name)
+                and item.targets[0].id == '_inherit'):
+            return _strings(item.value)
+    return set()
+
+
+def _view_buttons(node, model):
+    """(model, method) for the buttons and links under `node`. A subview inside
+    a field belongs to another model, which the XML does not name."""
+    for child in node:
+        if child.tag in ('button', 'a') and child.get('name'):
+            yield model, child.get('name')
+        yield from _view_buttons(child, None if child.tag == 'field' else model)
+
+
+def _xml_calls(root, models):
+    """(model, method) for what a data file lets a person or a timer run; the
+    model is None where the file does not say it. `models` maps a model's name
+    with underscores to the name."""
+    for record in root.iter('record'):
+        fields = {field.get('name'): field for field in record.findall('field')}
+        if record.get('model') == 'ir.ui.view' and 'arch' in fields:
+            model = fields.get('model')
+            yield from _view_buttons(fields['arch'], None if model is None else model.text)
+        elif 'code' in fields:
+            code = ''.join(fields['code'].itertext())
+            ref = None if 'env[' in code else fields.get('model_id')
+            model = None if ref is None else models.get(
+                ref.get('ref', '').rpartition('.')[2].removeprefix('model_'))
+            for word in re.findall(r'\w+', code):
+                yield model, word
+    for function in root.iter('function'):
+        yield function.get('model'), function.get('name')
+    for template in root.iter('template'):
+        yield from _view_buttons(template, None)
 
 
 def _is_docstring(node):
@@ -123,7 +163,9 @@ class Source:
         self.depends, self.functions, self.carriers = {}, [], {}
         self.faults, self.compares = [], []
         self._proven, self._transports = {}, set()
-        self._called, self._called_like = set(), []
+        # method name -> the models a button or a call names it on
+        self._called, self._called_like = {}, []
+        self._parents, self._data = {}, []
         for manifest in sorted(self.root.glob('*/__manifest__.py')):
             self.depends[manifest.parent.name] = set(
                 ast.literal_eval(manifest.read_text(encoding='utf-8')).get('depends', ()))
@@ -131,6 +173,9 @@ class Source:
             self._read_answers(module)
         for module in self.depends:
             self._read_module(module)
+        models = {f.owner.replace('.', '_'): f.owner for f in self.functions}
+        for data in self._data:
+            self._call(_xml_calls(data, models))
         self._collect()
 
     # ---- reading -------------------------------------------------------
@@ -188,9 +233,12 @@ class Source:
                     for item in (node.body if isinstance(node, ast.ClassDef) else ())
                     if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))]
                 for item, owner, klass in functions:
+                    refs = _refs(item)
                     self.functions.append(Function(
-                        module, where, owner, item.name, item, _words(item),
-                        _is_route(item), klass))
+                        module, where, owner, item.name, item, refs | _strings(item),
+                        refs, _is_route(item), klass))
+                if isinstance(node, ast.ClassDef):
+                    self._parents.setdefault(_owner(node), set()).update(_parents(node))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Compare):
                     named = _strings(node) & set(self.carriers)
@@ -205,15 +253,18 @@ class Source:
                         self.compares.append((module, where, text.count('\n', 0, found.start()) + 1,
                                               {found.group(1)}))
             if path.suffix == '.js' or 'static' in path.parts:
-                self._called.update(re.findall(r'["\'`](\w+)["\'`]', text))
+                self._call(ORM_CALL.findall(text))
+                self._call((None, word) for word in re.findall(
+                    r'["\'`](\w+)["\'`]', ORM_CALL.sub('', text)))
                 self._called_like += [
                     _pattern(found, r'\$\{[^}]*\}')
                     for found in re.findall(r'`(\w*\$\{[^`]*\}\w+|\w+\$\{[^`]*\}\w*)`', text)]
             else:
-                self._called.update(re.findall(
-                    r'<(?:button|function|a)\b[^>]*?\bname="(\w+)"', text, re.S))
-                for code in re.findall(r'<field name="code"[^>]*>(.*?)</field>', text, re.S):
-                    self._called.update(re.findall(r'\w+', code))
+                self._data.append(ElementTree.parse(path).getroot())
+
+    def _call(self, found):
+        for model, name in found:
+            self._called.setdefault(name, set()).add(model)
 
     def _read_proven(self, node):
         name = node.targets[0].id
@@ -330,30 +381,42 @@ class Source:
             _pattern(text, r'\{\}|%s').match(sign) for text in texts
             if '{}' in text or '%s' in text)
 
-    def reached(self, name):
+    def reached(self, function):
         """Whether a route, a button, a scheduled action or the phone leads to
-        a method called `name`."""
-        seen, todo = set(), [name]
+        `function`. A button or an `orm.call` counts on the method's own model.
+        In Python a method is followed by the names code reads, so a string that
+        merely spells it leads nowhere."""
+        seen, todo = set(), [(function.owner, function.name)]
         while todo:
-            name = todo.pop()
-            if name in seen:
+            owner, name = todo.pop()
+            if (owner, name) in seen:
                 continue
-            seen.add(name)
-            if name in self._called or any(like.match(name) for like in self._called_like):
+            seen.add((owner, name))
+            if self._pressed(owner, name):
                 return True
-            for function in self.functions:
-                if name in function.words and function.name != name:
-                    if function.is_route:
+            for caller in self.functions:
+                if name in caller.refs and caller.name != name:
+                    if caller.is_route:
                         return True
-                    todo.append(self._leads_to(function.name))
+                    todo.append(self._leads_to(caller))
         return False
 
-    def _leads_to(self, name):
-        """The method to follow upward from `name`: a carrier's step is called
-        by the core method that asks for it."""
-        match = STEP_METHOD.match(name)
+    def _pressed(self, owner, name):
+        """Whether the phone, a view or a data file names `name` on `owner`."""
+        if any(like.match(name) for like in self._called_like):
+            return True
+        return any(model in (None, owner) or owner in self._parents.get(model, ())
+                   for model in self._called.get(name, ()))
+
+    def _leads_to(self, caller):
+        """The (model, method) to follow upward from `caller`: a carrier's step
+        is called by the core method that asks for it."""
+        match = STEP_METHOD.match(caller.name)
         step = self.by_name.get(match.group(2)) if match and match.group(3) in self.carriers else None
-        return step.entry.rpartition('.')[2] if step else name
+        if step:
+            owner, _dot, name = step.entry.rpartition('.')
+            return owner, name
+        return caller.owner, caller.name
 
     # ---- the rules -----------------------------------------------------
     def problems(self):
@@ -365,7 +428,7 @@ class Source:
                 found.append(Problem('no-entry', '', step.name, '%s does not exist.' % step.entry))
             elif not any(self._asks(function, step) for function in functions):
                 found.append(Problem('not-asked', '', step.name, '%s never asks for it.' % step.entry))
-            elif not self.reached(functions[0].name):
+            elif not self.reached(functions[0]):
                 found.append(Problem('unreached', '', step.name, 'Nothing leads to %s.' % step.entry))
         for carrier in self.carriers.values():
             found += self._carrier_problems(carrier)

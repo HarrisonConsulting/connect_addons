@@ -67,7 +67,8 @@ class TestCarrierCopyAdmin(MediaCase):
 class TestArchiveSeam(MediaCase):
 
     def test_widget_shows_unavailable_only_without_any_archived_copy(self):
-        media = self._media(provider_delete_error='carrier kept')
+        media = self._media()
+        media.provider_delete_error = 'carrier kept'
         self.assertIn('Media unavailable', self.message.media_widget)
         with patch.object(type(media), '_archive_available', return_value=True):
             self.message.invalidate_recordset(['media_widget'])

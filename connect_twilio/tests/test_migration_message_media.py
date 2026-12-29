@@ -30,6 +30,7 @@ class TestMigrationMessageMedia(TransactionCase):
         self.migration = _migration()
         settings = self.env['connect.settings'].sudo()
         settings.set_param('recording_storage', 'odoo_filestore')
+        self.env['ir.config_parameter'].sudo().set_param('database.is_neutralized', False)
         cr = self.env.cr
         for column in ('media_url', 'media_content_type'):
             if not column_exists(cr, 'connect_message', column):

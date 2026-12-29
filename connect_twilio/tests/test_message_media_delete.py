@@ -21,6 +21,7 @@ class TestTwilioMessageMediaDelete(TransactionCase):
         settings = self.env['connect.settings'].sudo()
         settings.set_param('recording_storage', 'odoo_filestore')
         settings.set_param('delete_provider_media', True)
+        self.env['ir.config_parameter'].sudo().set_param('database.is_neutralized', False)
         self.startPatcher(patch.object(
             type(self.env['connect.settings']), 'get_client', return_value=self.client))
         self.events = []

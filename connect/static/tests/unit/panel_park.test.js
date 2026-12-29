@@ -22,7 +22,7 @@ const CALL_SID = "CA" + "0".repeat(32)
 
 const slot = (number, values = {}) => ({
     slot: number, occupied: false, caller: "", parked_by: "", parked_at: "",
-    park_duration: 0, ringing: "", ...values,
+    park_duration: 0, ringing: "", timed_out: false, ...values,
 })
 
 async function mountPark({park = true, rows = [slot(1), slot(2)], answer = () => ({success: true})} = {}) {
@@ -108,6 +108,18 @@ test("the parked list shows occupied slots and Retrieve rings for one", async ()
     await click(".o_parked_call button:contains('Retrieve')")
     await animationFrame()
     expect(calls).toEqual([["unpark_call", [2]]])
+})
+
+test("a parked call past its timeout is marked for every agent", async () => {
+    await mountPark({
+        rows: [
+            slot(1, {occupied: true, caller: "Ada", timed_out: true}),
+            slot(2, {occupied: true, caller: "Bob"}),
+        ],
+    })
+    await animationFrame()
+    expect(".o_parked_timed_out").toHaveCount(1)
+    expect(".o_parked_call:first .o_parked_timed_out").toHaveText("· Timed out")
 })
 
 test("a park slot reload re-reads the slots", async () => {

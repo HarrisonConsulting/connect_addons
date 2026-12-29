@@ -418,4 +418,5 @@ class ParkSlot(models.Model):
             'parked_at': s.parked_at.isoformat() if s.call and s.parked_at else '',
             'park_duration': s.park_duration,
             'ringing': s.retrieving_user.name or '',
+            'timed_out': bool(s.call) and s.rang_back,
         } for s in self.sudo().search([], order='name')]

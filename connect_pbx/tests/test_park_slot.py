@@ -428,6 +428,10 @@ class TestParkAccess(ParkCase):
         self.assertEqual(row['caller'], '+15551230001')
         self.assertEqual(row['parked_by'], self.agent.name)
         self.assertFalse(row['ringing'])
+        self.assertFalse(row['timed_out'])
+        self._slot(6).rang_back = True
+        rows = self.Slot.with_user(self.other).get_park_slots()
+        self.assertTrue(next(row for row in rows if row['slot'] == 6)['timed_out'])
 
     def test_a_plain_user_cannot_edit_or_delete_a_slot(self):
         slot = self._occupy(6).with_user(self.agent)

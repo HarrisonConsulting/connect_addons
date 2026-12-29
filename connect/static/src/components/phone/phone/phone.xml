@@ -331,7 +331,7 @@
                         <span class="o_parked_slot fw-bold">Slot <t t-out="slot.slot"/></span>
                         <span class="o_parked_who">
                             <span t-out="slot.caller"/>
-                            <small><t t-out="slot.parked_by"/> · <t t-out="parkedFor(slot)"/></small>
+                            <small><t t-out="slot.parked_by"/> · <t t-out="parkedFor(slot)"/><span t-if="slot.timed_out" class="o_parked_timed_out text-danger"> · Timed out</span></small>
                         </span>
                         <small t-if="slot.ringing" class="o_parked_ringing" t-att-title="slot.ringing">Ringing <t t-out="slot.ringing"/></small>
                         <button t-else="" type="button" class="btn btn-sm btn-primary"

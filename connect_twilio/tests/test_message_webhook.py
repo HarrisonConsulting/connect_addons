@@ -100,6 +100,19 @@ class MessageWebhookCase(HttpCase):
     def _fails(self, model, method):
         return patch.object(type(self.env[model]), method, side_effect=ValueError('fixture'))
 
+    def _sent_at(self, after, stop=timedelta()):
+        """Twilio's answer to when each text was sent, counted from now. A stored text is the STOP."""
+        now = datetime.now(timezone.utc)
+
+        def text(sid):
+            stored = self.messages.sudo().search_count([('message_sid', '=', sid), ('body', '=ilike', 'stop')])
+            message = MagicMock()
+            message.fetch.return_value.date_created = now + (stop if stored else after)
+            return message
+        client = MagicMock()
+        client.messages.side_effect = text
+        return patch.object(type(self.env['connect.settings']), 'get_client', return_value=client)
+
 
 @tagged('post_install', '-at_install')
 class TestMessageWebhook(MessageWebhookCase):
@@ -446,19 +459,6 @@ class TestMessageWebhook(MessageWebhookCase):
         with self._sent_at(timedelta(seconds=2)):
             self._text('START', OptOutType='START')
         self.assertEqual(consent.search(domain).decision, 'opt-in')
-
-    def _sent_at(self, after, stop=timedelta()):
-        """Twilio's answer to when each text was sent, counted from now. A stored text is the STOP."""
-        now = datetime.now(timezone.utc)
-
-        def text(sid):
-            stored = self.messages.sudo().search_count([('message_sid', '=', sid), ('body', '=ilike', 'stop')])
-            message = MagicMock()
-            message.fetch.return_value.date_created = now + (stop if stored else after)
-            return message
-        client = MagicMock()
-        client.messages.side_effect = text
-        return patch.object(type(self.env['connect.settings']), 'get_client', return_value=client)
 
     def test_a_start_sent_after_a_stop_that_arrived_late_stands(self):
         consent = self.env['connect.twilio.messaging.consent'].sudo()

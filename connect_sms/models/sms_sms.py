@@ -19,6 +19,14 @@ _RESULT_STATE_TO_CONNECT_STATUS = {
 class SmsSms(models.Model):
     _inherit = 'sms.sms'
 
+    def _send(self, *args, **kwargs):
+        """Hand Twilio one text at a time: each is checked for an opt-out just before it leaves."""
+        api = self.env.context.get('sms_api')
+        if self.env['connect.contact.gate']._sms_origin(api) != 'sms_twilio':
+            return super()._send(*args, **kwargs)
+        for sms in self:
+            super(SmsSms, sms)._send(*args, **kwargs)
+
     def _handle_call_result_hook(self, results):
         """After standard send, create connect.message records for journaling.
 

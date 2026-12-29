@@ -17,6 +17,7 @@ from odoo.addons.connect.tools.contact_contract import (
 
 from .message_event import ERRORS, ORDER, TERMINAL, UNSUBSCRIBED
 from .message_media import MAX_FILES
+from .messaging_consent import CONSENT
 from .service_delivery import ie_sender
 from .sms_options import segments, sms_options
 from .twilio_api import region, request, require_us1
@@ -65,6 +66,24 @@ register_honoured_revocation(
     'contact_revocation', 'same sending number, sms and mms',
     "Twilio's keyword opt-out for the sending number, when the account has it on",
     _same_line_stop)
+
+
+def _recorded_opt_out(env, request, subject):
+    """The opt-out Connect holds for this recipient and sending number. Its own
+    sends check that record themselves; Odoo's SMS queue meets it here."""
+    account = env['connect.settings'].sudo().get_param('account_sid')
+    if not account or not request.e164 or not request.sender:
+        return None
+    reason = env[CONSENT].sudo().with_context({})._current_reason(
+        account, region(env), request.e164, False, request.sender, strict=False)
+    return {'reason': reason} if reason else None
+
+
+register_honoured_revocation(
+    'twilio_recorded_opt_out', ('sms_twilio',), TEXT_CHANNELS,
+    'messaging_consent', 'same sending number, sms and mms',
+    "The opt-out recorded for the sending number, which Connect's own sends refuse",
+    _recorded_opt_out)
 
 
 class ConnectMessage(models.Model):

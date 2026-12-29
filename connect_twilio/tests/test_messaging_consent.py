@@ -95,7 +95,9 @@ class TestMessagingConsent(ServiceCommon):
         self.assertEqual(set(pair.mapped('decision')), {'opt-out'})
         with self.assertRaisesRegex(ValidationError, 'opted out'):
             self.send()
-        start = self.reply('START')
+        # Twilio dates both texts: the START was sent last.
+        with patch.object(type(self.env['connect.message']), '_twilio_start_overtaken', return_value=False):
+            start = self.reply('START')
         self.assertEqual(set(pair.mapped('decision')), {'opt-in'})
         self.assertTrue(self.send().message_sid)
         self.reply(None, Body='  sToPall ')

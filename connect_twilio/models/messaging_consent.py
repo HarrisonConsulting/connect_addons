@@ -236,16 +236,24 @@ class MessagingConsent(models.Model):
         return False
 
     @api.model
+    def _current_reason(self, *args, **kwargs):
+        """The reason not to send, as of this moment.
+
+        The sending transaction can predate a STOP committed by another worker,
+        so a fresh snapshot is checked in addition to its own changes.
+        """
+        reason = self._reason(*args, **kwargs)
+        if not reason:
+            with self._independent_cursor() as cr:
+                reason = api.Environment(cr, SUPERUSER_ID, {})[CONSENT]._reason(*args, **kwargs)
+        return reason
+
+    @api.model
     def _require(self, account, payload, *, staged=False):
         if payload['to'].startswith('whatsapp:'):
             return
-        args = account, region(self.env), payload['to'], payload.get('messaging_service_sid'), payload.get('from_')
-        reason = self._reason(*args)
-        if not reason:
-            # The composing transaction can predate a STOP committed by another
-            # worker. Check a fresh snapshot in addition to its own local changes.
-            with self._independent_cursor() as cr:
-                reason = api.Environment(cr, SUPERUSER_ID, {})[CONSENT]._reason(*args)
+        reason = self._current_reason(account, region(self.env), payload['to'],
+                                      payload.get('messaging_service_sid'), payload.get('from_'))
         if reason:
             raise DeliveryBlocked('Check recipient eligibility.' if staged else reason)
 

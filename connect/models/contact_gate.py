@@ -758,9 +758,14 @@ class ContactGate(models.AbstractModel):
         return 'sms_contact_refused' not in values
 
     @api.model
-    def _sms_failure_type(self, sms):
-        """``sms_contact_refused``, or ``sms_optout`` for a mailing text when
-        the trace's selection lacks the new value."""
+    def _sms_failure_type(self, sms, code=None):
+        """``sms_optout`` for a recipient who opted out, else ``sms_contact_refused``.
+
+        A mailing text also takes ``sms_optout`` when the trace's selection
+        lacks the gate's own value.
+        """
+        if code == 'recipient_opted_out':
+            return 'sms_optout'
         tracker = sms.sms_tracker_id
         if self._trace_lacks_refused() and tracker and 'mailing_trace_id' in tracker._fields \
                 and tracker.mailing_trace_id:
@@ -775,7 +780,7 @@ class ContactGate(models.AbstractModel):
         admitted = getattr(sms_api, '_connect_admitted', None)
         if admitted is None:
             admitted = sms_api._connect_admitted = set()
-        refused = records.browse()
+        refused = {}
         for sms in records:
             faults = []
             res_model, res_id, sender = self._guard(
@@ -787,10 +792,11 @@ class ContactGate(models.AbstractModel):
             if decision['verdict'] == 'allow':
                 admitted.add(sms.uuid)
             else:
-                refused |= sms
-        for sms in refused:
-            sms.sudo()._update_sms_state_and_trackers('error', failure_type=self._sms_failure_type(sms))
-        return records - refused
+                refused[sms] = decision
+        for sms, decision in refused.items():
+            sms.sudo()._update_sms_state_and_trackers(
+                'error', failure_type=self._sms_failure_type(sms, decision['code']))
+        return records.browse([sms.id for sms in records if sms not in refused])
 
     @api.model
     def _admit_sms_batch(self, sms_api, messages):
@@ -816,7 +822,7 @@ class ContactGate(models.AbstractModel):
                 if decision['verdict'] == 'allow':
                     numbers.append(number)
                 else:
-                    refused.append(number.get('uuid'))
+                    refused.append((number.get('uuid'), decision['code']))
             if numbers:
                 kept.append(dict(message, numbers=numbers))
         return kept, refused
@@ -855,7 +861,8 @@ def gated_sms_api_class(api_class):
             gate = self.env['connect.contact.gate']
             kept, refused = gate._admit_sms_batch(self, messages)
             state = 'sms_optout' if gate._trace_lacks_refused() else 'sms_contact_refused'
-            results = [{'uuid': uuid, 'state': state} for uuid in refused]
+            results = [{'uuid': uuid, 'state': 'sms_optout' if code == 'recipient_opted_out' else state}
+                       for uuid, code in refused]
             if kept:
                 results += super(gated, self)._send_sms_batch(kept, delivery_reports_url=delivery_reports_url)
             return results

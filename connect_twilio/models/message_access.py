@@ -182,7 +182,7 @@ class MessageAccess(models.Model):
             sent = messages._read_group(domain, groups)
             if opaque:
                 sent += messages._read_group(history or [(0, '=', 1)], groups)
-                if len(set(sent)) > 1:
+                if len({(model, res_id) for _company, model, res_id in sent if res_id}) > 1:
                     return False
             if len({(messages._twilio_owner(model, res_id)[1] or company).id
                     for company, model, res_id in sent} - {False}) > 1:

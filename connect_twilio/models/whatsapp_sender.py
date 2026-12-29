@@ -192,7 +192,7 @@ class ConnectWhatsappSender(models.Model):
     def _conversation_domain(self, account):
         self.ensure_one()
         return [('account_sid', '=', account), ('message_type', '=', 'WhatsApp'),
-                ('twilio_wa_registration', '=', self.sid)]
+                ('twilio_wa_registration', 'in', [False, self.sid])]
 
     def _check_service_window(self, account, recipient, now, *, location=False):
         since = now - timedelta(hours=24)

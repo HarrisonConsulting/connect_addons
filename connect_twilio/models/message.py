@@ -204,7 +204,8 @@ class ConnectMessage(models.Model):
         if rcs and (not route or not is_phone(sender) or params['From'] != 'rcs:' + sender):
             addresses = set()
         if whatsapp:
-            domain.append(('twilio_wa_registration', '=', registration.sid))
+            # A text that names no registration is known by its account and numbers alone.
+            domain.append(('twilio_wa_registration', 'in', [False, registration.sid]))
             if registration.status == 'REMOVED':
                 addresses = set()
             else:

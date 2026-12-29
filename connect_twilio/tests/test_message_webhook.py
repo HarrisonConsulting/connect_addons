@@ -228,6 +228,39 @@ class TestMessageWebhook(HttpCase):
         self.assertEqual(self._posts(message).res_id, contact.id)
         self.assertFalse(message.with_user(self.reader).has_access('read'))
 
+    def test_texts_sent_before_and_after_an_update_are_one_conversation(self):
+        """A row the earlier version wrote names no company and no region."""
+        self._sent(self.partner)
+        self._sent(self.partner, twilio_company_id=self.company.id, twilio_message_region='us1')
+        message = self._text('Yes please')
+        self.assertFalse(message.twilio_unmatched)
+        self.assertEqual((message.partner, message.res_id), (self.partner, self.partner.id))
+        self.assertTrue(message.with_user(self.reader).has_access('read'))
+
+    def test_a_text_without_a_record_does_not_hide_the_reply(self):
+        self._sent(self.partner)
+        self._sent(self.partner, res_model=False, res_id=False)
+        message = self._text('Yes please')
+        self.assertFalse(message.twilio_unmatched)
+        self.assertEqual((message.partner, message.res_id), (self.partner, self.partner.id))
+        self.assertTrue(message.with_user(self.reader).has_access('read'))
+
+    def test_a_whatsapp_reply_finds_the_text_an_earlier_version_sent(self):
+        """A row the earlier version wrote does not name the sender's registration."""
+        sender = self.env['connect.whatsapp_sender'].create({'number': LINE, 'status': 'ONLINE', 'sid': key('XE')})
+        quoted, latest = self.env['res.partner'].create([{'name': 'Quoted job'}, {'name': 'Latest job'}])
+        old = self._sent(quoted, message_type='WhatsApp')
+        self._sent(latest, message_type='WhatsApp')
+        reply = self._text('This one', prefix='whatsapp:', OriginalRepliedMessageSid=old.message_sid)
+        self.assertEqual((reply.parent_message, reply.res_id), (old, quoted.id))
+        plain = self._text('And yes', prefix='whatsapp:')
+        self.assertEqual(plain.res_id, latest.id)
+        self.assertFalse((reply + plain).filtered('twilio_unmatched'))
+        self.assertEqual(plain.twilio_wa_registration, sender.sid)
+        elsewhere = self._sent(quoted, message_type='WhatsApp', twilio_wa_registration=key('XE'))
+        kept = self._text('Still yes', prefix='whatsapp:', OriginalRepliedMessageSid=elsewhere.message_sid)
+        self.assertEqual((kept.parent_message, kept.res_id), (self.messages, latest.id))
+
     def test_a_replayed_webhook_changes_nothing(self):
         sid, media = key('MM'), [key('ME')]
         first = self._text(media=media, sid=sid)

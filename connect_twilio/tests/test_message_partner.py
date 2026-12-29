@@ -6,6 +6,7 @@ from unittest.mock import patch
 from twilio.http.response import Response
 from twilio.rest import Client
 
+from odoo.exceptions import ValidationError
 from odoo.tests import new_test_user, tagged
 
 from ..models.message import ConnectMessage
@@ -108,6 +109,22 @@ class TestMessagePartner(TwilioTestCommon):
         sent = self.env['connect.message'].send(
             '(202) 555-0143', 'hi from us', outgoing_callerid=self.line)
         self.assertEqual(sent.to_number, '+12025550143')
+
+    def test_a_national_number_is_read_in_its_contacts_country(self):
+        self.env.company.country_id = self.env.user.partner_id.country_id = self.env.ref('base.us')
+        self.ann.country_id = self.env.ref('base.uk')
+        self.next_sid = 'SM' + '8' * 32
+        sent = self.env['connect.message'].send(
+            '020 7946 0018', 'hi from us', res_model='res.partner', res_id=self.ann.id, outgoing_callerid=self.line)
+        self.assertEqual(sent.to_number, '+442079460018')
+
+    def test_a_national_number_in_an_unknown_country_is_refused(self):
+        self.env.company.country_id = self.env.user.partner_id.country_id = self.env.ref('base.uk')
+        self.ann.country_id = False
+        with patch.object(type(self), '_carrier') as carrier, self.assertRaisesRegex(ValidationError, 'country code'):
+            self.env['connect.message'].send(
+                '020 7946 0018', 'hi', res_model='res.partner', res_id=self.ann.id, outgoing_callerid=self.line)
+        carrier.assert_not_called()
 
     def test_a_failed_whatsapp_text_without_a_registration_can_be_retried(self):
         """A text recorded before registrations were kept names none."""

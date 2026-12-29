@@ -369,7 +369,9 @@ class ConnectMessage(models.Model):
             return super().send(recipient, body, res_id=res_id, res_model=res_model,
                                 outgoing_callerid=outgoing_callerid, **kwargs)
         if isinstance(recipient, str) and not kwargs.get('whatsapp'):
-            recipient = self.env['connect.user'].normalize_dial_number(recipient)
+            contact = self.env['res.partner'].browse(res_id if res_model == 'res.partner' else False).exists()
+            recipient = self.env['connect.user'].text_recipient(
+                recipient, contact, outgoing_callerid or self.env.user.connect_user.twilio_outgoing_callerid.number)
         options = sms_options(self, recipient, kwargs)
         if kwargs.get('twilio_rcs'):
             if kwargs.get('whatsapp') or kwargs.get('twilio_rcs') is not True:

@@ -4,7 +4,9 @@ import logging
 import re
 from datetime import timedelta
 
-from odoo import fields, models, api, release
+import phonenumbers
+
+from odoo import _, fields, models, api, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
@@ -205,6 +207,35 @@ class User(models.Model):
         if base.startswith('00'):
             base = '+' + base[2:]
         return format_number(self, base, country) + suffix
+
+    @api.model
+    def text_recipient(self, number, partner=None, line=None):
+        """The number a text goes to, in international form.
+
+        A number without a country code is read in its contact's country. Without
+        one, it is read in the company's country only when the line it is sent
+        from has the same country code. Otherwise a guess could text a stranger.
+        """
+        number = (number or '').strip()
+        if (not re.fullmatch(r'[0-9().\s-]+', number) or number.startswith('00')
+                or len(re.sub(r'\D', '', number)) < 7):
+            return self.normalize_dial_number(number)
+        partner = partner or self.env['res.partner']
+        if partner:
+            partner.check_access('read')
+        country = (partner.country_id or partner.commercial_partner_id.sudo().country_id).code
+        if not country:
+            country = (partner.company_id or self.env.company).sudo().country_id.code
+            try:
+                code = phonenumbers.parse(line or '', None).country_code
+            except phonenumbers.NumberParseException:
+                code = None
+            if not country or phonenumbers.country_code_for_region(country) != code:
+                raise ValidationError(_(
+                    'Enter this number with its country code, starting with +. '
+                    'Connect cannot tell which country it is in.'))
+        from .res_partner import format_number
+        return format_number(self, number, country)
 
     @api.model
     def refuse_pstn_extension(self, number):

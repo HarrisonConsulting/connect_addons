@@ -60,7 +60,7 @@ class ConversationWizard(models.TransientModel):
         conv = self.env['connect.conversation'].get_or_create(
             channel_type=self.channel_type,
             phone_a=number,
-            phone_b=self.env['connect.user'].normalize_dial_number(self.phone, self.partner_id.id),
+            phone_b=self.env['connect.user'].text_recipient(self.phone, self.partner_id, number),
             partner=self.partner_id or None,
             provider=(
                 self.env['connect.settings']._get_message_provider()

@@ -764,16 +764,14 @@ class Channel(models.Model):
         if leg:
             if (leg.twilio_account_sid != self.twilio_account_sid or leg.sid == self.sid
                     or self.twilio_account_sid and not valid_sid(leg.sid, 'CA')):
-                raise UserError('Check the other call leg and its Twilio account before transferring.')
+                raise UserError('Check the other call leg and its Twilio account.')
             return leg.sid
 
         logger.info(
             'Ledger names no single other leg on call %s; asking Twilio', self.call.id)
         live = self._twilio_sibling_sid(self.env['connect.settings'].get_client())
         if not live:
-            raise UserError(
-                'This call cannot be forwarded: there is no other party on '
-                'the line.')
+            raise UserError('There is no single other party on this call.')
         return live
 
     def _twilio_sibling_sid(self, client):
@@ -798,7 +796,7 @@ class Channel(models.Model):
         children = api_request('call legs', client.calls.list, parent_call_sid=self.sid, limit=21, page_size=21)
         live = [child for child in children if child.status not in CALL_END_STATUSES]
         if len(live) > 1 or len(children) > 20:
-            raise UserError('Several call legs may be active. Wait for one connected party before transferring.')
+            raise UserError('Several call legs may be active. Wait for one connected party.')
         if live:
             child = live[0]
             if child.sid == self.sid or account and (

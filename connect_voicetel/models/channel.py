@@ -345,11 +345,9 @@ class Channel(models.Model):
             live = self._voicetel_sibling_sid(self.env['connect.settings'].get_voicetel_client())
         except Exception as e:
             logger.exception('Could not ask VoiceTel for the other leg of %s', self.sid)
-            raise UserError('Could not work out which party to forward: {}'.format(e))
+            raise UserError('Could not work out who the other party is: {}'.format(e))
         if not live:
-            raise UserError(
-                'This call cannot be forwarded: there is no other party on '
-                'the line.')
+            raise UserError('There is no single other party on this call.')
         return live
 
     def _voicetel_sibling_sid(self, client):

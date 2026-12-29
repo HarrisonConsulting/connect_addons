@@ -60,10 +60,14 @@ class Message(models.Model):
                 with self.env.cr.savepoint():
                     channel = 'whatsapp' if (message.message_type or '').lower() == 'whatsapp' else 'sms'
                     line, other = message._conversation_roles(lines)
-                    conversation = Conversation.get_or_create(
-                        channel, line, other,
-                        partner=message.partner or None,
-                        provider=lines.get(line))
+                    conversation = message._answered_conversation(channel, line, other)
+                    if conversation:
+                        conversation._complete(message.partner, lines.get(line))
+                    else:
+                        conversation = Conversation.get_or_create(
+                            channel, line, other,
+                            partner=message.partner or None,
+                            provider=lines.get(line))
                     message.conversation_id = conversation
                     contact, owner = conversation.partner_id, message._owner_company()
                     if not message.partner and contact and (
@@ -72,6 +76,18 @@ class Message(models.Model):
             except Exception:
                 # Threading must never lose the message it threads.
                 logger.exception('Message %s could not be put in a conversation', message.id)
+
+    def _answered_conversation(self, channel, line, other):
+        """The conversation of the last text we sent this person, which a reply continues.
+
+        It can hold their number as someone typed it, so its key is not the reply's.
+        """
+        if self.direction != 'incoming':
+            return self.env['connect.conversation']
+        return self.sudo().search([
+            ('from_number', '=', line), ('to_number', '=', other), ('direction', '=', 'outgoing'),
+            ('conversation_id.channel_type', '=', channel), ('conversation_id.phone_a', '=', line),
+        ], order='id desc', limit=1).conversation_id
 
     def _access_changed(self):
         super()._access_changed()

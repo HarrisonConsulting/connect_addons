@@ -119,3 +119,9 @@ class TestHeldConversations(MessageWebhookCase):
         self.assertEqual(call.status, 'voicemail')
         self.assertTrue(call.voicemail_stage_id and call.voicemail_sid)
         self.assertEqual(call._file_voicemail_backlog('2026-12-27 00:00:00'), 0)
+
+    def test_a_reply_stays_in_the_conversation_we_wrote_from(self):
+        conversation = self.conversations.create(
+            {'channel_type': 'sms', 'phone_a': LINE, 'phone_b': CUSTOMER[2:], 'partner_id': self.partner.id})
+        self._sent(self.partner, conversation_id=conversation.id)
+        self.assertEqual(self._text('A reply').conversation_id, conversation)

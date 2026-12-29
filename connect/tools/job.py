@@ -40,6 +40,12 @@ def in_job(env):
     return env.cr in _job_cursors
 
 
+def end_failed_transaction(cr):
+    """Roll back a transaction the database has refused, so CR can be used again."""
+    if cr._cnx.get_transaction_status() == TRANSACTION_STATUS_INERROR:
+        cr.rollback()
+
+
 def write_result(env, write):
     """Call WRITE in a short transaction of its own, again when a concurrent write refuses it.
 
@@ -54,8 +60,7 @@ def write_result(env, write):
     # What WRITE calls stays in this one transaction.
     _job_cursors.discard(cr)
     try:
-        if cr._cnx.get_transaction_status() == TRANSACTION_STATUS_INERROR:
-            cr.rollback()
+        end_failed_transaction(cr)
         try:
             commit(0)
         except Exception:

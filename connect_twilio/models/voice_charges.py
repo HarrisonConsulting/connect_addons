@@ -10,7 +10,8 @@ from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
 from odoo.addons.connect.tools.cron import wake_cron
-from odoo.addons.connect.tools.job import job_transaction, run_item, write_result
+from odoo.addons.connect.tools.job import (
+    end_failed_transaction, job_transaction, run_item, write_result)
 
 from .twilio_api import request, require_admin, valid_sid
 
@@ -238,6 +239,7 @@ class Call(models.Model):
             with job_transaction(self.env):
                 self._twilio_fetch_price_batch(account)
         finally:
+            end_failed_transaction(self.env.cr)
             self.env.cr.execute("SELECT pg_advisory_unlock(hashtext('connect_twilio.fetch_call_prices'), 0)")
 
     def _twilio_fetch_price_batch(self, account):

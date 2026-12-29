@@ -13,6 +13,8 @@ from odoo import SUPERUSER_ID, api, models
 from odoo.addons.connect.models.queue.task import HOLDING
 from odoo.addons.connect.tools import carrier as neutral
 
+from .twilio_api import RETRY
+
 _logger = logging.getLogger(__name__)
 
 # Twilio CallStatus to the carrier-neutral outcome.
@@ -140,7 +142,7 @@ class ConnectCarrier(models.AbstractModel):
             return queue._bridge_url('request_callback')
         if name == 'voicemail':
             api_url = self.env['connect.settings'].sudo().get_param('api_url') or ''
-            return urljoin(api_url, 'twilio/webhook/vm_recordingstatus')
+            return urljoin(api_url, 'twilio/webhook/vm_recordingstatus#' + RETRY.lstrip('&'))
         return queue._bridge_url(event)
 
     @api.model

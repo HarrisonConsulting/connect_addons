@@ -3,6 +3,7 @@ from urllib.parse import urljoin
 from odoo import models, fields, api
 from twilio.twiml.voice_response import Client, Dial, VoiceResponse
 from odoo.addons.connect.models.settings import format_connect_response, debug, strip_number
+from odoo.addons.connect_twilio.models.twilio_api import RETRY
 from odoo.addons.connect_twilio.models.twiml import pretty_xml
 
 logger = logging.getLogger(__name__)
@@ -34,7 +35,7 @@ class ConnectUser(models.Model):
     def render_fallback_destination(self, response, request, params ):
         if self.fallback_destination:
             api_url = self.env['connect.settings'].sudo().get_param('api_url')
-            record_status_url = urljoin(api_url, 'twilio/webhook/recordingstatus')
+            record_status_url = urljoin(api_url, 'twilio/webhook/recordingstatus#' + RETRY.lstrip('&'))
             status_url = urljoin(api_url, 'twilio/webhook/callstatus')
             dial_action_url = urljoin(api_url, 'twilio/webhook/connect.user/call_action/{}'.format(self.id))
             if self.fallback_destination == 'mobile':

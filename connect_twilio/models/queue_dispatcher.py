@@ -4,8 +4,11 @@ task's conference, with an optional whisper before it."""
 
 import logging
 from urllib.parse import urljoin
+from xml.sax.saxutils import escape as xml_escape
 
 from odoo import api, models
+
+from .twilio_api import RETRY
 
 _logger = logging.getLogger(__name__)
 
@@ -52,7 +55,7 @@ class ConnectDispatcher(models.AbstractModel):
             return False
 
         api_url = self.env['connect.settings'].sudo().get_param('api_url') or ''
-        record_status_url = urljoin(api_url, 'twilio/webhook/recordingstatus')
+        record_status_url = urljoin(api_url, 'twilio/webhook/recordingstatus#' + RETRY.lstrip('&'))
         status_url = urljoin(api_url, 'twilio/webhook/callstatus')
         conf_status_url = urljoin(
             api_url, 'twilio/webhook/queue/task_conference_status')
@@ -74,7 +77,7 @@ class ConnectDispatcher(models.AbstractModel):
 
         record_args = (
             f' record="record-from-answer" '
-            f'recordingStatusCallback="{record_status_url}"'
+            f'recordingStatusCallback="{xml_escape(record_status_url)}"'
             if queue.record_calls else '')
 
         # Conference flags:

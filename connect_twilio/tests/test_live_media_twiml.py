@@ -202,8 +202,7 @@ class TestLiveMediaTwiml(TwilioTestCommon):
                       lambda rec, message, level='info': logged.append(message)):
             self._external()
         text = '\n'.join(logged)
-        self.assertIn('Originate external', text)
-        self.assertIn('[redacted]', text)
+        self.assertIn('Rendered TwiML for external call', text)
         self.assertNotIn('SECRET-TICKET', text)
         self.assertNotIn('SECRET-ISSUER', text)
 

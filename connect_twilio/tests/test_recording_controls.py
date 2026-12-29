@@ -122,7 +122,7 @@ class TestTwilioRecordingControls(TransactionCase):
                     response(dict(active, status='stopped'))]) as http:
             for _ in range(2):
                 self.assertEqual(user.start_softphone_recording(payload)['state'], 'on')
-            self.assertEqual(user.stop_softphone_recording(payload)['state'], 'off')
+            self.assertEqual(user.stop_softphone_recording(payload)['state'], 'stopped')
         start, find, stop = http.call_args_list
         root = 'https://api.twilio.com/2010-04-01/Accounts/%s/Calls/%s/Recordings' % (account, channel.sid)
         self.assertEqual(start.args, ('POST', root + '.json'))

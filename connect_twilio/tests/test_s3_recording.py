@@ -60,7 +60,7 @@ class TestS3Recording(TransactionCase):
     def test_proxy_returns_audio_with_download_filename(self):
         self.fake_s3.get_object = lambda **kwargs: {"Body": BytesIO(b"s3-audio")}
         with patch.object(s3_media.http, "request", SimpleNamespace(env=self.env)):
-            response = s3_media.ConnectS3Controller()._serve_media(self.S3_URL)
+            response = s3_media.ConnectS3Controller()._serve_media(self.S3_URL, 'recording-1')
         self.assertEqual(response.data, b"s3-audio")
         self.assertIn("RE1.mp3", response.headers["Content-Disposition"])
 

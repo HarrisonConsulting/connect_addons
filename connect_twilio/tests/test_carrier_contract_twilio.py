@@ -51,10 +51,6 @@ class TestTwilioCarrierContract(CarrierContractCase):
     def carrier_caller_hangup_sample(self, leg_ref):
         return {'CallSid': leg_ref, 'CallStatus': 'completed'}
 
-    def test_unsigned_request_refused(self):
-        with self.assertLogs('odoo.addons.connect_twilio.models.settings', 'ERROR'):
-            super().test_unsigned_request_refused()
-
     def test_move_says_whether_twilio_refused_or_did_not_answer(self):
         queue = self.env['connect.queue'].create({'name': 'Contract move'})
         transport = SimpleNamespace(timeout=15)

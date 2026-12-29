@@ -329,7 +329,7 @@ class TestMessageMedia(TwilioTestCommon):
 
     def test_recovered_whatsapp_does_not_reopen_window(self):
         sid = self.api.add_inbound()
-        sender = self.env['connect.whatsapp_sender'].create({'number': BUSINESS, 'status': 'ONLINE'})
+        sender = self._whatsapp_sender()
         self.api.rows[sid].update({'from': 'whatsapp:' + CUSTOMER, 'to': 'whatsapp:' + BUSINESS})
         self.panel.twilio_recover_message_sid = sid
         self.panel.action_twilio_recover_message()
@@ -361,11 +361,15 @@ class TestMessageMedia(TwilioTestCommon):
         with self.assertRaises(ValidationError):
             msg.action_twilio_refresh()
 
-    def test_no_send_without_document_write_access(self):
+    def test_sending_from_a_document_needs_sight_of_it(self):
+        bob = self.messages.with_user(self.bob)
+        self.assertFalse(self.partner.with_user(self.bob).has_access('write'))
+        hidden = self.env['ir.config_parameter'].sudo().search([], limit=1)
         with self.assertRaises(AccessError):
-            self.messages.with_user(self.bob).send(CUSTOMER, 'Test', res_model='res.partner',
-                                                    res_id=self.partner.id, outgoing_callerid=BUSINESS)
+            bob.send(CUSTOMER, 'Test', res_model=hidden._name, res_id=hidden.id, outgoing_callerid=BUSINESS)
         self.assertFalse(self.api.requests)
+        msg = bob.send(CUSTOMER, 'Test', res_model='res.partner', res_id=self.partner.id, outgoing_callerid=BUSINESS)
+        self.assertEqual(msg.res_id, self.partner.id)
 
     def test_a_reply_goes_to_the_latest_document_unless_it_quotes_another(self):
         second = self.env['res.partner'].create({'name': 'Different document'})
@@ -643,8 +647,13 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertEqual(msg.status, 'failed')
         self.assertFalse(self.api.requests)
 
+    def _whatsapp_sender(self):
+        """A registered sender, as the employee who may text from it."""
+        return self.env['connect.whatsapp_sender'].create({
+            'number': BUSINESS, 'sid': key('XE'), 'status': 'ONLINE'}).with_user(self.alice)
+
     def _stage_whatsapp_file(self):
-        sender = self.env['connect.whatsapp_sender'].create({'number': BUSINESS, 'status': 'ONLINE'})
+        sender = self._whatsapp_sender()
         wizard = self.env['connect.whatsapp_composer'].with_user(self.alice).create({
             'whatsapp_sender_id': sender.id, 'phone': CUSTOMER})
         wizard.twilio_upload_ids = self.env['ir.attachment'].with_user(self.alice).create({
@@ -658,7 +667,10 @@ class TestMessageMedia(TwilioTestCommon):
 
     def test_new_whatsapp_registration_stops_reserved_upload(self):
         sender, incoming, (msg, payload) = self._stage_whatsapp_file()
-        sender.sid = key('XE')
+        # A registration keeps its SID; a phone that registers again gets another one.
+        self.env.flush_all()
+        self.env.cr.execute('UPDATE connect_whatsapp_sender SET sid = %s WHERE id = %s', [key('XE'), sender.id])
+        self.env.invalidate_all()
         msg._twilio_submit_files(payload)
         self.assertEqual(msg.status, 'failed')
         self.assertFalse(msg.twilio_media_ids.fetch_digest)
@@ -674,7 +686,7 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertFalse(self.api.requests)
 
     def test_whatsapp_media_only_in_window_and_scheduled_template(self):
-        sender = self.env['connect.whatsapp_sender'].create({'number': BUSINESS, 'status': 'ONLINE'})
+        sender = self._whatsapp_sender()
         wizard = self.env['connect.whatsapp_composer'].with_user(self.alice).create({
             'whatsapp_sender_id': sender.id, 'phone': CUSTOMER})
         item = self.env['ir.attachment'].with_user(self.alice).create({

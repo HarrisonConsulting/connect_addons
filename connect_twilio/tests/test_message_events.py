@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 from odoo.addons.connect.system_parameters import set_system_param
 from odoo import fields
 from odoo.exceptions import ValidationError
-from odoo.tests import tagged
+from odoo.tests import new_test_user, tagged
 
 from .common import TwilioTestCommon
 
@@ -21,7 +21,10 @@ class TestMessageEvents(TwilioTestCommon):
         self.messages = self.env['connect.message']
         self.events = self.env['connect.twilio.message.event']
         self.permissions = self.env['connect.twilio.whatsapp.permission']
-        self.sender = self.env['connect.whatsapp_sender'].create({'number': '+12025550128', 'status': 'ONLINE'})
+        # OdooBot holds no Connect role, so an employee who does sends the messages.
+        self.employee = new_test_user(self.env, login='wa_events', groups='base.group_user,connect.group_admin')
+        self.sender = self.env['connect.whatsapp_sender'].create({
+            'number': '+12025550128', 'sid': 'XE' + '1' * 32, 'status': 'ONLINE'}).with_user(self.employee)
         self.number = '+12025550127'
         self.client = MagicMock()
         self.startPatcher(patch.object(type(self.settings), 'get_client', return_value=self.client))
@@ -127,7 +130,8 @@ class TestMessageEvents(TwilioTestCommon):
         self.assertEqual(msg.from_number, 'US.ABC123')
         self.assertFalse(msg.partner)
         context = msg.action_twilio_reply()['context']
-        wizard = self.env['connect.whatsapp_composer'].with_context(**context).create({'body': 'Reply'})
+        wizard = self.env['connect.whatsapp_composer'].with_user(self.employee).with_context(
+            **context).create({'body': 'Reply'})
         self.assertEqual(wizard.whatsapp_sender_id, self.sender)
         wizard.action_send_whatsapp()
         self.assertEqual(self.client.messages.create.call_args.kwargs['to'], 'whatsapp:US.ABC123')

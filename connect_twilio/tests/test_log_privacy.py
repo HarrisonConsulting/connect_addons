@@ -47,7 +47,7 @@ class TestLogPrivacy(TwilioTestCommon):
         settings.set_param('account_sid', 'AC' + uuid4().hex)
         settings.set_param('auth_token', uuid4().hex)
         key = uuid4().hex
-        self.assertIsInstance(settings.get_client().http_client, TwilioTransport)
+        self.assertIsInstance(settings.get_client().http_client.inner, TwilioTransport)
         self.assertEqual(logger.level, level)
         transport = TwilioTransport(logger=logger)
         with self.assertLogs('twilio.http_client', 'DEBUG') as captured:
@@ -71,7 +71,7 @@ class TestLogPrivacy(TwilioTestCommon):
             'name': 'Test ' + marker, 'twiml': '<Response><Say>{{ SpeechResult }}</Say></Response>'})
         debug = self.env['connect.debug'].sudo()
         start = debug.search([], order='id desc', limit=1).id or 0
-        with self.assertLogs('odoo.addons.connect_twilio.models.callflow', 'WARNING') as logs:
+        with self.assertLogs('odoo.addons.connect.models.routing.callflow', 'WARNING') as logs:
             flow.gather_action(flow.id, data)
         self.env['connect.call'].on_call_action(data)
         self.assertIn(marker, route.render(data))

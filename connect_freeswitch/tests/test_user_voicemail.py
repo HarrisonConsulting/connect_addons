@@ -220,6 +220,29 @@ class TestVoicemailWebhook(HttpCase):
         send.assert_not_called()
         self.assertIn('no email address to send from', logs.output[0])
 
+    def test_a_voicemail_for_a_person_keeps_its_status_in_either_order(self):
+        user = new_test_user(self.env, login='fs-person', groups='base.group_user,connect.group_user')
+        agent = self.env['connect.user'].with_context(no_twilio_create=True).create({'user': user.id})
+        for sound_first in (True, False):
+            uuid = 'vm-person-%d' % sound_first
+
+            def report():
+                self.env['connect.call']._process_cdr_locked({
+                    'uuid': uuid, 'caller': '+15550001111', 'called': '9102', 'direction': 'inbound',
+                    'odoo_call_direction': 'inbound', 'hangup_cause': 'NORMAL_CLEARING', 'duration': 9,
+                    'called_pbx_user_id': agent.id})
+
+            def upload():
+                self.opener.put(self.base_url() + '/freeswitch/webhook/voicemail/%s/%s.wav' % (
+                    self._token(), uuid), data=b'RIFFxxxx')
+            for step in ((upload, report, report) if sound_first else (report, upload, report)):
+                step()
+            self.env.invalidate_all()
+            with self.subTest(sound_first=sound_first):
+                call = self.env['connect.channel'].search([('sid', '=', uuid)]).call
+                self.assertTrue(call.voicemail_url)
+                self.assertEqual(call.status, 'voicemail')
+
 
 @tagged('post_install', '-at_install', 'connect_freeswitch', 'voicemail')
 class TestVoicemailCdrLink(TransactionCase):

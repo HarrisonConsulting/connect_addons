@@ -354,6 +354,16 @@ class Call(models.Model):
             # The call is locked here, so the mail queue sends the email.
             announce = 'queue' if wanted and has_sound(base64.b64decode(recording.recording_attachment)) else False
             self._on_voicemail_arrival(recording.sid, announce=announce)
+        self._freeswitch_keep_voicemail_status()
+
+    def _freeswitch_keep_voicemail_status(self):
+        """A call that left a voicemail counts as one, unless somebody picked it up.
+
+        The switch reports the caller's leg as completed because it answered to record.
+        """
+        if self.voicemail_recording_id and not self.channels.filtered(
+                lambda leg: leg.parent_channel and leg.status in ('completed', 'in-progress')):
+            self.status = 'voicemail'
 
     @api.model
     def _cdr_technical_direction(self, cdr_data):
@@ -475,5 +485,6 @@ class Call(models.Model):
                     recording.call._freeswitch_show_voicemail(recording)
                 logger.info('Linked %d orphan recording(s) to channel %s',
                     len(orphan_recordings), cdr_data['uuid'])
+            channel.call._freeswitch_keep_voicemail_status()
 
         return call

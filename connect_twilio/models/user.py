@@ -18,7 +18,7 @@ from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.shared_defaults import install_column_defaults
 from .settings import (
     MAX_EXTEN_LEN, TWILIO_EDGES)
-from .twilio_api import account_sid, read_pages, region, request as api_request, require_admin, valid_sid
+from .twilio_api import RETRY, account_sid, read_pages, region, request as api_request, require_admin, valid_sid
 
 logger = logging.getLogger(__name__)
 
@@ -377,7 +377,7 @@ class User(models.Model):
         )
         record_status_url = urljoin(
             api_url,
-            'twilio/webhook/recordingstatus#e={}'.format(edge),
+            'twilio/webhook/recordingstatus#e={}'.format(edge) + RETRY,
         )
         status_url = urljoin(
             api_url,
@@ -448,7 +448,7 @@ class User(models.Model):
         edge = self.env['connect.settings'].get_param('twilio_edge')
         record_status_url = urljoin(
             api_url,
-            'twilio/webhook/recordingstatus#e={}'.format(edge),
+            'twilio/webhook/recordingstatus#e={}'.format(edge) + RETRY,
         )
         status_url = urljoin(
             api_url,
@@ -517,7 +517,7 @@ class User(models.Model):
         }
         if self.record_calls:
             attrs.update(record='record-from-answer-dual', recording_status_callback_event='completed absent', recording_status_callback=urljoin(
-                api_url, 'twilio/webhook/recordingstatus#e=%s' % edge))
+                api_url, 'twilio/webhook/recordingstatus#e=%s' % edge + RETRY))
         response.dial(**attrs).number(
             self.twilio_mobile_number, status_callback_event='initiated ringing answered completed',
             status_callback=urljoin(api_url, 'twilio/webhook/callstatus#e=%s' % edge))
@@ -558,7 +558,7 @@ class User(models.Model):
         )
         voicemail_record_status_url = urljoin(
             api_url,
-            'twilio/webhook/vm_recordingstatus#e={}'.format(edge),
+            'twilio/webhook/vm_recordingstatus#e={}'.format(edge) + RETRY,
         )
         self._on_voicemail(request)
         self.get_voicemail_prompt(response)

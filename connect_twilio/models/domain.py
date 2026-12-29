@@ -10,7 +10,7 @@ from twilio.twiml.voice_response import Dial, VoiceResponse
 from odoo.addons.connect.models.settings import debug
 from .settings import TWILIO_EDGES
 from .twilio_api import (
-    account_sid, callback_url, read_pages, reload_form, request as api_request, require_admin,
+    RETRY, account_sid, callback_url, read_pages, reload_form, request as api_request, require_admin,
     valid_sid, verified_callbacks,
 )
 from .whatsapp import dial_whatsapp
@@ -376,7 +376,7 @@ class Domain(models.Model):
         api_url = self.env["connect.settings"].get_param("api_url")
         edge = self.env['connect.settings'].get_param('twilio_edge')
         status_url = urljoin(api_url, "twilio/webhook/callstatus#e={}".format(edge))
-        record_status_url = urljoin(api_url, "twilio/webhook/recordingstatus#e={}".format(edge))
+        record_status_url = urljoin(api_url, "twilio/webhook/recordingstatus#e={}".format(edge) + RETRY)
         # The action keeps the agent's leg alive when the callee's leg is
         # moved into a conference (hold / attended transfer): Twilio then asks
         # this URL what to run next instead of ending the call.
@@ -447,7 +447,8 @@ class Domain(models.Model):
             options = {'timeout': 60, 'action': callback_url(self.env, 'callaction')}
             if self.env['connect.settings'].sudo().calls_are_recorded(user=employee):
                 options.update(record='record-from-answer',
-                               recording_status_callback_event='completed absent', recording_status_callback=callback_url(self.env, 'recordingstatus'))
+                               recording_status_callback_event='completed absent',
+                               recording_status_callback=callback_url(self.env, 'recordingstatus') + RETRY)
             return dial_whatsapp(self.env, sender, number, callback_url(self.env, 'callstatus'), **options)
         except ValidationError:
             return denied

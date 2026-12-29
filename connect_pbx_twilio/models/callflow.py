@@ -13,6 +13,7 @@ from odoo import api, fields, models
 from twilio.twiml.voice_response import VoiceResponse
 
 from odoo.addons.connect.models.settings import debug
+from odoo.addons.connect_twilio.models.twilio_api import RETRY
 from odoo.addons.connect_twilio.models.twiml import pretty_xml
 
 from odoo.addons.connect_pbx.models.audio_referrer_mixin import SELECTABLE_AUDIO_STATES
@@ -148,7 +149,7 @@ class CallFlow(models.Model):
                 action=urljoin(api_url, 'twilio/webhook/{}/call_action/{}#e={}'.format(
                     self._name, self.id, edge)),
                 recordingStatusCallback=urljoin(
-                    api_url, 'twilio/webhook/vm_recordingstatus#e={}'.format(edge)))
+                    api_url, 'twilio/webhook/vm_recordingstatus#e={}'.format(edge) + RETRY))
         else:
             response.hangup()
         debug(self, pretty_xml(str(response)))

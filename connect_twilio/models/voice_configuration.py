@@ -7,7 +7,9 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .catalog import check_review, review_values
 from .recording_access import TRACKS
-from .twilio_api import account_sid, callback_url, paid_request, region, reload_form, require_admin, revision
+from .twilio_api import (
+    RETRY, account_sid, callback_url, paid_request, region, reload_form, require_admin, revision,
+)
 from .voice_configuration_api import (
     ADMIN, KINDS, MODEL, Resource, catalog, change_client_default, client_default, fingerprint, voice_client,
 )
@@ -349,7 +351,7 @@ class Settings(models.Model):
         if settings.get_param('twilio_recording_trim'):
             options['trim'] = settings.get_param('twilio_recording_trim')
         if settings.get_param('api_url'):
-            options.update(recording_status_callback=callback_url(self.env, 'recordingstatus'),
+            options.update(recording_status_callback=callback_url(self.env, 'recordingstatus') + RETRY,
                            recording_status_callback_method='POST')
         else:
             options.pop('recording_status_callback_event')

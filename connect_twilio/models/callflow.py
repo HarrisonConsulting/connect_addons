@@ -6,6 +6,8 @@ from odoo.exceptions import ValidationError
 from twilio.twiml.voice_response import Gather, VoiceResponse, Client, Dial
 from odoo.addons.connect.models.settings import debug
 
+from .twilio_api import RETRY
+
 logger = logging.getLogger(__name__)
 
 
@@ -92,10 +94,10 @@ class CallFlow(models.Model):
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
         edge = self.env['connect.settings'].sudo().get_param('twilio_edge')
         voicemail_record_status_url = urljoin(api_url,
-            'twilio/webhook/vm_recordingstatus#e={}'.format(edge))
+            'twilio/webhook/vm_recordingstatus#e={}'.format(edge) + RETRY)
         status_url = urljoin(api_url, 'twilio/webhook/callstatus#e={}'.format(edge))
         action_url = urljoin(api_url, 'twilio/webhook/{}/call_action/{}#e={}'.format(self._name, self.id, edge))
-        record_status_url = urljoin(api_url, 'twilio/webhook/recordingstatus#e={}'.format(edge))
+        record_status_url = urljoin(api_url, 'twilio/webhook/recordingstatus#e={}'.format(edge) + RETRY)
         invalid_input = params.get('invalid_input')
         response = VoiceResponse()
         if invalid_input:
@@ -183,7 +185,7 @@ class CallFlow(models.Model):
                 callflow._on_voicemail(request)
                 api_url = self.env['connect.settings'].sudo().get_param('api_url')
                 edge = self.env['connect.settings'].sudo().get_param('twilio_edge')
-                record_status_url = urljoin(api_url, 'twilio/webhook/vm_recordingstatus#e={}'.format(edge))
+                record_status_url = urljoin(api_url, 'twilio/webhook/vm_recordingstatus#e={}'.format(edge) + RETRY)
                 response.pause(length=1)
                 callflow.get_voicemail_prompt_message(response)
                 response.record(

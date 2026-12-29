@@ -15,8 +15,8 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.models.settings import debug
 
 from .twilio_api import (
-    account_sid, callback_url, message_callback, message_fallback, read_pages, reload_form, request, require_admin,
-    valid_sid, verified_callbacks,
+    RETRY, account_sid, callback_url, message_callback, message_fallback, read_pages, reload_form, request,
+    require_admin, valid_sid, verified_callbacks,
 )
 
 logger = logging.getLogger(__name__)
@@ -398,7 +398,7 @@ class TwiML(models.Model):
         self.ensure_one()
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
         edge = self.env['connect.settings'].sudo().get_param('twilio_edge')
-        recording_voice_status_url = urljoin(api_url, 'twilio/webhook/recordingstatus#e={}'.format(edge))
+        recording_voice_status_url = urljoin(api_url, 'twilio/webhook/recordingstatus#e={}'.format(edge) + RETRY)
         call_voice_status_url = urljoin(api_url, 'twilio/webhook/callstatus#e={}'.format(edge))
         params.update({
             'recording_voice_status_url': recording_voice_status_url,

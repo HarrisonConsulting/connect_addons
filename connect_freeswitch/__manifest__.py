@@ -5,7 +5,7 @@
     'website': 'https://www.harrison.consulting',
     'category': 'Phone',
     'summary': 'FreeSWITCH integration for Oduist Connect',
-    'depends': ['connect', 'web'],
+    'depends': ['connect', 'connect_pbx', 'web'],
     'data': [
         'security/access_rules.xml',
         'data/ir_cron.xml',

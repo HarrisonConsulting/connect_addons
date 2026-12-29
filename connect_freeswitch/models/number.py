@@ -90,7 +90,7 @@ class Number(models.Model):
 
     def action_view_schedule_slots(self):
         self.ensure_one()
-        return self.schedule_id.action_view_slots()
+        return self.schedule_id.get_formview_action()
 
     @api.model
     def _get_transfer_target(self, destination, user, callflow, fifo):
@@ -109,15 +109,10 @@ class Number(models.Model):
 
         destination, user, callflow, fifo = (
             self.destination, self.user, self.callflow, self.fs_fifo_id)
-        schedule_prompt = ''
-        if self.schedule_enabled and self.schedule_id:
-            status = self.schedule_id.sudo().get_status()
-            if not status['available']:
-                destination, user, callflow, fifo = (
-                    self.closed_destination, self.closed_user,
-                    self.closed_callflow, self.closed_fs_fifo_id)
-                if status['prompt_message']:
-                    schedule_prompt = status['prompt_message']
+        if self.schedule_enabled and self.schedule_id and not self.schedule_id.sudo().is_open():
+            destination, user, callflow, fifo = (
+                self.closed_destination, self.closed_user,
+                self.closed_callflow, self.closed_fs_fifo_id)
         transfer_target = self._get_transfer_target(
             destination, user, callflow, fifo)
 
@@ -146,6 +141,7 @@ class Number(models.Model):
             'destination': destination,
             'transfer_target': transfer_target,
             'caller_name': caller_name,
-            'schedule_prompt': schedule_prompt,
+            # A schedule holds no message for its holidays. Templates still read the variable.
+            'schedule_prompt': '',
             'schedule_prompt_lang': self.schedule_prompt_language or 'en-US',
         })

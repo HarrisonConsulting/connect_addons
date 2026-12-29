@@ -335,6 +335,8 @@ class Channel(models.Model):
         """
         self.ensure_one()
         if leg:
+            if leg.sid == self.sid:
+                raise UserError('The other call leg is your own.')
             return leg.sid
 
         logger.info(

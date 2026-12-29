@@ -65,6 +65,11 @@ class TestCallControl(_Common):
     def _payload(self, **extra):
         return dict({'provider': 'voicetel', 'channel_sid': 'CAours'}, **extra)
 
+    def test_our_own_leg_is_never_the_other_party(self):
+        with self.assertRaises(UserError):
+            self.ours._softphone_other_leg_ref_voicetel(self.ours)
+        self.assertEqual(self.ours._softphone_other_leg_ref_voicetel(self.theirs), 'CAtheirs')
+
     def test_hold_and_resume_dispatch_to_voicetel(self):
         held = self.Channel.hold_softphone_call(self._payload())
         self.assertTrue(held['is_on_hold'])

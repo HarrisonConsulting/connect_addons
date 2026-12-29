@@ -2,6 +2,7 @@
 """The programs the queue builds once for every carrier: the hold, the
 overflow treatments, the callback offer and its answer."""
 
+import logging
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -186,7 +187,7 @@ class TestQueuePrograms(TransactionCase):
                              return_value={'originate_callback': False}), \
                 patch.object(Carrier, '_carrier_call', carrier_call), \
                 self.assertLogs('odoo.addons.connect.models.queue.carrier_events',
-                                'INFO') as logs:
+                                logging.INFO) as logs:
             self.queue.on_hold('stand-in', task)
             self.queue.on_hold('stand-in', task)
         self.assertEqual(decisions, ['hold', 'hold'])

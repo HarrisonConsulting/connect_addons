@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import logging
 from unittest.mock import patch
 
 from odoo.tests import TransactionCase, tagged
@@ -20,7 +21,7 @@ class TestNoLeak(LearningCase, TransactionCase):
         run = self.env['connect.learning.run'].create({
             'kind': 'backfill', 'model_id': model.id, 'scope_voicemails': False,
             'cursor_model': 'connect.recording', 'cursor_id': record.id - 1})
-        with self.assertLogs('odoo', level='INFO') as logs, trap_jobs() as trap:
+        with self.assertLogs('odoo', level=logging.INFO) as logs, trap_jobs() as trap:
             run._enqueue()
             trained = self.env['connect.learning.model']._create_version(
                 'card_cnn', {'synthetic': 60, 'valid': 20, 'test': 40, 'epochs': 1})

@@ -180,6 +180,32 @@ class TestUserCallerId(TwilioTestCommon):
         self.assertIn(other.number, choices)
         self.assertEqual(len(choices), len(set(choices)))
 
+    def test_only_caller_ids_of_the_active_account_are_offered(self):
+        """Another account's caller ID is refused at the carrier; one of no account stays usable."""
+        own, default, other = self._voice_choices()
+        self.pbx_user.user.write({'group_ids': [Command.link(self.env.ref('connect.group_admin').id)]})
+        self.env['connect.settings'].set_param('account_sid', 'AC' + '1' * 32)
+        self.assertLessEqual({own.number, default.number, other.number},
+                             set(self.pbx_user._twilio_phone_caller_ids()))
+        (own + other).twilio_account_sid = 'AC' + '2' * 32
+        choices = self.pbx_user._twilio_phone_caller_ids()
+        self.assertEqual(choices[0], default.number)
+        self.assertNotIn(own.number, choices)
+        self.assertNotIn(other.number, choices)
+        with self.assertRaises(ValidationError):
+            self.pbx_user._twilio_external_caller_id(own.number)
+        own.twilio_account_sid = 'AC' + '1' * 32
+        self.assertEqual(self.pbx_user._twilio_phone_caller_ids()[0], own.number)
+
+    def test_a_verified_outside_number_is_offered_in_us1_only(self):
+        own, default, other = self._voice_choices()
+        own.write({'callerid_type': 'outgoing_callerid', 'status': 'validated'})
+        Settings = self.env['connect.settings']
+        Settings.set_param('twilio_region', 'us1')
+        self.assertEqual(self.pbx_user._twilio_phone_caller_ids(), [own.number, default.number])
+        Settings.set_param('twilio_region', 'ie1')
+        self.assertEqual(self.pbx_user._twilio_phone_caller_ids(), [default.number])
+
     def test_admin_through_an_implying_group_can_choose_all(self):
         own, default, other = self._voice_choices()
         implying = self.env['res.groups'].create({

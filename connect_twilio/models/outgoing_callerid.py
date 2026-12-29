@@ -77,18 +77,18 @@ class OutgoingCallerID(models.Model):
         return True
 
     @api.model
-    def _active(self, preferred=None):
-        account = self.env['connect.settings'].get_param('account_sid')
-        if preferred:
-            if region(self.env) != 'us1' and preferred.callerid_type == 'outgoing_callerid':
-                return self.browse()
-            if preferred.twilio_account_sid and preferred.twilio_account_sid != account:
-                return self.browse()
-            return preferred
-        domain = [('is_default', '=', True), ('twilio_account_sid', 'in', [False, account])]
+    def _usable_domain(self):
+        """The caller IDs the active account and region can present, those of no account included."""
+        domain = [('twilio_account_sid', 'in', [False, self.env['connect.settings'].get_param('account_sid')])]
         if region(self.env) != 'us1':
             domain.append(('callerid_type', '!=', 'outgoing_callerid'))
-        return self.search(domain, limit=1)
+        return domain
+
+    @api.model
+    def _active(self, preferred=None):
+        if preferred:
+            return preferred.filtered_domain(self._usable_domain())
+        return self.search([('is_default', '=', True)] + self._usable_domain(), limit=1)
 
     def _remote(self):
         self.ensure_one()

@@ -168,11 +168,41 @@ class TestInboundCallerName(HttpCase):
         self.assertNotIn("Shared One", text)
         self.assertNotIn("Shared Two", text)
 
-    def test_the_company_called_gives_the_country(self):
+    def _agent_abroad(self):
         abroad = self.env["res.company"].create({"name": "Abroad", "country_id": self.env.ref("base.uk").id})
         user = new_test_user(self.env, login="abroad-agent", company_id=abroad.id, company_ids=[(6, 0, abroad.ids)])
-        agent = self.env["connect.user"].with_context(no_twilio_create=True).create({"user": user.id})
-        self.env["connect.freeswitch.number"].create(
-            {"phone_number": "+12605550101", "destination": "user", "user": agent.id})
         self.env["res.partner"].create({"name": "Named Abroad", "phone": "+442079460018"})
+        return self.env["connect.user"].with_context(no_twilio_create=True).create({"user": user.id})
+
+    def _flow_on(self, called, **values):
+        flow = self.env["connect.freeswitch.callflow"].create({"name": "Main line", **values})
+        self.env["connect.freeswitch.number"].create(
+            {"phone_number": "+1" + called, "destination": "callflow", "callflow": flow.id})
+        return flow
+
+    def test_the_company_called_gives_the_country(self):
+        self.env["connect.freeswitch.number"].create(
+            {"phone_number": "+12605550101", "destination": "user", "user": self._agent_abroad().id})
         self.assertIn("Named Abroad", self._ring("02079460018", called="2605550101"))
+
+    def test_a_call_flow_names_the_caller_however_the_number_is_written(self):
+        user = new_test_user(self.env, login="home-agent", company_id=self.main.id, company_ids=[(6, 0, self.main.ids)])
+        agent = self.env["connect.user"].with_context(no_twilio_create=True).create({"user": user.id})
+        self._flow_on("2605550102", ring_users=[(6, 0, agent.ids)])
+        self._flow_on("2605550103")
+        for called in ("2605550102", "2605550103"):
+            for caller in ("+12605550142", "12605550142", "2605550142"):
+                with self.subTest(called=called, caller=caller):
+                    self.assertIn("Named Caller", self._ring(caller, called=called))
+
+    def test_the_company_a_call_flow_rings_gives_the_country(self):
+        self._flow_on("2605550104", ring_users=[(6, 0, self._agent_abroad().ids)])
+        for caller in ("+442079460018", "442079460018", "02079460018"):
+            with self.subTest(caller=caller):
+                self.assertIn("Named Abroad", self._ring(caller, called="2605550104"))
+
+    def test_the_company_a_menu_leads_to_gives_the_country(self):
+        exten = self.env["connect.freeswitch.exten"].create(
+            {"number": "7044", "model": "connect.user", "res_id": self._agent_abroad().id})
+        self._flow_on("2605550105", gather_input=True, choices=[(0, 0, {"choice_digits": "1", "exten": exten.id})])
+        self.assertIn("Named Abroad", self._ring("02079460018", called="2605550105"))

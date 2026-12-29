@@ -75,6 +75,11 @@ class CallFlow(models.Model):
         self.ensure_one()
         return self.exten_number or 'fs_callflow_%d' % self.id
 
+    def _people_called(self):
+        """The people the call flow rings, or the people its menu leads to."""
+        people = self.choices.exten.filtered(lambda exten: exten.model == 'connect.user')
+        return self.ring_users or self.env['connect.user'].browse(people.mapped('res_id')).exists()
+
     @api.private
     def generate_dialplan(self, params, exten=None):
         """Generate FreeSWITCH dialplan XML for this callflow.

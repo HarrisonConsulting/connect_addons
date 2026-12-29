@@ -132,8 +132,8 @@ class Number(models.Model):
         caller_number = params.get('Caller-Caller-ID-Number') or params.get(
             'caller_id_number')
         if caller_number:
-            # FreeSWITCH asks with no user. The company of the person called says which country the number is in.
-            company = (user or self.user).user.company_id
+            # FreeSWITCH asks with no user. The company of the people called says which country the number is in.
+            company = (user or callflow._people_called() or self.user).user.company_id[:1]
             partner = self.env['res.partner'].with_company(company).get_partner_by_number(
                 caller_number)
             caller_name = partner.display_name if partner else ''

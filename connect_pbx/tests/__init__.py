@@ -14,3 +14,4 @@ from . import test_contact_backfill
 from . import test_phase4_whisper
 from . import test_job_race
 from . import test_voicemail_copy
+from . import test_call_result

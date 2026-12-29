@@ -757,55 +757,8 @@ class TestCallUserPopulation(ConnectTestCase):
 
 
 @tagged('post_install', '-at_install')
-class TestCallAnalyticsFields(ConnectTestCase):
-    """Test computed analytics fields (call_result, is_missed, etc.)."""
-
-    def test_call_result_voicemail_takes_priority(self):
-        """Voicemail URL takes priority over other status indicators."""
-        call = self._create_test_call(direction='incoming', status='completed')
-        call.voicemail_url = 'https://api.twilio.com/recordings/RE123'
-        self.assertEqual(call.call_result, 'voicemail')
-        self.assertFalse(call.is_missed)
-
-    def test_call_result_busy(self):
-        """Busy status maps to 'busy' call_result."""
-        call = self._create_test_call(direction='incoming', status='busy')
-        self.assertEqual(call.call_result, 'busy')
-        self.assertFalse(call.is_missed)
-
-    def test_call_result_failed(self):
-        """Failed status maps to 'failed' call_result."""
-        call = self._create_test_call(direction='incoming', status='failed')
-        self.assertEqual(call.call_result, 'failed')
-        self.assertFalse(call.is_missed)
-
-    def test_call_result_canceled(self):
-        """Canceled status maps to 'failed' call_result."""
-        call = self._create_test_call(direction='incoming', status='canceled')
-        self.assertEqual(call.call_result, 'failed')
-
-    def test_call_result_missed_incoming(self):
-        """Incoming no-answer without answered_user is 'missed'."""
-        call = self._create_test_call(direction='incoming', status='no-answer')
-        self.assertEqual(call.call_result, 'missed')
-        self.assertTrue(call.is_missed)
-
-    def test_call_result_answered_with_user(self):
-        """Completed call with answered_user is 'answered'."""
-        call = self._create_test_call(direction='incoming', status='completed')
-        user = self.env['res.users'].create({
-            'name': 'Answerer',
-            'login': 'answerer_analytics',
-            'email': 'answerer@test.com',
-        })
-        call.answered_user = user
-        self.assertEqual(call.call_result, 'answered')
-        self.assertFalse(call.is_missed)
-
-    def test_call_result_answered_completed_no_user(self):
-        """Completed incoming call without answered_user is classified as 'missed'."""
-        call = self._create_test_call(direction='incoming', status='completed')
-        self.assertEqual(call.call_result, 'missed')
+class TestStaleCalls(ConnectTestCase):
+    """The cron ends calls whose last event never came."""
 
     def test_cron_reconciles_stale_ringing(self):
         """Ringing rows older than the early threshold become failed."""

@@ -7,6 +7,7 @@ from odoo.exceptions import UserError
 from odoo.addons.connect.models.carrier_copy import redact_urls
 from odoo.addons.connect.models.media_fetch import RECORDING_MAX_BYTES, fetch_trusted_media
 from odoo.addons.connect.models.media_html import audio_player
+from odoo.addons.connect.tools.job import write_result
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +59,7 @@ class Recording(models.Model):
             except (UserError, ValueError) as error:
                 reason = redact_urls(str(error))
                 logger.warning('Recording %s not fetched for transcription: %s', self.id, reason)
-                self.write({'transcription_error': reason})
+                write_result(self.env, lambda: self.write({'transcription_error': reason}))
                 return
             audio_file = io.BytesIO(content)
 
@@ -80,6 +81,6 @@ class Recording(models.Model):
                 logger.error('Transcribe error on recording %s: %s', self.id, type(e).__name__)
                 result['transcription_error'] = type(e).__name__
             finally:
-                self.write(result)
+                write_result(self.env, lambda: self.exists().write(result))
         else:
             return super().transcribe_recording(openai_api_key, summary_prompt)

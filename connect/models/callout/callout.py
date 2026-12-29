@@ -4,9 +4,13 @@ import logging
 import traceback
 from odoo import _, api, fields, models
 from odoo.exceptions import MissingError, AccessError
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 from odoo.addons.connect.tools.contact_contract import CATEGORIES
 
 logger = logging.getLogger(__name__)
+
+# The carrier did not say whether it placed the call; a person decides what comes next.
+UNCONFIRMED = 'unconfirmed'
 
 
 class CalloutLog(models.Model):
@@ -59,6 +63,10 @@ class CalloutContact(models.Model):
     call_duration = fields.Integer(readonly=True, help="The billable conversation length in seconds, measured from answer to hangup.")
     dial_attempts = fields.Integer(required=True, default=1, help="The retry threshold defining how many times the dialer will attempt to reach this contact if busy or unanswered.")
     current_attempt = fields.Integer(required=True, default=0, help="The cumulative number of dial operations initiated against this contact during this campaign run.")
+    waits_for_run = fields.Boolean(
+        readonly=True, copy=False,
+        help="The contact was called since Run was last selected. A further attempt waits until "
+             "a person selects Run again.")
     skip = fields.Boolean(help="If checked, this contact will be skipped in the campaign.")
     validate_answer = fields.Boolean(help="Enforces that the call is only marked successful if the recipient interacts (prevents voicemail false-positives).")
     error_message = fields.Char('Error', readonly=True, help="Error message from the last failed call attempt.")
@@ -77,6 +85,19 @@ class CalloutContact(models.Model):
         for rec in self:
             rec.done_status = rec.status in DONE_STATUSES
 
+    def _attempted(self, **values):
+        """Count one attempt to call the contact, with what came of it."""
+        self.ensure_one()
+        self.write({'current_attempt': self.current_attempt + 1, 'waits_for_run': True, **values})
+
+    def action_call_again(self):
+        """A person has checked that the unconfirmed call may be placed again."""
+        contacts = self.filtered(lambda contact: contact.status == UNCONFIRMED)
+        contacts.write({'status': 'queued', 'error_message': False, 'waits_for_run': False})
+        # Run is offered on a paused campaign, not on a finished one.
+        contacts.callout.filtered(lambda callout: callout.status == 'done').write({
+            'status': 'paused', 'pause_reason': _('A contact was released to be called again.')})
+
     def _record_opt_out(self):
         """Put each contact's number on its callout company's do-not-call list.
 
@@ -87,11 +108,14 @@ class CalloutContact(models.Model):
         Revocation = self.env['connect.contact.revocation'].sudo()
         recorded = True
         for contact in self:
+            # What is pending is not part of the entry; a conflict on it is the caller's.
+            self.env.flush_all()
             try:
                 with self.env.cr.savepoint():
                     Revocation._record_do_not_call(
                         contact.callout._ai_company(), contact.phone_number, 'connect_callout')
-            except Exception:
+            except Exception as error:
+                reraise_if_concurrency_retry(error)
                 logger.error('Opt-out from %s could not be put on the do-not-call list; it will be retried.',
                              contact.phone_number, exc_info=True)
                 recorded = False
@@ -135,6 +159,10 @@ class CallOut(models.Model):
     pause_reason = fields.Char(
         readonly=True, copy=False,
         help="Why the campaign paused by itself. Empty when a person paused it.")
+    unconfirmed_count = fields.Integer(
+        compute='_compute_unconfirmed_count',
+        help="Contacts whose call the carrier neither confirmed nor refused. They are not called "
+             "again until a person decides.")
     gather_input = fields.Boolean(help="Enables interactive response gathering, transitioning the outbound call into an active IVR menu.")
     gather_input_type = fields.Selection(
         string='Input Type',
@@ -163,6 +191,11 @@ class CallOut(models.Model):
         help="Marketing calls need marketing consent from each contact; every other purpose "
              "takes informational or marketing consent.")
 
+    @api.depends('contacts.status')
+    def _compute_unconfirmed_count(self):
+        for callout in self:
+            callout.unconfirmed_count = len(callout.contacts.filtered(lambda c: c.status == UNCONFIRMED))
+
     def _ai_company(self):
         """The company the contact gate decides this callout's calls for."""
         self.ensure_one()
@@ -176,17 +209,23 @@ class CallOut(models.Model):
             ('in_call', '=', True),
         ])
 
+    def _contacts_with_attempts_left(self):
+        """Contacts that may still be called, those with the fewest attempts first."""
+        self.ensure_one()
+        return self.env['connect.callout_contact'].sudo().search([
+            ('callout', '=', self.id),
+            ('in_call', '=', False),
+            ('status', 'not in', ('completed', 'blocked', UNCONFIRMED)),
+            ('skip', '=', False),
+        ]).filtered(lambda contact: contact.current_attempt < contact.dial_attempts).sorted('current_attempt')
+
+    def _due_contacts(self):
+        """Contacts to call now. The rule for when a further attempt is due lives here."""
+        return self._contacts_with_attempts_left().filtered(lambda contact: not contact.waits_for_run)
+
     def get_next_contact(self):
         self.ensure_one()
-        in_flight_ids = self._in_flight_contacts().ids
-        contacts = self.env['connect.callout_contact'].sudo().search([
-            ('callout', '=', self.id),
-            ('id', 'not in', in_flight_ids),
-            ('status', 'not in', ('completed', 'blocked')),
-            ('skip', '=', False)
-        ])
-        # Filter contacts by number of dial attempts
-        contacts = contacts.filtered(lambda x: x.current_attempt < x.dial_attempts)
+        contacts = self._due_contacts()
         if len(contacts) > 0:
             return contacts[0]
         else:
@@ -218,7 +257,7 @@ class CallOut(models.Model):
             contact = self.get_next_contact()
             if not contact:
                 if not self._in_flight_contacts():
-                    self.status = 'done'
+                    self._finish_run()
                 return dialed
             if contact.id in seen:
                 # We've cycled back to a contact we already tried this sweep.
@@ -243,6 +282,16 @@ class CallOut(models.Model):
                 dialed += 1
         return dialed
 
+    def _finish_run(self):
+        """Nobody is due and no call is up."""
+        waiting = self._contacts_with_attempts_left()
+        if waiting:
+            self.write({
+                'status': 'paused',
+                'pause_reason': _('Everyone due was called. Contacts with attempts left: %s.', len(waiting))})
+        else:
+            self.status = 'done'
+
     def _refresh_lost_calls(self):
         """Free the lines of calls that ended without a report. A carrier adds its own check."""
 
@@ -261,6 +310,8 @@ class CallOut(models.Model):
     def run(self):
         self.ensure_one()
         self.write({'status': 'running', 'pause_reason': False})
+        # A call that is up keeps its last change, which tells how long it has been silent.
+        self.contacts.filtered(lambda c: c.waits_for_run and not c.in_call).write({'waits_for_run': False})
         self._dial_up_to_cap()
 
     def pause(self):
@@ -272,6 +323,7 @@ class CallOut(models.Model):
         self.status = 'draft'
         self.contacts.write({
             'current_attempt': 0,
+            'waits_for_run': False,
             'choice_digits': '',
             'error_message': '',
             'call_duration': 0,

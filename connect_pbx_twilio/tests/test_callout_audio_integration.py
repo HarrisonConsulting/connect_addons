@@ -191,12 +191,14 @@ class TestCalloutAudioIntegration(TransactionCase):
         first.dial_attempts = 5
         with self._mock_twilio() as client:
             campaign.run()
-            self._report(first, 'busy')
+            for contact, status in ((first, 'busy'), (second, 'completed'), (third, 'completed')):
+                self._report(contact, status)
+            campaign.run()
             self.assertEqual(first.current_attempt, 2)
             self.assertIn(first, campaign._in_flight_contacts())
-            self._report(second, 'completed')
+            campaign._dial_up_to_cap()
             self.assertEqual(self._dialled(client), [
-                first.phone_number, second.phone_number, first.phone_number, third.phone_number])
+                first.phone_number, second.phone_number, third.phone_number, first.phone_number])
 
     def test_a_call_that_fails_at_the_carrier_lets_the_next_contact_be_dialled(self):
         for ended in ('failed', 'canceled'):

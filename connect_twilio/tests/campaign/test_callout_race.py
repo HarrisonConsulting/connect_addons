@@ -28,6 +28,11 @@ class TestCalloutRace(TransactionCase):
         # Called with the reference of a call the carrier has just accepted.
         self.answered = None
         self.together = threading.Barrier(2)
+        # The do-not-call list keeps every row for good, so these requests only name the number.
+        self.listed = set()
+        self.startPatcher(patch.object(
+            type(self.env['connect.contact.revocation']), '_record_do_not_call',
+            side_effect=lambda company, number, source: self.listed.add(number)))
         client = MagicMock()
         client.calls.create.side_effect = self._create
         Settings = type(self.env['connect.settings'])
@@ -89,6 +94,20 @@ class TestCalloutRace(TransactionCase):
                 thread.join(60)
         self.assertFalse(errors)
 
+    def _during_the_call(self, step_of, sweep):
+        """Run SWEEP, and the step STEP_OF gives for its call before the sweep is committed."""
+        requests = []
+
+        def answered(sid):
+            request = threading.Thread(target=self._together, args=(step_of(sid),))
+            requests.append(request)
+            request.start()
+
+        self.answered = answered
+        self._together(sweep)
+        for request in requests:
+            request.join(60)
+
     def _report(self, sid):
         return lambda env: env['connect.callout'].on_callout_status({'CallSid': sid, 'CallStatus': 'completed'})
 
@@ -102,22 +121,42 @@ class TestCalloutRace(TransactionCase):
 
     def test_a_report_that_arrives_before_the_call_is_saved_is_not_lost(self):
         campaign = self._campaign([{'phone_number': '+15559990200'}], status='paused')
-        reports = []
-
-        def answered(sid):
-            report = threading.Thread(target=self._together, args=(self._report(sid),))
-            reports.append(report)
-            report.start()
-
-        self.answered = answered
-        self._together(lambda env: env['connect.callout'].browse(campaign).run())
-        for report in reports:
-            report.join(60)
+        self._during_the_call(self._report, lambda env: env['connect.callout'].browse(campaign).run())
         with self.registry.cursor() as cr:
             record = api.Environment(cr, SUPERUSER_ID, {})['connect.callout'].browse(campaign)
             self.assertEqual((record.contacts.status, record.contacts.in_call, record.status),
                              ('completed', False, 'done'))
         self.assertEqual(len(self.dialled), 1)
+
+    def _press(self, sid):
+        return lambda env: env['connect.callout'].on_callout_action(
+            {'CallSid': sid, 'To': '+15559990200', 'Digits': '9'})
+
+    def _assert_stopped_and_opted_out(self, campaign):
+        with self.registry.cursor() as cr:
+            env = api.Environment(cr, SUPERUSER_ID, {})
+            record = env['connect.callout'].browse(campaign)
+            contact = record.contacts.filtered(lambda c: c.phone_number == '+15559990200')
+            self.assertEqual((record.status, contact.skip, contact.opt_out_pending), ('done', True, False))
+        self.assertEqual(self.listed, {'+15559990200'})
+
+    def test_a_stop_and_opt_out_key_during_a_sweep_is_not_lost(self):
+        up = [{'phone_number': number, 'status': 'in-progress', 'in_call': True, 'call_sid': self.tag + number,
+               'current_attempt': 1} for number in ('+15559990200', '+15559990201')]
+        campaign = self._campaign(
+            up + [{'phone_number': '+15559990202'}], status='running', max_concurrent_calls=2,
+            choices=[(0, 0, {'choice_digits': '9', 'stop': True, 'opt_out': True})])
+        self._during_the_call(lambda sid: self._press(up[0]['call_sid']), self._report(up[1]['call_sid']))
+        self.assertEqual(len(self.dialled), 1)
+        self._assert_stopped_and_opted_out(campaign)
+
+    def test_a_key_pressed_before_the_call_is_saved_is_not_lost(self):
+        campaign = self._campaign(
+            [{'phone_number': '+15559990200'}], status='paused',
+            choices=[(0, 0, {'choice_digits': '9', 'stop': True, 'opt_out': True})])
+        self._during_the_call(self._press, lambda env: env['connect.callout'].browse(campaign).run())
+        self.assertEqual(len(self.dialled), 1)
+        self._assert_stopped_and_opted_out(campaign)
 
     def test_run_pressed_twice_dials_a_contact_once(self):
         campaign = self._campaign([{'phone_number': '+15559990200'}], status='paused')

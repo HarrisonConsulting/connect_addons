@@ -48,7 +48,16 @@
                          invisible="status != 'paused' or not pause_reason">
                         <strong>This campaign paused itself.</strong>
                         <field name="pause_reason" nolabel="1" class="oe_inline ms-1"/>
-                        Select Run to call the contacts still due. If it pauses again, check its audio.
+                        Select Run to call the contacts still due.
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="not unconfirmed_count">
+                        <strong><field name="unconfirmed_count" nolabel="1" class="oe_inline"/> contacts need checking.</strong>
+                        The carrier did not say whether it placed their call, so they are not called again.
+                        Check the carrier's call list, then select Call again on the contact if the call was not placed.
+                    </div>
+                    <div class="text-muted" invisible="status != 'running'">
+                        If the campaign stops calling, select Pause and then Run. It checks the calls that did not
+                        report their end and goes on.
                     </div>
                     <div class="oe_title">
                         <h1>
@@ -116,6 +125,8 @@
                                     <field name="validate_answer" optional="hide"/>
                                     <field name="skip" optional="hide"/>
                                     <field name="error_message" optional="show"/>
+                                    <button name="action_call_again" type="object" string="Call again"
+                                            invisible="status != 'unconfirmed'"/>
                                     <field name="opt_out_pending" optional="show"/>
                                     <field name="ref_model" optional="hide" groups="base.group_no_one"/>
                                     <field name="ref_res_id" optional="hide" groups="base.group_no_one"/>

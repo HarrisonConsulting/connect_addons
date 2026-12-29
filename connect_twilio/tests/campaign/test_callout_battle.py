@@ -13,8 +13,13 @@ Tests critical callout flows:
 from contextlib import contextmanager
 from unittest.mock import patch, MagicMock
 
+from requests.exceptions import ConnectionError as RequestsConnectionError, ConnectTimeout, ReadTimeout
+from twilio.base.exceptions import TwilioRestException
+from urllib3.exceptions import MaxRetryError, NewConnectionError
+
 from odoo.tests import TransactionCase, tagged
 from odoo.exceptions import ValidationError
+from odoo.tools import mute_logger
 
 
 def admit_every_contact(env):
@@ -125,7 +130,6 @@ class TestOriginateCall(CalloutBattleBase):
 
     def test_twilio_rest_error_marks_failed(self):
         """TwilioRestException marks contact as failed with error message."""
-        from twilio.base.exceptions import TwilioRestException
         callout = self._create_campaign()
         contact = self._create_contact(callout)
 
@@ -142,20 +146,107 @@ class TestOriginateCall(CalloutBattleBase):
         self.assertIn('Invalid number', contact.error_message)
         self.assertEqual(contact.current_attempt, 1)
 
-    def test_connection_error_marks_failed(self):
-        """ConnectionError marks contact as failed."""
-        callout = self._create_campaign()
-        contact = self._create_contact(callout)
+    def _place(self, contact, error):
+        """One call that Twilio answers with ERROR."""
+        with self._mock_all() as client, mute_logger('odoo.addons.connect_twilio.models.campaign_carrier'):
+            client.calls.create.side_effect = error
+            self.assertFalse(contact.callout.originate_call(contact))
 
-        client = MagicMock()
-        client.calls.create.side_effect = ConnectionError('Network timeout')
-        with patch.object(type(self.env['connect.settings']), 'get_client', return_value=client), \
-             patch.object(type(self.env['connect.settings']), 'get_param', side_effect=_mock_get_param), \
-             admit_every_contact(self.env):
-            result = callout.originate_call(contact)
-        self.assertFalse(result)
-        self.assertEqual(contact.status, 'failed')
-        self.assertIn('Network timeout', contact.error_message)
+    def test_a_call_that_never_reached_the_carrier_failed(self):
+        """A refusal, or a connection that was never made, proves that nobody was called."""
+        callout = self._create_campaign()
+        unreachable = MaxRetryError(None, '/', NewConnectionError(None, 'no route'))
+        for error in (ConnectTimeout('no route'), RequestsConnectionError(unreachable), ConnectionRefusedError('no route'),
+                      TwilioRestException(status=429, uri='/test', msg='no route')):
+            contact = self._create_contact(callout)
+            self._place(contact, error)
+            self.assertEqual((contact.status, contact.current_attempt), ('failed', 1), error)
+            self.assertIn('no route', contact.error_message)
+
+    def test_an_unanswered_request_leaves_the_contact_for_a_person(self):
+        """The call may be up, so nobody is called again until a person decides."""
+        for error in (ReadTimeout('timed out'), RequestsConnectionError('Connection aborted'), ValueError('not JSON'),
+                      TwilioRestException(status=500, uri='/test', msg='Server error')):
+            callout = self._create_campaign()
+            contact = self._create_contact(callout, dial_attempts=5)
+            self._place(contact, error)
+            self.assertEqual((contact.status, callout.unconfirmed_count), ('unconfirmed', 1), error)
+            with self._mock_all() as client:
+                callout.run()
+                client.calls.create.assert_not_called()
+                self.assertEqual(callout.status, 'done')
+                contact.action_call_again()
+                self.assertEqual((callout.unconfirmed_count, callout.status), (0, 'paused'))
+                callout.run()
+                client.calls.create.assert_called_once()
+
+    def _unconfirmed(self, **values):
+        contact = self._create_contact(self._create_campaign(
+            choices=[(0, 0, {'choice_digits': '9', 'opt_out': True})]), **values)
+        self._place(contact, ReadTimeout('timed out'))
+        return contact
+
+    def test_a_report_confirms_the_one_call_it_can_belong_to(self):
+        contact = self._unconfirmed()
+        report = {'CallSid': 'CA_LATE_1', 'To': contact.phone_number, 'CallStatus': 'completed'}
+        with self._mock_all():
+            self.env['connect.callout'].on_callout_status(report)
+        self.assertEqual((contact.status, contact.call_sid, contact.in_call), ('completed', 'CA_LATE_1', False))
+
+    def test_a_report_that_fits_two_calls_is_left_for_a_person(self):
+        contacts = self._unconfirmed() + self._unconfirmed()
+        report = {'CallSid': 'CA_LATE_2', 'To': contacts[0].phone_number, 'CallStatus': 'completed'}
+        with self._mock_all(), mute_logger('odoo.addons.connect_twilio.models.campaign_carrier'):
+            self.env['connect.callout'].on_callout_status(report)
+        self.assertEqual(contacts.mapped('status'), ['unconfirmed', 'unconfirmed'])
+        self.assertFalse(any(contacts.mapped('call_sid')))
+
+    def test_an_opt_out_from_an_unconfirmed_call_counts_for_every_match(self):
+        contacts = self._unconfirmed() + self._unconfirmed()
+        Revocation = self.env['connect.contact.revocation'].sudo()
+        listed = Revocation.search_count([('kind', '=', 'do_not_call')])
+        with self._mock_all(), mute_logger('odoo.addons.connect_twilio.models.campaign_carrier'):
+            self.env['connect.callout'].on_callout_action(
+                {'CallSid': 'CA_LATE_3', 'To': contacts[0].phone_number, 'Digits': '9'})
+        self.assertEqual(contacts.mapped('skip'), [True, True])
+        self.assertEqual(Revocation.search_count([('kind', '=', 'do_not_call')]), listed + 2)
+
+    def test_a_late_report_of_the_answer_does_not_reopen_an_ended_call(self):
+        callout = self._create_campaign()
+        contact = self._create_contact(callout, dial_attempts=3)
+        with self._mock_all() as client:
+            callout.run()
+            for status in ('completed', 'in-progress'):
+                self.env['connect.callout'].on_callout_status({'CallSid': contact.call_sid, 'CallStatus': status})
+            self.assertEqual((contact.status, contact.in_call, callout.status), ('completed', False, 'done'))
+            callout.run()
+            client.calls.create.assert_called_once()
+
+    def test_a_further_attempt_waits_for_a_person(self):
+        callout = self._create_campaign()
+        first = self._create_contact(callout, dial_attempts=3)
+        second = self._create_contact(callout, phone_number='+15559990002', dial_attempts=1)
+
+        def report(contact, status):
+            self.env['connect.callout'].on_callout_status({'CallSid': contact.call_sid, 'CallStatus': status})
+
+        with self._mock_all() as client:
+            callout.run()
+            report(first, 'busy')
+            report(second, 'busy')
+            self.assertEqual((first.current_attempt, second.current_attempt), (1, 1))
+            self.assertEqual(callout.status, 'paused')
+            self.assertIn('attempts left: 1', callout.pause_reason)
+            callout.run()
+            self.assertEqual((first.current_attempt, client.calls.create.call_count), (2, 3))
+            report(first, 'completed')
+        self.assertEqual(callout.status, 'done')
+
+    def test_the_fewest_attempts_come_first(self):
+        callout = self._create_campaign()
+        self._create_contact(callout, dial_attempts=5, current_attempt=1)
+        fresh = self._create_contact(callout, phone_number='+15559990002')
+        self.assertEqual(callout.get_next_contact(), fresh)
 
     def test_no_callerid_returns_false(self):
         """Missing caller ID returns False without making call."""

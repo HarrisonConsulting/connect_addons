@@ -40,6 +40,7 @@ class ConnectCalloutController(Controller):
             callout = request.env['connect.callout'].with_user(request.env.ref("connect.user_connect_webhook"))
             res = callout.on_callout_action(kw)
             return f'{res}'
-        except Exception:
+        except Exception as error:
+            reraise_if_concurrency_retry(error)
             logger.exception('callout_action_webhook failed for CallSid=%s', kw.get('CallSid'))
             return '<Response><Say>A system error occurred.</Say><Hangup/></Response>'

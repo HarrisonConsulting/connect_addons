@@ -29,13 +29,11 @@ from odoo import _, api, fields, models
 from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 
 from .agent import LOCK_NS, TASK_LOCK_NS
+from .carrier_events import UNMOVED_RETRY_SECONDS
 from .log_utils import sanitize_payload
+from .task import HOLDING
 
 _logger = logging.getLogger(__name__)
-
-# How long after their last failed move a silent caller, whose leg the carrier
-# cannot read, counts as gone. Every hold request makes the move again.
-UNMOVED_CALLER_LOST_SECONDS = 3600
 
 
 # Backwards-compatible alias for `from .dispatcher import _sanitize_payload`
@@ -244,11 +242,9 @@ class ConnectDispatcher(models.AbstractModel):
         open reservation, oldest and highest-priority first. Tasks past the
         agent-hunt cap are terminated by dispatch_task rather than re-offered,
         so this doubles as the janitor for tasks whose caller is long gone.
-        A caller whose overflow move failed is left to their own hold
-        requests; the carrier is asked whether they are still on the line,
-        for a hangup it never reported. When it cannot say, a caller who has
-        not asked how to hold for UNMOVED_CALLER_LOST_SECONDS is gone.
+        Callers an overflow could not move are looked after first.
         """
+        self._sweep_unmoved_callers()
         Task = self.env['connect.task'].sudo()
         limit = int(self.env['ir.config_parameter'].sudo().get_param(
             'connect.queue.pending_sweep_batch', '100'))
@@ -256,21 +252,6 @@ class ConnectDispatcher(models.AbstractModel):
             ('state', '=', 'pending'),
             ('hunt_exhausted_at', '=', False),
         ], order='effective_priority desc, entered_at, id', limit=limit)
-        lost = fields.Datetime.now() - timedelta(
-            seconds=UNMOVED_CALLER_LOST_SECONDS)
-        for task in Task.search([
-                ('state', '=', 'pending'),
-                ('overflow_move_failed_at', '!=', False)], limit=limit):
-            try:
-                with self.env.cr.savepoint():
-                    if task._caller_leg_ended(
-                            task._carrier_provider(), task.caller_sid,
-                            unreadable=task.overflow_move_failed_at < lost):
-                        task._abandon_while_holding('unmoved_caller_gone')
-            except Exception:
-                _logger.exception(
-                    '[dispatcher] event=unmoved_caller_check_failed '
-                    'task_id=%s', task.id)
         # A pending task should never hold an open reservation (offering
         # writes state='offered'), but filter defensively rather than race a
         # live offer. Done in Python: a dotted one2many domain would read as
@@ -293,6 +274,28 @@ class ConnectDispatcher(models.AbstractModel):
                 '[dispatcher] event=pending_sweep candidates=%s dispatched=%s',
                 len(candidates), dispatched)
         return dispatched
+
+    @api.model
+    def _sweep_unmoved_callers(self):
+        """Look after callers whose overflow move failed a while ago.
+
+        Each is committed before the next, so no caller's locks are held
+        during another's carrier requests and no completed move is lost.
+        """
+        stale = fields.Datetime.now() - timedelta(seconds=UNMOVED_RETRY_SECONDS)
+        for task in self.env['connect.task'].sudo().search([
+                ('state', 'in', HOLDING),
+                ('overflow_move_failed_at', '<=', stale),
+        ], order='overflow_move_failed_at', limit=100):
+            try:
+                with self.env.cr.savepoint():
+                    task._recover_unmoved_caller()
+            except Exception:
+                _logger.exception(
+                    '[dispatcher] event=unmoved_caller_failed task_id=%s',
+                    task.id)
+            if not self.env['ir.cron']._commit_progress():
+                break
 
     @api.model
     def dispatch_for_agent(self, agent):

@@ -26,6 +26,15 @@ _logger = logging.getLogger(__name__)
 # it there (overflow, callback offer) before leaving the room reads as a hangup.
 REDIRECT_GRACE_SECONDS = 180
 
+# A caller who leaves this soon after an agent accepted did not talk to them.
+NO_TALK_SECONDS = 15
+
+# How long after their last failed move a silent caller is moved again without
+# asking how to hold, and when one whose leg the carrier cannot read counts as
+# gone.
+UNMOVED_RETRY_SECONDS = 60
+UNMOVED_LOST_SECONDS = 3600
+
 
 class ConnectTask(models.Model):
     _inherit = 'connect.task'
@@ -186,9 +195,9 @@ class ConnectTask(models.Model):
           the callback offer is on their way back to the agent who accepted
           meanwhile, so their leaving finishes nothing.
         - A holding caller leaving abandons, unless the queue moved the
-          caller out of the room itself (`_caller_moved_out`). When that move
-          was an overflow the carrier never confirmed, the caller leaving
-          confirms it and the hold ends as overflowed.
+          caller out of the room itself (`_caller_moved_out`).
+        - Leaving can also show that an overflow move whose answer was lost
+          took effect (`_finish_unconfirmed_overflow`).
         """
         self.ensure_one()
         if leg_ref and self._agent_leg(leg_ref):
@@ -197,10 +206,12 @@ class ConnectTask(models.Model):
                 self.id, leg_ref)
             return False
         if self.state == 'assigned':
-            if (not self.overflow_move_failed_at
-                    and self._caller_moved_out(provider, leg_ref)):
-                return False
             if room_ended or not leg_ref or leg_ref == self.caller_sid:
+                moved_out = self._caller_moved_out(provider, leg_ref)
+                if self._finish_unconfirmed_overflow(leg_live=moved_out):
+                    return self.state
+                if moved_out:
+                    return False
                 res = self.current_reservation_id
                 if res and res.state == 'accepted':
                     try:
@@ -219,14 +230,13 @@ class ConnectTask(models.Model):
         if self.state not in HOLDING:
             return False
         if self._caller_moved_out(provider, leg_ref):
-            if self.overflow_move_failed_at and self._claim_holding():
-                self._end_overflowed()
-                return 'overflowed'
+            if self._finish_unconfirmed_overflow(leg_live=True):
+                return self.state
             _logger.info(
                 '[webhooks] event=caller_exit_redirect_ignored '
                 'task_id=%s room_ended=%s', self.id, room_ended)
             return False
-        return self._abandon_while_holding('caller_left_conference') and 'abandoned'
+        return self._abandon_while_holding('caller_left_conference') and self.state
 
     def _caller_moved_out(self, provider, leg_ref):
         """True when the caller is outside the room because the queue moved
@@ -265,7 +275,7 @@ class ConnectTask(models.Model):
         self.ensure_one()
         if event.kind != 'caller_left' and not event.ended:
             return False
-        return self._abandon_while_holding('caller_leg_ended') and 'abandoned'
+        return self._abandon_while_holding('caller_leg_ended') and self.state
 
     def _fail_holding(self, reason):
         """The carrier could not keep the caller holding."""
@@ -288,8 +298,11 @@ class ConnectTask(models.Model):
         self.ensure_one()
         return self.callback_pin_redeemed_at if self.is_bridge else self.entered_at
 
-    def _overflow(self):
+    def _overflow(self, provider=None):
         """Give the holding caller the queue's overflow treatment.
+
+        `provider` is the carrier the caller is on when the request names it;
+        otherwise the task says.
 
         The caller's leg is moved out of the room first, and only a move the
         carrier confirms ends the hold: an agent leg can end the room as it
@@ -297,8 +310,10 @@ class ConnectTask(models.Model):
         up on them. After any other answer the task keeps holding with its
         offers open, and an agent who joins wins the caller. The caller's
         next hold request, which only a caller still in the room makes,
-        moves them again; if the unconfirmed move did take effect, the
-        caller leaving the room ends the hold (`_on_caller_exit`).
+        moves them again, and so does the sweep for a caller whose request
+        was lost (`_recover_unmoved_caller`). When the carrier's answer is
+        unknown the move may have taken effect, which the caller leaving
+        shows (`_finish_unconfirmed_overflow`).
 
         True when the caller was moved. A caller an agent has already
         accepted stays with that agent.
@@ -308,7 +323,7 @@ class ConnectTask(models.Model):
             return False
         try:
             moved = self.env['connect.carrier']._carrier_call(
-                'redirect_leg', self._carrier_provider(), self, 'overflow',
+                'redirect_leg', provider or self._carrier_provider(), self, 'overflow',
                 self.queue_id.sudo()._redirect_program(self, 'overflow'))
         except Exception as exc:
             reraise_if_concurrency_retry(exc)
@@ -316,17 +331,69 @@ class ConnectTask(models.Model):
                 '[queue] event=overflow_move_failed task_id=%s', self.id)
             moved = False
         if not moved:
-            self.write({'overflow_move_failed_at': fields.Datetime.now()})
+            unknown = moved is None or self.overflow_move_unknown
+            vals = {
+                'overflow_move_failed_at': fields.Datetime.now(),
+                'overflow_move_unknown': unknown,
+            }
+            if not unknown:
+                vals['caller_redirected_at'] = False
+            self.write(vals)
             return False
         self._end_overflowed()
         return True
+
+    def _finish_unconfirmed_overflow(self, leg_live):
+        """The caller left the room: end the hold as overflowed when that
+        shows an overflow move of unknown outcome took effect.
+
+        True when it did. A live leg is on the overflow program. One that has
+        ended may have heard that program out, which only matters to a queue
+        that promises a callback in it. An agent who accepted has been alone
+        in the room and is let go, unless they had time to talk to a caller
+        who then hung up.
+        """
+        self.ensure_one()
+        now = fields.Datetime.now()
+        if (not self.overflow_move_unknown or not self.caller_redirected_at
+                or (now - self.caller_redirected_at).total_seconds()
+                >= REDIRECT_GRACE_SECONDS):
+            return False
+        if not leg_live:
+            if self.queue_id.overflow_action != 'callback':
+                return False
+            if (self.state == 'assigned' and self.assigned_at
+                    and (now - self.assigned_at).total_seconds() >= NO_TALK_SECONDS):
+                return False
+        if not self._claim_holding() and self.state != 'assigned':
+            return False
+        self._end_overflowed()
+        return True
+
+    def _recover_unmoved_caller(self):
+        """Look after a holding caller whose overflow move failed and who has
+        not asked how to hold since: abandon one whose leg is gone, and move
+        one who is still on the line again."""
+        self.ensure_one()
+        ended = self._caller_leg_ended(
+            self._carrier_provider(), self.caller_sid, unreadable=None)
+        if ended is None:
+            age = fields.Datetime.now() - self.overflow_move_failed_at
+            if age.total_seconds() < UNMOVED_LOST_SECONDS:
+                return
+            ended = True
+        if ended:
+            self._abandon_while_holding('unmoved_caller_gone')
+        else:
+            self._overflow()
 
     def _end_overflowed(self):
         """End the hold of a caller who left the room for the overflow.
 
         The task ends as timed out and its open offers are withdrawn;
         `callback` also mints a PIN the caller redeems to rejoin at the saved
-        position. The caller must be claimed (`_claim_holding`).
+        position. An agent who accepted an empty room is withdrawn like the
+        others. The caller must be claimed (`_claim_holding`).
         """
         self.ensure_one()
         queue = self.queue_id
@@ -337,6 +404,9 @@ class ConnectTask(models.Model):
             'state': 'timed_out',
             'ended_at': fields.Datetime.now(),
             'overflow_move_failed_at': False,
+            'overflow_move_unknown': False,
+            'assigned_at': False,
+            'assigned_agent_id': False,
         })
         _logger.info(
             'Task %s overflow handled: action=%s, wait=%ss',
@@ -455,7 +525,10 @@ class ConnectQueue(models.Model):
         if decision == 'callback_offer' and not task._claim_holding():
             decision = 'hold'
         if decision == 'overflow':
-            task._overflow()
+            if task.overflow_move_unknown:
+                # They ask from inside the room, so no earlier move took effect.
+                task.overflow_move_unknown = False
+            task._overflow(provider)
         elif decision == 'callback_offer':
             # Clear the flag before moving the caller, so the next hold
             # request does not offer again.

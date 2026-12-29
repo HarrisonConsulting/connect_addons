@@ -182,6 +182,8 @@ class Channel(models.Model):
             return
         res = task.current_reservation_id
         if res and res.state == 'accepted':
+            if task._finish_unconfirmed_overflow(leg_live=False):
+                return
             try:
                 res._close('completed')
             except Exception as exc:

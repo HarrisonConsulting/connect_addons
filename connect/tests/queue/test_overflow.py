@@ -78,6 +78,8 @@ class OverflowCase(TransactionCase):
         self.calls = []
 
         def carrier_call(carrier, capability, provider, *args):
+            if not provider:
+                raise ValueError('no carrier')
             self.calls.append((capability,) + args)
             if capability == 'hold_loop':
                 return args[2]
@@ -225,16 +227,71 @@ class TestOverflow(OverflowCase):
         self.assertEqual(program, (neutral.Pause(5), neutral.Redirect()))
         self.assertEqual(self.asked(), ['hold_loop'])
 
-    def test_unconfirmed_move_that_took_effect_ends_the_hold(self):
-        """The carrier timed out but moved the caller, who leaves the room
-        with a live leg: the agents stop ringing and nobody is abandoned."""
-        self.refuse_moves()
-        self.queue.on_hold(PROVIDER, self.task)
-        self.assertStillHolding()
-        self.assertEqual(self.leave(), 'overflowed')
+    def assertCallbackPromised(self):
         self.assertEqual(self.task.state, 'timed_out')
         self.assertWithdrawn()
+        self.assertTrue(self.task.callback_pin)
+        self.assertEqual(self.asked().count('originate_callback'), 1)
+
+    def test_unanswered_move_that_took_effect_ends_the_hold(self):
+        """The carrier timed out but moved the caller, who leaves the room
+        with a live leg: the agents stop ringing and nobody is abandoned."""
+        self.refuse_moves(outcome=None)
+        self.queue.on_hold(PROVIDER, self.task)
+        self.assertStillHolding()
+        self.assertEqual(self.leave(), 'timed_out')
+        self.assertWithdrawn()
         self.assertEqual(self.asked().count('redirect_leg'), 1)
+
+    def test_callback_promised_by_an_unanswered_move_is_kept(self):
+        """The caller heard the promise out, and their leg has ended by the
+        time anyone hears of it."""
+        Channel = self.env['connect.channel']
+        self.queue.overflow_action = 'callback'
+        self.refuse_moves(outcome=None, leg_state='completed')
+        for report in (self.leave,
+                       lambda: Channel._close_reservation_for_caller_leg('OVF')):
+            with self.subTest(report=report), self.env.cr.savepoint() as savepoint:
+                self.calls.clear()
+                self.queue.on_hold(PROVIDER, self.task)
+                report()
+                self.assertCallbackPromised()
+                savepoint.rollback()
+
+    def test_agent_who_joined_an_empty_room_is_let_go(self):
+        """The agent accepted while the caller was hearing the promise."""
+        Channel = self.env['connect.channel']
+        self.queue.overflow_action = 'callback'
+        for leg_state, report in (
+                (None, self.leave), ('completed', self.leave),
+                ('completed',
+                 lambda: Channel._close_reservation_for_caller_leg('OVF'))):
+            with self.subTest(leg_state=leg_state), \
+                    self.env.cr.savepoint() as savepoint:
+                self.calls.clear()
+                self.refuse_moves(outcome=None, leg_state=leg_state)
+                self.queue.on_hold(PROVIDER, self.task)
+                self.assertEqual(self.task._on_agent_joined(
+                    PROVIDER, 'OVF-leg-0', 'room'), 'agent_won')
+                report()
+                self.assertEqual(self.task.state, 'timed_out')
+                self.assertFalse(self.task.assigned_agent_id)
+                self.assertEqual(self.offers.mapped('outcome'), ['revoked'] * 2)
+                self.assertIn('OVF-leg-0', [
+                    leg for call in self.calls if call[0] == 'cancel_leg'
+                    for leg in call[2].mapped('sid')])
+                self.assertEqual(self.asked().count('originate_callback'), 1)
+                savepoint.rollback()
+
+    def test_caller_who_talked_after_an_unanswered_move_gets_no_callback(self):
+        self.queue.overflow_action = 'callback'
+        self.refuse_moves(outcome=None, leg_state='completed')
+        self.queue.on_hold(PROVIDER, self.task)
+        self.task._on_agent_joined(PROVIDER, 'OVF-leg-0', 'room')
+        self.task.assigned_at -= timedelta(seconds=60)
+        self.assertEqual(self.leave(), 'finished')
+        self.assertEqual(self.task.state, 'completed')
+        self.assertFalse(self.task.callback_pin)
 
     def test_caller_who_hangs_up_after_a_failed_move_abandoned(self):
         self.refuse_moves(leg_state='completed')
@@ -270,33 +327,57 @@ class TestOverflow(OverflowCase):
         self.assertEqual(self.offers[0].state, 'accepted')
         self.assertFalse(self.calls)
 
+    def sweep(self, seconds=0):
+        """Run the pending sweep as if `seconds` had passed since the move."""
+        self.task.overflow_move_failed_at -= timedelta(seconds=seconds)
+        with patch.object(type(self.env['ir.cron']), '_commit_progress',
+                          return_value=60.0):
+            self.env['connect.dispatcher']._cron_dispatch_pending_tasks()
+
+    def test_sweep_moves_a_caller_whose_hold_request_was_lost(self):
+        """The carrier answered too late, so the caller never asks again."""
+        self.refuse_moves(outcome=None)
+        self.queue.on_hold(PROVIDER, self.task)
+        self.task._stop_exhausted_hunt('max_duration')
+        self.calls.clear()
+        self.sweep()
+        self.assertFalse(self.calls)
+        self.refuse_moves(outcome=True)
+        self.sweep(61)
+        self.assertEqual(self.asked()[:2], ['leg_state', 'redirect_leg'])
+        self.assertEqual(self.task.state, 'timed_out')
+        self.assertWithdrawn()
+
     def test_sweep_abandons_an_unmoved_caller_who_is_gone(self):
         """The hangup of a caller nobody could move was never reported."""
-        sweep = self.env['connect.dispatcher']._cron_dispatch_pending_tasks
         self.refuse_moves()
         self.queue.on_hold(PROVIDER, self.task)
         for offer in self.offers:
             offer._close('revoked')
-        self.assertEqual(self.task.state, 'pending')
+        self.calls.clear()
         with patch.object(self, 'answer', side_effect=ValueError('carrier down')), \
                 mute_logger('odoo.addons.connect.models.queue.carrier_events'):
-            sweep()
+            self.sweep(61)
             self.assertEqual(self.task.state, 'pending')
+            self.assertEqual(self.asked(), ['leg_state'])
             with self.env.cr.savepoint() as savepoint:
-                self.task.overflow_move_failed_at -= timedelta(hours=2)
-                sweep()
+                self.sweep(3600)
                 self.assertEqual(self.task.state, 'abandoned')
                 savepoint.rollback()
         self.assertEqual(self.task.state, 'pending')
         self.refuse_moves(leg_state='completed')
-        sweep()
+        self.sweep()
         self.assertEqual(self.task.state, 'abandoned')
 
-    def test_exhausted_hunt_ends_a_call_no_carrier_holds(self):
-        with patch.object(type(self.task), '_carrier_provider', lambda task: False):
+    def test_hold_request_names_the_carrier_of_a_task_without_one(self):
+        with patch.object(type(self.task), '_carrier_provider', lambda task: False), \
+                mute_logger('odoo.addons.connect.models.queue.carrier_events',
+                            'odoo.addons.connect.models.queue.task_reservation'):
             self.task._stop_exhausted_hunt('max_attempts')
+            self.assertStillHolding()
+            self.queue.on_hold(PROVIDER, self.task)
+        self.assertEqual(self.asked()[0], 'redirect_leg')
         self.assertEqual(self.task.state, 'timed_out')
-        self.assertNotIn('redirect_leg', self.asked())
 
     def offer_callback(self):
         """The queue decides to offer the holding caller a callback."""

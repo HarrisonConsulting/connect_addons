@@ -178,8 +178,10 @@ class TestZeroCandidateStop(TransactionCase):
         task = self._pending_task('CAzc_e')
         self.assertFalse(self.Dispatcher.dispatch_task(task))  # stamps
         self._backdate_drought(task, 121)
-        with patch.object(type(self.queue), '_push_twiml_to_call',
-                          return_value=True) as push:
+        with patch.object(type(self.Task), '_carrier_provider',
+                          return_value='twilio'), \
+                patch.object(type(self.queue), '_push_twiml_to_call',
+                             return_value=True) as push:
             self.assertFalse(self.Dispatcher.dispatch_task(task))
         task.invalidate_recordset(
             ['state', 'hunt_exhausted_at', 'hunt_exhausted_reason',
@@ -356,8 +358,10 @@ class TestUnreachableHoldCap(TransactionCase):
             'unreachable_since': (
                 fields.Datetime.now() - timedelta(seconds=91)),
         })
-        with patch.object(type(self.queue), '_push_twiml_to_call',
-                          return_value=True) as push:
+        with patch.object(type(self.Task), '_carrier_provider',
+                          return_value='twilio'), \
+                patch.object(type(self.queue), '_push_twiml_to_call',
+                             return_value=True) as push:
             self.assertFalse(self.Dispatcher.dispatch_task(task))
         task.invalidate_recordset(
             ['state', 'hunt_exhausted_at', 'hunt_exhausted_reason'])

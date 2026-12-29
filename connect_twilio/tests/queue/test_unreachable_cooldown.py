@@ -348,8 +348,10 @@ class TestUnreachableCooldownAndBackoff(TransactionCase):
     def test_exhausted_hunt_runs_overflow_and_leaves_the_pool(self):
         task = self._pending_task('CAcd_h')
         task.unreachable_attempts = self.queue.max_unreachable_attempts
-        with patch.object(type(self.queue), '_push_twiml_to_call',
-                          return_value=True):
+        with patch.object(type(self.Task), '_carrier_provider',
+                          return_value='twilio'), \
+                patch.object(type(self.queue), '_push_twiml_to_call',
+                             return_value=True):
             self.assertFalse(self.Dispatcher.dispatch_task(task))
         task.invalidate_recordset(
             ['state', 'hunt_exhausted_at', 'hunt_exhausted_reason'])

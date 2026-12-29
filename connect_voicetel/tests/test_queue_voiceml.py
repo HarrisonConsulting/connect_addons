@@ -7,6 +7,7 @@ hangup, the winner's hangup and an overflow each end where the queue says.
 No request leaves the test.
 """
 
+import logging
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -452,7 +453,7 @@ class TestVoiceTelLateAgent(VoiceTelQueueCase):
         self.join('CAleg1')
         self.leg_status('CAcaller', 'completed')
         self.voiceml.calls['CAleg1'] = 'completed'
-        with self.assertLogs('odoo.addons.connect_voicetel.models.carrier', 'INFO') as logged:
+        with self.assertLogs('odoo.addons.connect_voicetel.models.carrier', logging.INFO) as logged:
             self.commit_carrier_work()
         output = '\n'.join(logged.output)
         self.assertIn('event=voicetel_leg_end_failed sid=CAleg1 status=completed error=NotFoundError', output)
@@ -462,6 +463,7 @@ class TestVoiceTelLateAgent(VoiceTelQueueCase):
     def test_agent_leg_already_over_is_left_alone(self):
         self.join('CAleg1')
         self.leg_status('CAleg1', 'completed')
+        self.commit_carrier_work()
         self.voiceml.requests.clear()
         self.leg_status('CAcaller', 'completed')
         self.commit_carrier_work()

@@ -179,7 +179,7 @@ class TestTwimlAudioHelper(ConnectTestCase):
             '<?xml version="1.0" encoding="UTF-8"?>'
             f'<Response>{{{{ audio(\'{fake}\') }}}}</Response>'
         )
-        with self.assertLogs('odoo.addons.connect.models.twiml',
+        with self.assertLogs('odoo.addons.connect_pbx_twilio.models.twiml',
                              level='WARNING') as cm:
             out = self._render_twiml(body)
         # Fallback renders the unresolved-system-audio text.
@@ -364,8 +364,8 @@ class TestTwimlReferencedAudio(ConnectTestCase):
         tw = self._make_twiml(
             '<Response/>',
             code_type='model_method',
-            model='connect.audio',
-            method='render',
+            model='connect.twilio.domain',
+            method='route_call',
         )
         # Even if someone sneaks an audio() call into the stored twiml text,
         # we don't scan it for model_method.

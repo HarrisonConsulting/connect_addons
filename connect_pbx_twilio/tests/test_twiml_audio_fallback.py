@@ -5,6 +5,7 @@ Covers the three render paths:
   - unknown UUID → fallback.unresolved, chatter on twiml
   - archived audio → fallback.archived, chatter on audio
   - live audio → original, no chatter
+  - audio that does not render → fallback.unresolved, chatter on twiml
 
 Plus: rate-limiting per (audio, twiml) pair, graceful degradation when
 the fallback audio itself is missing, and the search-view filter that
@@ -13,9 +14,13 @@ surfaces twimls referencing archived audios.
 
 import uuid as uuid_lib
 from datetime import timedelta
+from unittest.mock import patch
 
-from odoo import fields
+from psycopg2.errors import SerializationFailure
+
+from odoo.exceptions import UserError
 from odoo.tests import tagged
+from odoo.tools import mute_logger
 
 from odoo.addons.connect.tests.common import ConnectTestCase
 
@@ -165,6 +170,71 @@ class TestTwimlAudioFallback(ConnectTestCase):
             'Live-audio path must not post chatter on the twiml either')
 
     # ------------------------------------------------------------------
+    # Audio that does not render, and notes that cannot be written
+    # ------------------------------------------------------------------
+
+    def _failing_play(self, audio, error):
+        """AUDIO raises ERROR when played; every other audio plays."""
+        play = type(self.Audio).play_on
+
+        def play_on(this, response, **kw):
+            if this.id == audio.id:
+                if error is None:
+                    this.env.cr.execute('SELECT 1 / 0')
+                raise error
+            return play(this, response, **kw)
+
+        return patch.object(type(self.Audio), 'play_on', play_on)
+
+    def test_an_audio_that_does_not_render_plays_the_fallback(self):
+        audio = self._make_audio(name='Broken')
+        for error in (UserError('no voice'), KeyError('x'), None):
+            with self.subTest(error=error):
+                tw = self._make_twiml(f"{{{{ audio('{audio.uuid}') }}}}<Hangup/>")
+                before = tw.message_ids
+                with self._failing_play(audio, error), mute_logger(
+                        'odoo.sql_db', 'odoo.addons.connect_pbx_twilio.models.twiml'):
+                    out = tw.render(request={}, params={})
+                self.assertIn('configuration error', out)
+                self.assertIn('<Hangup/>', out)
+                self.assertIn('Broken', ''.join((tw.message_ids - before).mapped('body')))
+
+    def test_a_concurrent_write_while_playing_is_replayed(self):
+        audio = self._make_audio()
+        python = "self.twiml = '<Response>%%s</Response>' %% audio('%s')" % audio.uuid
+        with self._failing_play(audio, SerializationFailure()):
+            for vals in ({}, {'code_type': 'twipy', 'twipy': python}):
+                tw = self._make_twiml(f"{{{{ audio('{audio.uuid}') }}}}")
+                tw.write(vals)
+                with self.subTest(vals=vals), self.assertRaises(SerializationFailure):
+                    tw.render(request={}, params={})
+
+    def test_a_note_that_fails_leaves_the_caller_the_fallback(self):
+        tw = self._make_twiml(f"{{{{ audio('{uuid_lib.uuid4()}') }}}}")
+        for error in (UserError('no'), SerializationFailure()):
+            with self.subTest(error=error), \
+                    patch.object(type(self.Twiml), 'message_post', side_effect=error), \
+                    mute_logger('odoo.addons.connect_pbx_twilio.models.twiml'):
+                self.assertIn('configuration error', tw.render(request={}, params={}))
+            self.assertFalse(tw.last_unresolved_logged_on)
+
+    def test_a_note_another_call_is_writing_is_skipped(self):
+        tw = self._make_twiml(f"{{{{ audio('{uuid_lib.uuid4()}') }}}}")
+        before = tw.message_ids
+        with patch.object(type(self.Twiml), 'try_lock_for_update', return_value=self.Twiml):
+            self.assertIn('configuration error', tw.render(request={}, params={}))
+        self.assertEqual(tw.message_ids, before)
+
+    def test_a_dynamic_audio_reads_its_record(self):
+        audio = self._make_audio(
+            static_text='Hello {name}', is_dynamic=True,
+            model_id=self.env['ir.model']._get_id('res.partner'))
+        partner = self.env['res.partner'].create({'name': 'Ada'})
+        tw = self._make_twiml(f"{{{{ audio('{audio.uuid}') }}}}")
+        self.assertIn('Hello Ada', tw.render(request={'record': partner}, params={}))
+        self.assertIn('Hello Ada', tw.render(request={}, params={'record': partner}))
+
+    # ------------------------------------------------------------------
     # Rate-limiting
     # ------------------------------------------------------------------
 
@@ -228,13 +298,13 @@ class TestTwimlAudioFallback(ConnectTestCase):
             lambda: self.fallback_archived.sudo().write(
                 {'system_key': original_key}))
         with self.assertLogs(
-                'odoo.addons.connect.models.twiml',
+                'odoo.addons.connect_pbx_twilio.models.twiml',
                 level='ERROR') as cm:
             out = tw.render(request={}, params={})
         self.assertIn('fallback audio missing', out,
                       f'Expected comment marker in {out!r}')
         self.assertTrue(
-            any('fallback audio' in m and 'missing' in m for m in cm.output),
+            any('fallback.archived is missing' in m for m in cm.output),
             f'Expected ERROR log about missing fallback; got {cm.output}')
 
     # ------------------------------------------------------------------

@@ -13,6 +13,7 @@ from xml.dom.minidom import parseString
 from odoo import fields, models, api, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.models.settings import debug
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 
 from .twilio_api import (
     RETRY, account_sid, callback_url, message_callback, message_fallback, read_pages, reload_form, request,
@@ -417,12 +418,17 @@ class TwiML(models.Model):
         debug(self, 'Rendered TwiML application %s' % self.id)
         return res
 
+    def _template_names(self, request, params):
+        """Names a TwiML template and TwiPy code can use beside the request and its params."""
+        return {}
+
     def render_twiml(self, request=None, params=None):
         environment = jinja2.Environment()
         template = environment.from_string(self.twiml)
         # Merge into a local dict instead of mutating the caller's request.
         ctx = dict(request or {})
         ctx.update(params or {})
+        ctx.update(self._template_names(request or {}, params or {}))
         res = template.render(**ctx)
         return res
 
@@ -445,9 +451,11 @@ class TwiML(models.Model):
                 'random': random,
                 'datetime': datetime,
                 'time': time,
+                **self._template_names(request, params),
             })
             return self.twiml
         except Exception as e:
+            reraise_if_concurrency_retry(e)
             logger.error('TwiML application %s failed (%s)', self.id, type(e).__name__)
             raise ValidationError('The TwiML application failed. Check its Python code.') from None
 

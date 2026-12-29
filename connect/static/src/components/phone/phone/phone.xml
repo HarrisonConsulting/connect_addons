@@ -320,7 +320,7 @@
                     <button t-foreach="state.parkSlots" t-as="slot" t-key="slot.slot" type="button"
                             class="btn btn-sm btn-outline-primary" t-att-disabled="slot.occupied"
                             t-on-click="() => this._onClickParkSlot(slot)">
-                        <span t-out="'Slot ' + slot.slot"/>
+                        <span>Slot <t t-out="slot.slot"/></span>
                         <small t-if="slot.occupied" t-out="slot.caller"/>
                     </button>
                 </div>

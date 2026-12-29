@@ -344,7 +344,11 @@ class ParkSlot(models.Model):
         if not timed_out:
             return
 
-        for slot in timed_out:
+        # Lock before ringing: a slot being retrieved is skipped, and one changed
+        # since the search fails here, before anyone is rung.
+        for slot in timed_out.try_lock_for_update():
+            if not slot.call or slot.retrieve_leg_ref or slot.rang_back:
+                continue
             logger.info('check_park_timeouts: Slot %s timed out (parked by %s, call %s)',
                         slot.name, slot.parked_by.login if slot.parked_by else 'unknown',
                         slot.call.id)

@@ -366,6 +366,26 @@ class TestCheckParkTimeouts(ParkCase):
         self.assertEqual(slot.call, self.call)
         self.retrieve.assert_not_called()
 
+    def test_a_slot_another_request_holds_is_not_rung(self):
+        slot = self._timed(400)
+        with patch.object(type(self.Slot), 'try_lock_for_update',
+                          return_value=self.Slot.browse()):
+            self.Slot.check_park_timeouts()
+        self.retrieve.assert_not_called()
+        self.assertFalse(slot.rang_back)
+
+    def test_a_slot_retrieved_before_the_lock_is_not_rung(self):
+        slot = self._timed(400)
+
+        def lock(slots, **kwargs):
+            slots.write({'retrieve_leg_ref': 'LEG-other', 'retrieving_user': self.other.id})
+            return slots
+
+        with patch.object(type(self.Slot), 'try_lock_for_update', autospec=True, side_effect=lock):
+            self.Slot.check_park_timeouts()
+        self.retrieve.assert_not_called()
+        self.assertEqual(slot.retrieve_leg_ref, 'LEG-other')
+
     def test_a_recent_park_is_left_alone(self):
         slot = self._timed(60)
         self.Slot.check_park_timeouts()

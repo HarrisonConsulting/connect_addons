@@ -13,6 +13,7 @@ from twilio.base.exceptions import TwilioRestException
 
 from odoo import _, api, fields, models, release
 from odoo.addons.connect.compat import binary_value
+from odoo.addons.connect.models.carrier_copy import verify_attachment
 from odoo.addons.connect.tools.cron import wake_cron
 from odoo.addons.connect.tools.job import job_transaction, run_item, write_result
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -265,11 +266,17 @@ class TwilioMessageMedia(models.Model):
         wake_cron(self.env, 'connect_twilio.twilio_message_download')
         return reload_form()
 
+    def _verify_archive_copy(self):
+        """Raise unless the stored file reads back intact."""
+        self.ensure_one()
+        verify_attachment(self, 'content')
+
     def action_delete_remote(self):
         self.ensure_one()
         require_admin(self)
         self.message_id._twilio_removal_check()
         _, resource, _ = self._remote()
+        self.message_id.sudo()._twilio_require_copies({self.sid})
         if not request('media deletion', resource.delete):
             raise UserError('Twilio did not confirm media deletion.')
         self.write({'removed': True, 'state': 'ready' if self.state == 'ready' else 'deleted'})
@@ -354,6 +361,11 @@ class MessageMedia(models.Model):
         self.ensure_one()
         match = MEDIA_PATH_RE.search(urlparse(self.media_url or '').path)
         return match.groups() if match else False
+
+    def _twilio_media_sid(self):
+        """The Twilio SID of this media, or False when nothing names it."""
+        path = self._twilio_media_path()
+        return self.media_sid or path and path[1]
 
     def _twilio_media_sids(self):
         """(message SID, media SID) to delete, proven by the row, its message and its URL.

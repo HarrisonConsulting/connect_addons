@@ -1,8 +1,9 @@
 """Read, recover and manage the remote copy of a Twilio message."""
 
+import logging
 from datetime import timedelta, timezone
 
-from odoo import SUPERUSER_ID, api, fields, models
+from odoo import SUPERUSER_ID, _, api, fields, models
 from odoo.addons.connect.tools.cron import wake_cron
 from odoo.exceptions import AccessError, UserError, ValidationError
 
@@ -13,6 +14,8 @@ from .twilio_api import account_sid, region, reload_form, request, require_admin
 
 ADMIN = 'connect.group_admin'
 MESSAGE = '(?:SM|MM)'
+
+_logger = logging.getLogger(__name__)
 
 
 def utc_naive(value):
@@ -30,6 +33,17 @@ def list_media(ref, message):
     if len(rows) > MAX_FILES or len({row.sid for row in rows}) != len(rows):
         raise UserError('Unexpected media list. Review the message in Twilio.')
     return [verified_media(row, message) for row in rows]
+
+
+def has_copy(file):
+    """Whether our stored copy of this file reads back intact now."""
+    try:
+        file._verify_archive_copy()
+    except Exception as exc:
+        # A storage error can carry an address or a key.
+        _logger.warning('No verified copy of %s %s (%s)', file._name, file.id, type(exc).__name__)
+        return False
+    return True
 
 
 class MessagingSettings(models.Model):
@@ -279,6 +293,49 @@ class MessageApi(models.Model):
         if self.status not in ('received', 'sent', 'delivered', 'read', *TERMINAL):
             raise UserError('Wait for a final status or cancel the scheduled message first.')
 
+    def _twilio_message_files(self):
+        """Our records of each received file of this message, by Twilio media SID."""
+        files = {}
+        for media in self.media_ids:
+            files.setdefault(media._twilio_media_sid(), []).append(media)
+        for media in self.twilio_media_ids.filtered(lambda m: not m.upload):
+            files.setdefault(media.sid, []).append(media)
+        files.pop(False, None)
+        return files
+
+    def _twilio_require_copies(self, sids, unnamed=0):
+        """Raise unless we hold a verified copy of each of these files, which Twilio is about to delete.
+
+        UNNAMED counts further files of the message whose SID is not known.
+        """
+        self.ensure_one()
+        uploads = self.twilio_media_ids.filtered('upload')
+        if uploads:
+            # Twilio may convert or reorder what we sent, so the uploads
+            # together are the copy and none stands for one media SID.
+            missing = len(sids) + unnamed
+            if missing <= len(uploads) and all(map(has_copy, uploads)):
+                missing = 0
+        else:
+            files = self._twilio_message_files()
+            missing = unnamed + sum(not any(map(has_copy, files.get(sid, []))) for sid in sids)
+        if missing:
+            raise UserError(_(
+                'Nothing was deleted. Connect has no verified copy of %s file(s) of this message, and deleting in '
+                'Twilio would lose them. Wait until Connect has saved every file, or use Check media to download '
+                'them again, then retry.', missing))
+
+    def _twilio_message_sids(self, ref, row):
+        """The files deleting this message would remove: their SIDs, and how many more have none known."""
+        listed = {item.sid for item in list_media(ref, self)}
+        if self.twilio_media_ids.filtered('upload'):
+            return listed, 0
+        known = set(self._twilio_message_files())
+        gone = {media._twilio_media_sid() for media in self.media_ids if media.provider_deleted_at}
+        gone.update(self.twilio_media_ids.filtered('removed').mapped('sid'))
+        # A file we know of stays in question when Twilio leaves it out of the list.
+        return listed | (known - gone), max(int(row.num_media or 0) - len(listed | known), 0)
+
     def _twilio_remove(self, redact):
         self._twilio_removal_check()
         if redact and self.twilio_redacted:
@@ -292,6 +349,7 @@ class MessageApi(models.Model):
                 raise UserError('Twilio did not confirm text redaction.')
             msg.twilio_redacted = True
         else:
+            msg._twilio_require_copies(*msg._twilio_message_sids(ref, row))
             if not request('message deletion', ref.delete):
                 raise UserError('Twilio did not confirm deletion.')
             msg.twilio_deleted = True

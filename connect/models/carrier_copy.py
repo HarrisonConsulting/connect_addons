@@ -28,6 +28,24 @@ def redact_urls(text):
     return URL_RE.sub(r'\1', text or '')
 
 
+def verify_attachment(record, field):
+    """Raise unless the file stored in this binary field of RECORD reads back intact."""
+    attachment = record.env['ir.attachment'].sudo().search([
+        ('res_model', '=', record._name),
+        ('res_field', '=', field),
+        ('res_id', '=', record.id),
+    ], limit=1)
+    # Read the stored file again, not the bytes this transaction wrote.
+    attachment.invalidate_recordset()
+    if not attachment or not attachment.checksum:
+        raise ValueError('The stored copy has no attachment checksum')
+    content = attachment.raw
+    if not content:
+        raise ValueError('The stored copy reads back empty')
+    if attachment._compute_checksum(content) != attachment.checksum:
+        raise ValueError('The stored copy does not match its checksum')
+
+
 class CarrierCopy(models.AbstractModel):
     """A record whose media the carrier holds until our archive copy is verified.
 
@@ -136,20 +154,7 @@ class CarrierCopy(models.AbstractModel):
         self.ensure_one()
         if self._archive_mode() != 'attachment':
             raise UserError(_('No archive of ours holds this copy.'))
-        attachment = self.env['ir.attachment'].sudo().search([
-            ('res_model', '=', self._name),
-            ('res_field', '=', self._archive_field),
-            ('res_id', '=', self.id),
-        ], limit=1)
-        # Read the stored file again, not the bytes this transaction wrote.
-        attachment.invalidate_recordset()
-        if not attachment or not attachment.checksum:
-            raise ValueError('The stored copy has no attachment checksum')
-        content = attachment.raw
-        if not content:
-            raise ValueError('The stored copy reads back empty')
-        if attachment._compute_checksum(content) != attachment.checksum:
-            raise ValueError('The stored copy does not match its checksum')
+        verify_attachment(self, self._archive_field)
 
     def _delete_at_provider(self):
         """Verify our copy, then delete the carrier copy. Raises on any doubt.

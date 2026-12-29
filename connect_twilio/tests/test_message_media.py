@@ -346,11 +346,34 @@ class TestMessageMedia(TwilioTestCommon):
         with self.assertRaisesRegex(ValidationError, '24-hour'):
             sender.send_whatsapp(CUSTOMER, 'late response')
 
+    def _removable(self):
+        """A received text with two files that Connect has not saved, and removal in Twilio switched on."""
+        self.env['ir.config_parameter'].sudo().set_param('database.is_neutralized', False)
+        self.settings.set_param('recording_storage', 'odoo_filestore')
+        self.settings.set_param('delete_provider_media', False)
+        self.settings.set_param('twilio_allow_message_removal', True)
+        msg = self._receive()
+        self.assertEqual(len(msg.media_ids), 2)
+        self.assertFalse(any(msg.media_ids.mapped('content')))
+        return msg
+
+    def _save(self, media):
+        media.write({'content': binary_value(PDF), 'content_type': 'application/pdf'})
+        self.env.flush_all()
+
+    def _refused(self, action, count):
+        """ACTION deletes nothing at Twilio and says how many files have no copy."""
+        with self.assertLogs('odoo.addons.connect_twilio.models.message_api', 'WARNING'), \
+                self.assertRaisesRegex(UserError, 'no verified copy of %d file' % count):
+            action()
+        self.assertFalse([r for r in self.api.requests if r[0] == 'DELETE'])
+
     def test_remote_removal_keeps_private_copies(self):
-        msg = self._receive_listed()
-        with patch('requests.Session.get', return_value=Download()):
-            self.registry_files._cron_download()
+        msg = self._removable()
+        self._save(msg.media_ids)
+        msg.action_twilio_list_media()
         item = msg.twilio_media_ids[0]
+        self.settings.set_param('twilio_allow_message_removal', False)
         for action in (msg.action_twilio_redact, msg.action_twilio_delete, item.action_delete_remote):
             with self.assertRaises(AccessError):
                 action()
@@ -359,7 +382,7 @@ class TestMessageMedia(TwilioTestCommon):
             msg.with_user(self.alice).action_twilio_delete()
         item.action_delete_remote()
         self.assertTrue(item.removed)
-        self.assertTrue(item.content)
+        self.assertEqual(len(self.api.files[msg.message_sid]), 1)
         msg.action_twilio_redact()
         self.assertEqual(self.api.requests[-1][2], {'Body': ''})
         self.assertTrue(msg.twilio_redacted)
@@ -367,9 +390,82 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertTrue(msg.twilio_deleted)
         self.assertEqual(msg.body, 'two files')
         self.assertNotIn(msg.message_sid, self.api.rows)
-        self.assertEqual(msg.with_user(self.alice).twilio_files.count('/twilio/media/file/'), 2)
+        for media in msg.media_ids:
+            self.assertEqual(media._read_archive_copy()[0], PDF)
         with self.assertRaises(ValidationError):
             msg.action_twilio_refresh()
+
+    def test_a_message_is_not_deleted_while_twilio_has_the_only_copy_of_a_file(self):
+        msg = self._removable()
+        self._refused(msg.action_twilio_delete, 2)
+        self._save(msg.media_ids[0])
+        self._refused(msg.action_twilio_delete, 1)
+        self.assertFalse(msg.twilio_deleted)
+        self.assertIn(msg.message_sid, self.api.rows)
+        self._save(msg.media_ids[1])
+        msg.action_twilio_delete()
+        self.assertNotIn(msg.message_sid, self.api.rows)
+
+    def test_a_file_is_not_deleted_while_twilio_has_the_only_copy(self):
+        msg = self._removable()
+        msg.action_twilio_list_media()
+        first, second = msg.twilio_media_ids
+        self._refused(first.action_delete_remote, 1)
+        self.assertFalse(first.removed)
+        self._save(msg.media_ids.filtered(lambda media: media.media_sid == first.sid))
+        self._refused(second.action_delete_remote, 1)
+        first.action_delete_remote()
+        self.assertTrue(first.removed)
+        self.assertEqual([row['sid'] for row in self.api.files[msg.message_sid]], [second.sid])
+        with self.assertRaisesRegex(UserError, 'no verified copy of 1 file'):
+            msg.action_twilio_delete()
+
+    def test_a_file_downloaded_through_the_media_list_counts_as_our_copy(self):
+        msg = self._removable()
+        msg.action_twilio_list_media()
+        with patch('requests.Session.get', return_value=Download()):
+            self.registry_files._cron_download()
+        self.assertEqual(msg.twilio_media_ids.mapped('state'), ['ready', 'ready'])
+        msg.twilio_media_ids[0].action_delete_remote()
+        msg.action_twilio_delete()
+        self.assertTrue(msg.twilio_deleted)
+
+    def test_a_damaged_copy_does_not_count(self):
+        msg = self._removable()
+        self._save(msg.media_ids)
+        self.env['ir.attachment'].search([
+            ('res_model', '=', 'connect.message.media'), ('res_id', '=', msg.media_ids[0].id),
+            ('res_field', '=', 'content')]).checksum = 'other'
+        self._refused(msg.action_twilio_delete, 1)
+
+    def test_a_file_connect_never_recorded_stops_the_delete(self):
+        msg = self._removable()
+        self._save(msg.media_ids)
+        msg.media_ids[1].unlink()
+        self.api.files[msg.message_sid].pop()
+        with self.assertRaisesRegex(UserError, 'no verified copy of 1 file'):
+            msg.action_twilio_delete()
+        self.assertIn(msg.message_sid, self.api.rows)
+
+    def test_a_file_already_gone_from_twilio_does_not_stop_the_delete(self):
+        msg = self._removable()
+        self._save(msg.media_ids)
+        msg.media_ids.provider_deleted_at = fields.Datetime.now()
+        self.api.files[msg.message_sid].clear()
+        msg.action_twilio_delete()
+        self.assertTrue(msg.twilio_deleted)
+
+    def test_a_sent_file_is_covered_by_its_upload(self):
+        msg = self._removable()
+        msg.media_ids.unlink()
+        upload = {'message_id': msg.id, 'upload': True, 'state': 'ready', 'mimetype': 'application/pdf'}
+        first = self.registry_files.create(dict(upload, position=1, filename='1.pdf', content=binary_value(PDF)))
+        with self.assertRaisesRegex(UserError, 'no verified copy of 2 file'):
+            msg.action_twilio_delete()
+        self.registry_files.create(dict(upload, position=2, filename='2.pdf', content=binary_value(PDF)))
+        self.assertTrue(first.content)
+        msg.action_twilio_delete()
+        self.assertTrue(msg.twilio_deleted)
 
     def test_sending_from_a_document_needs_sight_of_it(self):
         bob = self.messages.with_user(self.bob)

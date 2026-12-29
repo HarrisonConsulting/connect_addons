@@ -32,6 +32,16 @@
         <field name="perm_unlink" eval="False"/>
     </record>
 
+    <record id="access_freeswitch_gateway_loaded_admin" model="ir.model.access">
+        <field name="name">connect.freeswitch.gateway.loaded admin</field>
+        <field name="model_id" ref="model_connect_freeswitch_gateway_loaded"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
     <!-- connect.freeswitch.outgoing_route access rules -->
     <record id="access_freeswitch_outgoing_route_admin" model="ir.model.access">
         <field name="name">connect.freeswitch.outgoing_route admin</field>

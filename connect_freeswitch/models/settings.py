@@ -22,6 +22,19 @@ if "display_freeswitch_webhook_token" not in PROTECTED_FIELDS:
 logger = logging.getLogger(__name__)
 
 
+class SwitchTransport(xmlrpc.client.SafeTransport):
+    """HTTPS to the switch, with a limit on how long it may stay silent."""
+
+    def __init__(self, context, timeout=None):
+        super().__init__(context=context)
+        self.timeout = timeout
+
+    def make_connection(self, host):
+        connection = super().make_connection(host)
+        connection.timeout = self.timeout
+        return connection
+
+
 class Settings(models.Model):
     _inherit = "connect.settings"
 
@@ -362,7 +375,7 @@ class Settings(models.Model):
             base_url if base_url.endswith('/') else base_url + '/', token)
 
     @api.model
-    def _freeswitch_rpc(self, command, args=''):
+    def _freeswitch_rpc(self, command, args='', timeout=None):
         """Low-level mod_xml_rpc call that classifies the failure mode.
 
         Returns a ``(result, error)`` tuple:
@@ -372,7 +385,8 @@ class Settings(models.Model):
           ``INVALID RESPONSE``.
 
         Errors are logged but never raised, so callers are never blocked
-        by FS connectivity issues.
+        by FS connectivity issues. ``timeout`` is how many seconds the switch
+        may stay silent; without one the call waits as long as the switch takes.
         """
         host = self.get_param('freeswitch_xmlrpc_host')
         if not host:
@@ -390,7 +404,7 @@ class Settings(models.Model):
         )
         context = ssl.create_default_context()
         try:
-            server = xmlrpc.client.ServerProxy(url, context=context)
+            server = xmlrpc.client.ServerProxy(url, transport=SwitchTransport(context, timeout))
             result = server.freeswitch.api(command, args)
             logger.debug("FreeSWITCH API %s completed", command)
             return result, None

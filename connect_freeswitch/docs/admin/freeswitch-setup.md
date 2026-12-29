@@ -168,7 +168,7 @@ The pinned FreeSWITCH image restricts the plain-HTTP backend to
 `127.0.0.1:8080`. Traefik shares the host network namespace and is the only
 public route to it.
 
-When configured, Odoo automatically sends `sofia profile external restart reloadxml` to FreeSWITCH whenever SIP gateways are created, modified, or deleted. This ensures FreeSWITCH picks up gateway changes immediately without manual intervention.
+When configured, Odoo loads SIP gateways on FreeSWITCH after each save that creates, changes, archives or deletes one. It removes the changed gateways with `sofia profile external killgw <name>` and adds them back with `sofia profile external rescan`. The profile keeps running and the other gateways stay registered. If FreeSWITCH refuses or does not answer, the person who saved sees a notice; the changed line may then be down until **Load again** is pressed on the gateway.
 
 #### Checking server status
 
@@ -220,6 +220,25 @@ A gateway connects FreeSWITCH to an external SIP provider for making/receiving c
 | **Expire Seconds** | Registration expiry (default: 3600). |
 | **Retry Seconds** | Registration retry interval (default: 30). |
 | **Inbound IPs** | IP addresses or CIDR ranges (one per line) allowed to send inbound calls without SIP authentication. Use this when your provider sends INVITEs without credentials and expects IP-based trust. |
+
+Saving a gateway loads that gateway on FreeSWITCH. Administrators can press **Load again** on the gateway form to send it once more without an edit, for example after a notice that FreeSWITCH did not answer, or when FreeSWITCH holds an older version of it. The line signs out of the carrier and in again. On an archived gateway, **Load again** removes it from FreeSWITCH.
+
+Saving a gateway does not apply an edited `config_sofia` template. See [Apply an edited SIP profile](#apply-an-edited-sip-profile).
+
+#### Remove a gateway Odoo no longer has
+
+A gateway deleted or renamed in Odoo while FreeSWITCH was unreachable can remain there under its old name. List what FreeSWITCH holds and compare it with the gateway list in Odoo:
+
+```
+fs_cli -x "sofia profile external gwlist up"
+fs_cli -x "sofia profile external gwlist down"
+```
+
+Remove a name that is neither in Odoo nor written into a customized `config_sofia` template:
+
+```
+fs_cli -x "sofia profile external killgw oldtrunk"
+```
 
 ### Outgoing Routes
 
@@ -473,6 +492,23 @@ escaped automatically. Enter normal text in names and prompts.
 Odoo omits XML request parameters and response bodies from debug output.
 Those values may include SIP credentials, recording URLs, or agent secrets.
 
+### Apply an edited SIP profile
+
+FreeSWITCH reads most settings of the `config_sofia` template only when the
+profile starts. Saving the template or a gateway does not restart it. Restart
+the external profile when no calls are in progress, because a restart ends the
+calls on it and signs every gateway out for a moment:
+
+```
+fs_cli -x "sofia profile external restart reloadxml"
+```
+
+Send this command once and wait until `sofia status profile external` answers
+before sending it again.
+
+An edited `config_sofia_gateway` template reaches FreeSWITCH at the next
+gateway save or **Load again**, for every gateway whose configuration it changes.
+
 ### Reset to Default
 
 If a customized template causes issues, click **Reset to Default** in the form header to restore the factory default. Templates with customizations are marked with the **Customized** flag in the list view.
@@ -527,9 +563,9 @@ No per-user configuration is needed — NAT handling applies automatically to al
 
 Use this procedure when the SIP provider forces a credential rotation or
 as routine security hygiene. The mechanics are simple: saving a new
-password on the gateway record automatically restarts the sofia
-`external` profile, FreeSWITCH re-reads the gateway XML through
-xml_curl and re-registers within a few seconds.
+password on the gateway record removes that gateway from the sofia
+`external` profile and adds it back, so FreeSWITCH reads its new XML through
+xml_curl and registers again within a few seconds. Other gateways are not touched.
 
 **Coordination.** If the provider portal requires setting the new
 password manually, agree on the order with the provider first: set the
@@ -543,8 +579,9 @@ The expected registration gap after the Odoo save is a few seconds.
    provider's portal.
 2. In Odoo open **Connect → Configuration → Providers → FreeSWITCH → SIP Gateways**, open the trunk
    gateway and paste the new value into **Password** (the field is
-   visible to Connect admins only), then **Save**. The save schedules a
-   post-commit `sofia profile external restart reloadxml`, so the new
+   visible to Connect admins only), then **Save**. After the
+   save Odoo sends `sofia profile external killgw <name>` and
+   `sofia profile external rescan`, so the new
    credentials are picked up without touching the container.
 
    The same change over the API (e.g. from an Odoo shell):
@@ -570,8 +607,9 @@ The expected registration gap after the Odoo save is a few seconds.
 - `sofia status gateway <name>` shows `FAIL_WAIT` / `TRYING` instead of
   `REGED` and the provider rejects REGISTER with 401/403. Revert by
   writing the previous password back on the gateway record (same flow,
-  the profile restarts again).
-- If the profile looks stuck, force the reload manually:
+  the gateway is loaded again).
+- If the gateway looks stuck, press **Load again** on its form.
+- If the whole profile looks stuck, restart it. This ends the calls on it:
 
   ```
   fs_cli -x "sofia profile external restart reloadxml"

@@ -5,12 +5,15 @@ Covers the managed XML-RPC edge: ``_freeswitch_rpc()`` always reaches
 mod_xml_rpc over verified HTTPS on port 443, uses the fixed internal username,
 and rotates its hidden password when the public host changes.
 """
+import socket
 import ssl
+import time
 from unittest import mock
 
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged, new_test_user
 from odoo.tests.common import TransactionCase
+from odoo.tools import mute_logger
 
 
 @tagged("post_install", "-at_install", "connect_freeswitch", "xmlrpc")
@@ -33,7 +36,7 @@ class TestXmlRpcTls(TransactionCase):
             proxy.return_value.freeswitch.api.return_value = "OK"
             result, error = self.Settings._freeswitch_rpc("status")
         url = proxy.call_args.args[0]
-        context = proxy.call_args.kwargs.get("context")
+        context = proxy.call_args.kwargs["transport"].context
         return result, error, url, context
 
     def test_url_is_https_with_credentials_and_rpc2_path(self):
@@ -53,6 +56,17 @@ class TestXmlRpcTls(TransactionCase):
         self.assertIsInstance(context, ssl.SSLContext)
         self.assertTrue(context.check_hostname)
         self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+
+    def test_a_switch_that_never_answers_is_left_after_the_limit(self):
+        with socket.create_server(("127.0.0.1", 0)) as silent:
+            address = silent.getsockname()
+            connect = socket.create_connection
+            with mock.patch("socket.create_connection", side_effect=lambda _address, *args, **kwargs: connect(
+                    address, *args, **kwargs)), mute_logger("odoo.addons.connect_freeswitch.models.settings"):
+                started = time.monotonic()
+                answer = self.Settings._freeswitch_rpc("status", timeout=0.2)
+        self.assertEqual(answer, (None, "UNREACHABLE"))
+        self.assertLess(time.monotonic() - started, 10)
 
     def test_not_configured_without_host(self):
         self.Settings.set_param("freeswitch_xmlrpc_host", "")

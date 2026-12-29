@@ -3,6 +3,7 @@ import logging
 from odoo import models, fields, api
 from odoo.exceptions import ValidationError
 from odoo.addons.connect.models.settings import debug
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 
 
 logger = logging.getLogger(__name__)
@@ -60,9 +61,12 @@ class CrmCall(models.Model):
                     try:
                         with self.env.cr.savepoint():
                             call.sudo()._auto_create_lead()
-                    except Exception:
+                    except Exception as error:
+                        reraise_if_concurrency_retry(error)
                         logger.exception('Auto create lead error: (handled):')
-        except Exception:
+        except Exception as error:
+            # Odoo replays the callback, and the lead is created once.
+            reraise_if_concurrency_retry(error)
             logger.exception('Update call lead error:')
         return call_id
 

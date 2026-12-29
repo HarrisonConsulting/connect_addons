@@ -86,6 +86,37 @@ class RaceCase(TransactionCase):
             yield api.Environment(cr, SUPERUSER_ID, {})
 
     @contextmanager
+    def refused_once(self, model, method):
+        """METHOD ends on a row another transaction has changed, the first time it runs.
+
+        The database refuses that write and the transaction with it. Yields
+        the list of runs.
+        """
+        with self.committed() as env:
+            row = env['res.partner'].create({'name': self.tag}).id
+        Model = type(self.env[model])
+        original = getattr(Model, method)
+        runs = []
+        change = 'UPDATE res_partner SET comment = %s WHERE id = %s'
+
+        def step(records, *args, **kwargs):
+            result = original(records, *args, **kwargs)
+            runs.append(1)
+            if len(runs) == 1:
+                records.env.flush_all()
+                with self.committed() as env:
+                    env.cr.execute(change, ['theirs', row])
+                records.env.cr.execute(change, ['ours', row])
+            return result
+
+        try:
+            with patch.object(Model, method, step), mute_logger('odoo.sql_db', 'odoo.service.model'):
+                yield runs
+        finally:
+            with self.committed() as env:
+                env['res.partner'].browse(row).unlink()
+
+    @contextmanager
     def job(self):
         """The environment a cron runs in."""
         with self.registry.cursor() as cr:

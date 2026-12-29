@@ -4,6 +4,7 @@ import logging
 from odoo import models, fields, api
 from odoo.exceptions import ValidationError
 from odoo.addons.connect.models.settings import debug
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +36,8 @@ class HelpdeskCall(models.Model):
                 call.ticket = ticket
             else:
                 pass
-        except Exception:
+        except Exception as error:
+            reraise_if_concurrency_retry(error)
             logger.exception('Update call ticket error:')
         return call_id
 

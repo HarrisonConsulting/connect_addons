@@ -144,6 +144,9 @@ class CallOut(models.Model):
             return False
         contact.write({
             'call_sid': call.sid,
+            # In flight until this call reports, whatever the attempt before it came to.
+            'status': 'queued',
+            'error_message': False,
             'current_attempt': contact.current_attempt + 1,
         })
 
@@ -186,7 +189,7 @@ class CallOut(models.Model):
             # refill up to max_concurrent_calls. When this is the last in-flight
             # call and no queued contacts remain, _dial_up_to_cap marks the
             # campaign done.
-            if params.get('CallStatus') in ['busy', 'completed', 'no-answer']:
+            if params.get('CallStatus') in ('busy', 'completed', 'no-answer', 'failed', 'canceled'):
                 if callout.status == 'running':
                     callout._dial_up_to_cap()
             self.env['connect.settings'].connect_reload_view('connect.callout')

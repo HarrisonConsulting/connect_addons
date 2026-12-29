@@ -177,6 +177,40 @@ class TestCalloutAudioIntegration(TransactionCase):
             self.assertEqual(self._dialled(client), [first.phone_number, second.phone_number])
         self.assertEqual((first.current_attempt, second.current_attempt), (1, 1))
 
+    def _report(self, contact, status):
+        self.env['connect.callout'].on_callout_status({'CallSid': contact.call_sid, 'CallStatus': status})
+
+    def test_a_contact_being_redialled_is_not_dialled_again(self):
+        campaign = self._make_campaign(max_concurrent_calls=2)
+        first, second, third = self._contacts(campaign, 3)
+        first.dial_attempts = 5
+        with self._mock_twilio() as client:
+            campaign.run()
+            self._report(first, 'busy')
+            self.assertEqual(first.current_attempt, 2)
+            self.assertIn(first, campaign._in_flight_contacts())
+            self._report(second, 'completed')
+            self.assertEqual(self._dialled(client), [
+                first.phone_number, second.phone_number, first.phone_number, third.phone_number])
+
+    def test_a_call_that_fails_at_the_carrier_lets_the_next_contact_be_dialled(self):
+        for ended in ('failed', 'canceled'):
+            with self.subTest(ended=ended), self._mock_twilio() as client:
+                campaign = self._make_campaign(max_concurrent_calls=1)
+                first, second = self._contacts(campaign, 2)
+                campaign.run()
+                self._report(first, ended)
+                self.assertEqual(self._dialled(client), [first.phone_number, second.phone_number])
+
+    def test_a_contact_refused_at_answer_frees_its_line(self):
+        campaign = self._make_campaign(max_concurrent_calls=1)
+        first, second = self._contacts(campaign, 2)
+        with self._mock_twilio() as client:
+            campaign.run()
+            first.status = 'blocked'
+            self._report(first, 'completed')
+            self.assertEqual(self._dialled(client), [first.phone_number, second.phone_number])
+
     def test_an_empty_message_is_not_a_message(self):
         campaign = self._make_campaign()
         contact = self._contacts(campaign, 1)

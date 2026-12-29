@@ -320,7 +320,7 @@ class TestStatusWebhook(CalloutBattleBase):
     def test_preserves_not_validated_status(self):
         """'not-validated' status is preserved even when Twilio sends 'completed'."""
         callout = self._create_campaign()
-        c1 = self._create_contact(callout, dial_attempts=1)
+        c1 = self._create_contact(callout, dial_attempts=1, current_attempt=1)
         c1.write({'call_sid': 'CA_NV_001', 'status': 'not-validated'})
         callout.status = 'running'
 
@@ -359,7 +359,7 @@ class TestStatusWebhook(CalloutBattleBase):
     def test_error_message_stored(self):
         """ErrorMessage from Twilio is stored on contact."""
         callout = self._create_campaign()
-        c1 = self._create_contact(callout)
+        c1 = self._create_contact(callout, dial_attempts=1, current_attempt=1)
         c1.write({'call_sid': 'CA_ERR_001', 'status': 'in-progress'})
         callout.status = 'running'
 

@@ -164,7 +164,7 @@ class CallOut(models.Model):
     def _in_flight_contacts(self):
         """Contacts the carrier is actively handling — dialed but not resolved."""
         self.ensure_one()
-        DONE = ('completed', 'busy', 'no-answer', 'canceled', 'failed')
+        DONE = ('completed', 'busy', 'no-answer', 'canceled', 'failed', 'blocked')
         return self.env['connect.callout_contact'].sudo().search([
             ('callout', '=', self.id),
             ('call_sid', '!=', False),

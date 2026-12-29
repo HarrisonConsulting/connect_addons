@@ -516,8 +516,8 @@ class Call(models.Model):
         if queued:
             self.env.ref('mail.ir_cron_mail_scheduler_action').sudo()._trigger()
 
-    def process_call_event(self, channel, error_data=None):
-        call_id = super().process_call_event(channel, error_data)
+    def process_call_event(self, channel, error_data=None, **options):
+        call_id = super().process_call_event(channel, error_data, **options)
         # A user's voicemails land in that user's box.
         if (channel.call and not channel.call.voicemail_box_id
                 and channel.called_pbx_user.voicemail_box_id):

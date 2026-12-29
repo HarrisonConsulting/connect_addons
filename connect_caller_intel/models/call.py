@@ -119,8 +119,8 @@ class ConnectCall(models.Model):
             rep = call.caller_reputation_id
             call.caller_identity_ids = rep._caller_intel_shown_identities() if rep else False
 
-    def process_call_event(self, channel, error_data=None):
-        call_id = super().process_call_event(channel, error_data)
+    def process_call_event(self, channel, error_data=None, **options):
+        call_id = super().process_call_event(channel, error_data, **options)
         if call_id:
             # Flush pending writes outside the try: the savepoint flushes before it
             # opens, so a write conflict would land in the except below, leave the

@@ -379,6 +379,26 @@ class TestMessageWebhook(MessageWebhookCase):
         self.assertNotIn('Private words', notice.body)
         self.assertNotIn(STRANGER, notice.body)
 
+    def test_a_company_without_a_connect_administrator_tells_its_system_administrators(self):
+        system = self._user('webhook-system', 'base.group_system')
+        group = self.env.ref('connect.group_admin')
+        self.assertNotIn(system, group.all_user_ids)
+        self.env.cr.execute('UPDATE res_users SET active = false WHERE id IN %s', [tuple(group.all_user_ids.ids or [0])])
+        self.env.invalidate_all()
+        self._held()
+        notice = self.env['mail.message'].search([
+            ('partner_ids', 'in', system.partner_id.ids), ('message_type', '=', 'user_notification')])
+        self.assertEqual(len(notice), 1)
+        self.assertIn(self.company.name, notice.body)
+
+    def test_each_company_is_told_of_its_own_held_text(self):
+        admin = self._user('webhook-admin', 'connect.group_admin')
+        first = self._held()
+        first.twilio_company_id = self._other_company()
+        self._text('More private words', sender=STRANGER)
+        self.assertEqual(self.env['mail.message'].search_count([
+            ('partner_ids', 'in', admin.partner_id.ids), ('message_type', '=', 'user_notification')]), 2)
+
     def test_an_administrator_files_a_held_text(self):
         admin = self._user('webhook-admin', 'connect.group_admin')
         message = self._held()

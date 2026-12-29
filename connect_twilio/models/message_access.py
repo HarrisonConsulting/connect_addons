@@ -204,23 +204,38 @@ class MessageAccess(models.Model):
         message._twilio_post()
 
     def _twilio_tell_held(self):
-        """Tell the Connect administrators that a text waits for them, once a day for each sender."""
+        """Tell the company's Connect administrators that a text waits, once a day for each sender.
+
+        A company without one has nobody to file it, so its system administrators hear that instead.
+        """
         self.ensure_one()
         if self.search_count([
                 ('twilio_unmatched', '=', True), ('from_number', '=', self.from_number), ('id', '!=', self.id),
+                ('twilio_company_id', '=', self.twilio_company_id.id),
                 ('create_date', '>', fields.Datetime.now() - timedelta(days=1))], limit=1):
             return
-        admins = self.env.ref(ADMIN).all_user_ids.filtered(
-            lambda user: user.active and self.twilio_company_id in user.company_ids)
+
+        def people(group):
+            return self.env.ref(group).all_user_ids.filtered('active')
+
+        def of_company(users):
+            return users.filtered(lambda user: self.twilio_company_id in user.company_ids)
+
+        admins, advice = of_company(people(ADMIN)), ''
+        if not admins:
+            system = people('base.group_system')
+            admins = of_company(system) or system
+            advice = _('No Connect administrator works in %s. Give someone there that role to see and file it.',
+                       self.twilio_company_id.name)
         if admins:
             link = Markup('<a href="/web#id=%s&amp;model=connect.message&amp;view_type=form">%s</a>') % (
                 self.id, _('Open the text'))
             # Precedent: /mnt/19/odoo/addons/mail/models/mail_thread.py message_notify
             self.env['mail.thread'].message_notify(
                 partner_ids=admins.partner_id.ids, subject=_('A text is waiting to be filed'),
-                body=Markup('<p>%s %s</p>') % (
+                body=Markup('<p>%s %s %s</p>') % (
                     _('Connect received a text and could not tell which record it belongs to. '
-                      'Only administrators see it until it is filed.'), link))
+                      'Only administrators see it until it is filed.'), advice, link))
 
     @api.model
     def _twilio_owner(self, model, res_id):

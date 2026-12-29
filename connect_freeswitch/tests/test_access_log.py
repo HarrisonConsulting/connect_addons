@@ -50,10 +50,10 @@ class TestAccessLog(HttpCase):
         self.assertEqual(status, 401)
         self.assertNotIn(wrong, logged)
 
-    def test_both_server_loggers_mask_every_form_of_the_line(self):
+    def test_every_server_logger_masks_every_form_of_the_line(self):
         address = '/freeswitch/webhook/recording/%s/a.wav' % self.token
         line = 'PUT %s HTTP/1.1' % address
-        for name in ('werkzeug', 'odoo.http.server'):
+        for name in ('werkzeug', 'odoo.http.server', 'longpolling'):
             access = logging.getLogger(name)
             with self.subTest(name):
                 self.assertEqual(len([f for f in access.filters if getattr(f, 'connect_freeswitch_token', False)]), 1)

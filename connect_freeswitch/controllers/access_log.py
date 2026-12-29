@@ -42,7 +42,7 @@ class HideWebhookToken(logging.Filter):
         return True
 
 
-for _name in ('werkzeug', 'odoo.http.server'):
+for _name in ('werkzeug', 'odoo.http.server', 'longpolling'):
     _access_logger = logging.getLogger(_name)
     if not any(getattr(item, 'connect_freeswitch_token', False) for item in _access_logger.filters):
         _access_logger.addFilter(HideWebhookToken())

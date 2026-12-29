@@ -1,6 +1,6 @@
 """Texts and delivery receipts through the signed public webhooks."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -310,6 +310,21 @@ class TestMessageWebhook(MessageWebhookCase):
         self.assertEqual(self.env['connect.twilio.messaging.consent'].sudo().search([
             ('account_sid', '=', self.account), ('recipient', '=', CUSTOMER), ('sender', '=', LINE)]).decision, 'opt-out')
 
+    def test_a_text_that_cannot_be_received_is_held_with_its_stop(self):
+        admin = self._user('webhook-admin', 'connect.group_admin')
+        for method, media in (('get_receive_message_values', []), ('_twilio_store_text', [key('ME')])):
+            with self.subTest(method), self._fails('connect.message', method), \
+                    self.assertLogs('odoo.addons.connect_twilio.models.message', 'WARNING'):
+                message = self._text('Stop', media=media)
+            self.assertEqual((len(message), message.body, message.from_number, message.to_number, message.direction),
+                             (1, 'Stop', CUSTOMER, LINE, 'incoming'))
+            self.assertEqual((message.message_type, message.num_media), ('mms' if media else 'sms', len(media)))
+            self.assertTrue(message.twilio_unmatched)
+            self.assertFalse(message.with_user(self.reader).has_access('read'))
+            self.assertEqual((message.twilio_opt_out_type, self._revoked(message)), ('STOP', 1))
+        self.assertEqual(self.env['mail.message'].search_count([
+            ('partner_ids', 'in', admin.partner_id.ids), ('message_type', '=', 'user_notification')]), 1)
+
     def test_a_text_stays_readable_when_its_record_cannot_be_created(self):
         with self._fails('res.partner', 'create_record_from_message'), \
                 self.assertLogs('odoo.addons.connect_twilio.models.message', 'WARNING'):
@@ -321,7 +336,10 @@ class TestMessageWebhook(MessageWebhookCase):
         sid = key('SM')
         data = {'AccountSid': self.account, 'MessageSid': sid, 'SmsStatus': 'received',
                 'From': CUSTOMER, 'To': LINE, 'Body': 'Stop', 'NumMedia': '0'}
-        with self._fails('connect.message', 'get_receive_message_values'), self.assertLogs('odoo.http', 'ERROR'):
+        with self._fails('connect.message', 'get_receive_message_values'), \
+                self._fails('connect.message', '_twilio_store_bare'), \
+                self.assertLogs('odoo.addons.connect_twilio.models.message', 'WARNING'), \
+                self.assertLogs('odoo.http', 'ERROR'):
             self.assertEqual(self._post('/twilio/webhook/message', data).status_code, 500)
         self.assertFalse(self.messages.search([('message_sid', '=', sid)]))
         message = self._text('Stop', sid=sid)
@@ -405,8 +423,29 @@ class TestMessageWebhook(MessageWebhookCase):
         self.assertEqual(consent.search(domain).decision, 'opt-out')
         row = self.env['connect.contact.revocation'].sudo().search([('external_id', '=', stopped.message_sid)])
         self.assertEqual((row.source, row.kind, row.keyword, row.line_e164), ('twilio', 'keyword', 'stop', LINE))
-        self._text('START', OptOutType='START')
+        with self._sent_at(timedelta(seconds=2)):
+            self._text('START', OptOutType='START')
         self.assertEqual(consent.search(domain).decision, 'opt-in')
+
+    def _sent_at(self, after):
+        """Twilio's answer to when a text was sent, counted from now."""
+        client = MagicMock()
+        client.messages.return_value.fetch.return_value.date_created = datetime.now(timezone.utc) + after
+        return patch.object(type(self.env['connect.settings']), 'get_client', return_value=client)
+
+    def test_a_start_that_arrives_after_a_newer_stop_does_not_undo_it(self):
+        consent = self.env['connect.twilio.messaging.consent'].sudo()
+        domain = [('account_sid', '=', self.account), ('recipient', '=', CUSTOMER), ('sender', '=', LINE)]
+        self._text('Stop')
+        with self._sent_at(timedelta(seconds=-20)):
+            late = self._text('START', OptOutType='START')
+        self.assertEqual((late.body, late.res_id), ('START', self.partner.id))
+        self.assertEqual(consent.search(domain).decision, 'opt-out')
+        self.assertFalse(self._revoked(late))
+        with patch.object(type(self.env['connect.settings']), 'get_client', side_effect=ValueError('fixture')), \
+                self.assertLogs('odoo.addons.connect_twilio.models.message', 'WARNING'):
+            self._text('START', OptOutType='START')
+        self.assertEqual(consent.search(domain).decision, 'opt-out')
 
     def test_delivery_receipts_reach_the_sent_text(self):
         def receipt(message, status, **extra):

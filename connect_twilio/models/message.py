@@ -1,12 +1,15 @@
 import ast
 import logging
+from datetime import timedelta, timezone
 
 from markupsafe import Markup
 from twilio.twiml.messaging_response import MessagingResponse
 
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, ValidationError
+from odoo.fields import Domain
 
+from odoo.addons.connect.models.contact_revocation import classify
 from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 from odoo.addons.connect.tools.contact_contract import (
     TEXT_CHANNELS, ContactRefused, normalize_destination, register_honoured_revocation,
@@ -16,7 +19,7 @@ from .message_event import ERRORS, ORDER, TERMINAL, UNSUBSCRIBED
 from .message_media import MAX_FILES
 from .service_delivery import ie_sender
 from .sms_options import segments, sms_options
-from .twilio_api import region, require_us1
+from .twilio_api import region, request, require_us1
 from .whatsapp import address, is_bsuid, is_phone
 from .whatsapp_location import inbound_location
 
@@ -25,6 +28,8 @@ _logger = logging.getLogger(__name__)
 # Twilio's default opt-out and opt-in keywords, matched as the whole message.
 TWILIO_OPTOUT_WORDS = frozenset({'stop', 'stopall', 'unsubscribe', 'cancel', 'end', 'quit'})
 TWILIO_OPTIN_WORDS = frozenset({'start', 'yes', 'unstop'})
+# Twilio gives up on a delivery 15 seconds after its first attempt. Twice that allows for a slow answer.
+REPEAT_WINDOW = timedelta(seconds=30)
 # Whether the Twilio account's own opt-out handling is on: on, off or unknown.
 CARRIER_OPTOUT_PARAM = 'connect_twilio.carrier_optout_handling'
 
@@ -139,10 +144,83 @@ class ConnectMessage(models.Model):
         if not event:
             return response
         event.processed = True
-        self._record_contact_intake(params, sender, recipient)
+        # Twilio repeats a delivery Odoo could not take, so an old START can arrive after the STOP that followed it.
+        overtaken = not recovered_at and self._twilio_step(
+            sid, 'order', self._twilio_start_overtaken, account, sid, params)
+        if not overtaken:
+            self._twilio_step(sid, 'contact intake', self._record_contact_intake, params, sender, recipient)
         messages = self.sudo()
         if messages.search_count([('message_sid', '=', sid), ('account_sid', 'in', [False, account])]):
             return response
+        arrival = event, params, account, sid, verified, recovered_at, overtaken
+        if not self._twilio_step(sid, 'receipt', self._twilio_store_text, *arrival):
+            self._twilio_store_bare(*arrival)
+        return response
+
+    @api.model
+    def _twilio_foreign_region(self, selected, *addresses, plain=True):
+        """Whether a text cannot belong to the region now in use: an old route may still deliver after a change."""
+        return selected == 'au1' or selected == 'ie1' and not (plain and all(map(ie_sender, addresses)))
+
+    @api.model
+    def _twilio_store_bare(self, event, params, account, sid, verified, recovered_at, overtaken):
+        """Keep a text that could not be received in full, for an administrator, with its opt-out."""
+        messages = self.sudo()
+        sender, recipient = params['From'], params['To']
+        kind = next((kind for prefix, kind in (('whatsapp:', 'WhatsApp'), ('rcs:', 'RCS'))
+                     if sender.startswith(prefix) or recipient.startswith(prefix)), False)
+        count = str(params.get('NumMedia', 0))
+        count = min(int(count), MAX_FILES) if count.isdecimal() and len(count) <= 3 else 0
+        selected = region(self.env)
+        foreign = self._twilio_foreign_region(selected, sender, recipient, plain=not kind and not count)
+        message = messages.create({
+            'message_sid': sid, 'account_sid': account, 'messaging_service_sid': params.get('MessagingServiceSid'),
+            'from_number': sender.split(':', 1)[-1],
+            'to_number': recipient if kind == 'RCS' else recipient.split(':', 1)[-1],
+            'body': (params.get('Body') or '').replace('\0', ''), 'num_media': count,
+            'message_type': kind or ('mms' if count else 'sms'),
+            'status': 'received', 'twilio_unmatched': True, 'twilio_company_id': messages.env.company.id,
+            'twilio_message_region': False if foreign else selected,
+            'twilio_verified_arrival': bool(verified and not recovered_at and not foreign),
+            'twilio_received_at': recovered_at or fields.Datetime.now()})
+        self.env.flush_all()
+        if (verified or recovered_at) and kind != 'WhatsApp' and not foreign and not overtaken:
+            messages._twilio_step(sid, 'consent', message._twilio_consent, event, params, recovered_at)
+        if not recovered_at:
+            messages._twilio_step(sid, 'notice', message._twilio_tell_held)
+
+    @api.model
+    def _twilio_start_overtaken(self, account, sid, params):
+        """Whether this START was sent before a STOP that is already recorded.
+
+        Twilio repeats a delivery within seconds and does not date it, so only a
+        START right behind a STOP is looked up. Unanswered, the STOP stands.
+        """
+        if params.get('OptOutType') != 'START' and classify(params.get('Body'))[0] != 'restore':
+            return False
+        lines = Domain('to_number', 'in', [params['To'], params['To'].split(':', 1)[-1]])
+        if params.get('MessagingServiceSid'):
+            lines |= Domain('messaging_service_sid', '=', params['MessagingServiceSid'])
+        recent = self.sudo().search(lines & Domain([
+            ('account_sid', '=', account), ('direction', '=', 'incoming'), ('message_sid', '!=', sid),
+            ('from_number', '=', params['From'].split(':', 1)[-1]),
+            ('twilio_received_at', '>', fields.Datetime.now() - REPEAT_WINDOW)]))
+        stops = recent.filtered(lambda msg: msg.twilio_opt_out_type == 'STOP' or classify(msg.body)[0] == 'revoke')
+        if not stops:
+            return False
+        try:
+            sent = request('message', self.env['connect.settings'].sudo().get_client().messages(sid).fetch).date_created
+            return sent.astimezone(timezone.utc).replace(tzinfo=None) < max(stops.mapped('twilio_received_at'))
+        except Exception as exc:
+            _logger.warning('Twilio message %s: its time is unknown (%s), so the earlier STOP stands',
+                            sid, type(exc).__name__)
+            return True
+
+    @api.model
+    def _twilio_store_text(self, event, params, account, sid, verified, recovered_at, overtaken):
+        """Store a text on its record and act on it. True once it is stored."""
+        messages = self.sudo()
+        sender, recipient = params['From'], params['To']
         rcs = sender.startswith('rcs:') or recipient.startswith('rcs:')
         service_sid = params.get('MessagingServiceSid')
         route = False
@@ -171,16 +249,14 @@ class ConnectMessage(models.Model):
         if verified and not (rcs or whatsapp or count):
             values['twilio_num_segments'] = segments(params.get('NumSegments'))
         selected = values['twilio_message_region']
-        if selected == 'au1' or selected == 'ie1' and (
-                rcs or whatsapp or count or not ie_sender(sender) or not ie_sender(recipient)):
-            # An old route may still deliver callbacks after a region change.
+        if self._twilio_foreign_region(selected, sender, recipient, plain=not (rcs or whatsapp or count)):
             # Only an admin may see these. Never infer a customer, consent or a region.
             values.update(twilio_unmatched=True, twilio_verified_arrival=False, twilio_message_region=False)
             if whatsapp:
                 values['message_type'] = 'WhatsApp'
                 inbound_location(messages.env, values, params, False)
             messages._twilio_step(sid, 'notice', messages.create(values)._twilio_tell_held)
-            return response
+            return True
         if (rcs and route or whatsapp) and verified and not recovered_at:
             values.update(messages._twilio_buttons(params))
             if not values.get('body') and values.get('twilio_button_text'):
@@ -233,7 +309,7 @@ class ConnectMessage(models.Model):
         message = messages.create(values)
         self.env.flush_all()
         # The text is stored. Nothing that follows may take it, or its opt-out, away again.
-        if (verified or recovered_at) and not whatsapp:
+        if (verified or recovered_at) and not whatsapp and not overtaken:
             messages._twilio_step(sid, 'consent', message._twilio_consent, event, params, recovered_at)
         if verified and whatsapp and not recovered_at and addresses:
             messages._twilio_step(sid, 'calling permission', self.env[
@@ -243,7 +319,7 @@ class ConnectMessage(models.Model):
         message._twilio_post()
         if message.twilio_unmatched and not recovered_at:
             messages._twilio_step(sid, 'notice', message._twilio_tell_held)
-        return response
+        return True
 
     @api.model
     def _twilio_step(self, sid, label, step, *args, **kwargs):

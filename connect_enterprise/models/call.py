@@ -9,9 +9,10 @@ from ..tools import speech_presence
 
 from odoo.addons.connect.models.media_fetch import TransientMediaError
 from odoo.addons.connect.models.recording import MAX_TRANSCRIPTION_ATTEMPTS
-from odoo.addons.connect.tools.job import job_transaction, write_result
+from odoo.addons.connect.tools.job import job_transaction, run_item, write_result
 from odoo.addons.queue_job.exception import RetryableJobError
-from odoo.addons.queue_job.job import identity_exact
+from odoo.addons.queue_job.job import (
+    ENQUEUED, PENDING, STARTED, WAIT_DEPENDENCIES, Job, identity_exact)
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +27,9 @@ DEFAULT_TRANSCRIPTION_MODEL = 'whisper-1'
 # Seconds before a voicemail looks again for the transcript of its recording,
 # by how often it has looked. The last one repeats.
 RECORDING_WAITS = (10, 30, 60, 300, 900, 3600)
+
+# A job in one of these states runs, or still will.
+LIVE_JOB_STATES = (WAIT_DEPENDENCIES, PENDING, ENQUEUED, STARTED)
 
 TRANSCRIPTION_STATES = [
     ('pending', 'Waiting for transcription'),
@@ -44,6 +48,7 @@ VOICEMAIL_OUTCOME_FIELDS = (
     'voicemail_transcript', 'voicemail_transcription_error', 'voicemail_transcription_state',
     'voicemail_speech_presence', 'voicemail_speech_confidence', 'voicemail_speech_reason',
     'voicemail_speech_evidence', 'voicemail_transcription_date', 'voicemail_transcription_route',
+    'voicemail_transcription_requeued',
 )
 
 
@@ -79,6 +84,10 @@ class Call(models.Model):
         help='The transcription model name the audio was sent to. Empty when the '
              'transcript came from the recording behind the voicemail.')
 
+    voicemail_transcription_requeued = fields.Boolean(
+        string='Transcription Queued Again', readonly=True, copy=False,
+        help='The transcription job of this voicemail was lost and has been queued a second time.')
+
     def write(self, vals):
         """A call given a different voicemail drops the outcome of the one before.
 
@@ -110,10 +119,53 @@ class Call(models.Model):
                               or call.voicemail_transcription_error)
         ).sudo().write({'voicemail_transcription_state': 'pending'})
         for call in calls:
-            call.sudo().with_delay(
-                max_retries=MAX_TRANSCRIPTION_ATTEMPTS, identity_key=identity_exact,
-                description='Transcribe voicemail of call {}'.format(call.id),
-            )._transcribe_voicemail_job()
+            call._delay_voicemail_transcription()
+
+    def _delay_voicemail_transcription(self):
+        self.ensure_one()
+        self.sudo().with_delay(
+            max_retries=MAX_TRANSCRIPTION_ATTEMPTS, identity_key=identity_exact,
+            description='Transcribe voicemail of call {}'.format(self.id),
+        )._transcribe_voicemail_job()
+
+    def _without_transcription_job(self):
+        """The calls here that no live job will transcribe."""
+        keys = {call.id: Job(call.sudo()._transcribe_voicemail_job, identity_key=identity_exact).identity_key
+                for call in self}
+        live = set(self.env['queue.job'].sudo().search([
+            ('identity_key', 'in', list(keys.values())), ('state', 'in', LIVE_JOB_STATES),
+        ]).mapped('identity_key'))
+        return self.filtered(lambda call: keys[call.id] not in live)
+
+    @api.model
+    def _recover_lost_voicemail_transcriptions(self, limit=100):
+        """Queue again each voicemail that waits for a job that was cancelled or died."""
+        lost = self.sudo().search([
+            ('voicemail_transcription_state', '=', 'pending'), ('voicemail_url', '!=', False),
+        ], order='id')._without_transcription_job()
+        with job_transaction(self.env):
+            for call in lost[:limit]:
+                run_item(self.env, call._recover_lost_voicemail_transcription,
+                         call._voicemail_recovery_failed)
+
+    def _recover_lost_voicemail_transcription(self):
+        """Queue the voicemail once more. One that has its text is not sent, and one lost twice has failed."""
+        def store():
+            call = self.exists()
+            if call.voicemail_transcription_state != 'pending' or not call._without_transcription_job():
+                return
+            if call.voicemail_transcript:
+                call.voicemail_transcription_state = 'transcribed'
+            elif call.voicemail_transcription_requeued:
+                call._write_voicemail_outcome(None, None, 'The transcription job ended twice without a result')
+            else:
+                call.voicemail_transcription_requeued = True
+                call._delay_voicemail_transcription()
+
+        write_result(self.env, store)
+
+    def _voicemail_recovery_failed(self, error):
+        logger.error('The lost transcription of voicemail %s could not be queued again', self.id, exc_info=error)
 
     @api.model
     def _voicemail_job_running(self, job):

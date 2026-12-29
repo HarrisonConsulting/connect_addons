@@ -160,6 +160,64 @@ class TestVoicemailFromRecording(TransactionCase):
         self._job()._transcribe_voicemail_job()
         self.client.audio.transcriptions.with_raw_response.create.assert_called_once()
 
+    def _jobs(self):
+        return self.env['queue.job'].sudo().search(
+            [('method_name', '=', '_transcribe_voicemail_job')]).filtered(lambda job: job.records == self.call)
+
+    def _sweep(self):
+        self.call._recover_lost_voicemail_transcription()
+
+    def _end_jobs(self, state):
+        self.env.flush_all()
+        self.env.cr.execute('UPDATE queue_job SET state = %s WHERE id IN %s', (state, tuple(self._jobs().ids)))
+        self.env.invalidate_all()
+
+    def test_a_voicemail_whose_job_lives_is_left_to_it(self):
+        for state in ('pending', 'enqueued', 'started'):
+            self._end_jobs(state)
+            self._sweep()
+            self.assertEqual(len(self._jobs()), 1)
+
+    def test_a_voicemail_whose_job_is_gone_is_queued_once_more(self):
+        for state in ('cancelled', 'failed'):
+            with self.subTest(state):
+                self.call.write({'voicemail_url': '/connect/recording/%d?%s' % (self.recording.id, state)})
+                self._end_jobs(state)
+                before = len(self._jobs())
+                self._sweep()
+                self._sweep()
+                self.assertEqual(len(self._jobs()), before + 1)
+                self.assertEqual(self.call.voicemail_transcription_state, 'pending')
+                self._end_jobs(state)
+                self._sweep()
+                self.assertEqual(len(self._jobs()), before + 1, 'a voicemail lost twice was queued again')
+                self.assertEqual(self.call.voicemail_transcription_state, 'failed')
+                self.assertTrue(self.call.voicemail_transcription_error)
+        self.client.audio.transcriptions.with_raw_response.create.assert_not_called()
+
+    def test_the_sweep_never_sends_a_voicemail_that_has_its_text(self):
+        self._job()._transcribe_voicemail_job()
+        self.call.voicemail_transcription_state = 'pending'
+        self._end_jobs('failed')
+        self._sweep()
+        self.assertEqual(len(self._jobs()), 1)
+        self.assertEqual((self.call.voicemail_transcription_state, self.call.voicemail_transcript),
+                         ('transcribed', 'call me back'))
+        self.client.audio.transcriptions.with_raw_response.create.assert_called_once()
+
+    def test_the_sweep_looks_only_at_voicemails_without_a_live_job(self):
+        with patch.object(type(self.call), '_recover_lost_voicemail_transcription', autospec=True) as recover:
+            self.env['connect.call']._recover_lost_voicemail_transcriptions(limit=None)
+            self.assertNotIn(self.call, [call.args[0] for call in recover.call_args_list])
+            self._end_jobs('failed')
+            self.env['connect.call']._recover_lost_voicemail_transcriptions(limit=None)
+            self.assertIn(self.call, [call.args[0] for call in recover.call_args_list])
+
+    def test_the_recording_sweep_looks_for_lost_voicemails(self):
+        with patch.object(type(self.call), '_recover_lost_voicemail_transcriptions') as sweep:
+            self.env['connect.recording']._cron_transcribe_recordings(limit=0)
+        sweep.assert_called_once()
+
     def test_a_new_voicemail_on_the_call_is_transcribed_afresh(self):
         self._job()._transcribe_voicemail_job()
         self.assertEqual(self.call.voicemail_transcript, 'call me back')

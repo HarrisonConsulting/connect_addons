@@ -269,6 +269,10 @@ class RaceCase(TransactionCase):
     def only(self, recording_ids):
         """Every transcription run in this block keeps to these recordings."""
         Recording = type(self.env['connect.recording'])
+        Call = type(self.env['connect.call'])
+        if hasattr(Call, '_recover_lost_voicemail_transcriptions'):
+            # The sweep would queue the lost voicemails of the whole database.
+            self.startPatcher(patch.object(Call, '_recover_lost_voicemail_transcriptions'))
         with patch.object(Recording, 'search', autospec=True,
                           side_effect=self._only(recording_ids, Recording.search)):
             yield

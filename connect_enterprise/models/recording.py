@@ -15,6 +15,13 @@ class Recording(models.Model):
                 and not call.voicemail_card_data and call._is_voicemail_audio(self))
         return not sent and super()._auto_transcribe()
 
+    @api.model
+    def _cron_transcribe_recordings(self, limit=20):
+        """The sweep for waiting recordings also finds voicemails whose job is gone."""
+        result = super()._cron_transcribe_recordings(limit)
+        self.env['connect.call']._recover_lost_voicemail_transcriptions()
+        return result
+
     def get_transcript(self, fail_silently=False):
         self.ensure_one()
         # First check if the call matches the transcription rules.

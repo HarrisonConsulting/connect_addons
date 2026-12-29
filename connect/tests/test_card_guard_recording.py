@@ -255,7 +255,7 @@ class TestCardGuardRecording(TransactionCase):
         held = self._recording(call=call.id, start_time=fields.Datetime.now())
         self.env['connect.recording.mark'].create({
             'call': call.id, 'kind': 'stop', 'occurred_at': held.start_time})
-        other = self._recording()
+        other = self._recording(call=self._call().id)
         (held + other).write({'transcription_pending': True})
         held.with_context(recording_redaction=True).write({'redaction_state': 'pending'})
         self.env['connect.recording'].search([

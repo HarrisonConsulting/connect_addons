@@ -15,13 +15,14 @@ from tempfile import NamedTemporaryFile
 import httpx
 import openai
 import requests
-from psycopg2.errors import SerializationFailure
 
 from odoo import _, fields, models, api, SUPERUSER_ID
 from odoo.exceptions import AccessError, ValidationError
 
 from ..compat import binary_content
+from ..tools.concurrency import is_concurrency_error, reraise_if_concurrency_retry
 from ..tools.cron import wake_cron
+from ..tools.job import job_transaction, run_item, write_result
 from .card_guard import (DATA_REMOVED, PAD_AFTER_MS, PAD_BEFORE_MS, WITHHELD, Token,
                          mask_chunks, mask_html, mask_text, merge_intervals, merge_spans, place, scan)
 from .carrier_copy import PROVIDER_DELETE_BATCH, redact_urls
@@ -50,6 +51,8 @@ REDACTION_BACKOFF = (
 # failure, by failed attempts so far. The last step repeats.
 TRANSCRIPTION_BACKOFF = (60, 300, 900, 3600)
 MAX_TRANSCRIPTION_ATTEMPTS = 8
+# How long a recording with no call yet waits for the callback that links it.
+SETTLE_WAIT = timedelta(seconds=30)
 
 UNPLACED_NOTE = 'card data found in text but not placed in audio'
 # A recording whose card check failed is tried again no sooner than this.
@@ -391,52 +394,67 @@ class Recording(models.Model):
         fill = self.env['connect.settings'].sudo().get_param('redaction_fill') or 'tone'
         for rec in self:
             spans = rec._redaction_spans()
-            unplaced = rec._has_unplaced_card_data()
-            if not spans and unplaced:
-                rec._redaction_failed(UNPLACED_NOTE)
-                continue
             if not spans:
-                if rec.redaction_state != 'none':
-                    rec.with_context(recording_redaction=True).write({
-                        'redaction_state': 'none', 'redaction_next_at': False})
-                    rec._queue_provider_delete()
+                write_result(self.env, rec._nothing_to_silence)
                 continue
-            if not (rec.media_url or rec._archive_available()):
-                rec._redaction_failed('No audio to silence yet')
+            redacted, note = rec._silenced_audio(spans, fill)
+            if not redacted:
+                write_result(self.env, lambda: rec._redaction_failed(note))
                 continue
-            try:
-                payload = rec._read_audio_bytes()
-            except Exception as error:
-                rec._redaction_failed('Could not fetch audio to redact: {}'.format(
-                    redact_urls(str(error))))
-                continue
-            if not payload:
-                rec._redaction_failed('No audio to silence yet')
-                continue
-            if not payload.startswith(b'RIFF'):
-                rec._redaction_failed('Audio is not wav; marks are kept for a later redact.')
-                continue
-            try:
-                redacted = silence_wav_spans(payload, spans, fill=fill)
-            except (wave.Error, EOFError) as error:
-                rec._redaction_failed('Could not read wav: {}'.format(error))
-                continue
-            rec.with_context(recording_redaction=True).write({
+            write_result(self.env, lambda: rec.with_context(recording_redaction=True).write({
                 'recording_attachment': base64.b64encode(redacted),
-                'redaction_note': rec._redaction_summary(spans)[:200],
+                'redaction_note': note[:200],
+            }))
+            rec._refresh_kept_copies()
+            write_result(self.env, lambda: rec._audio_silenced(spans))
+
+    def _nothing_to_silence(self):
+        if self._has_unplaced_card_data():
+            self._redaction_failed(UNPLACED_NOTE)
+        elif self.redaction_state != 'none':
+            self.with_context(recording_redaction=True).write({
+                'redaction_state': 'none', 'redaction_next_at': False})
+            self._queue_provider_delete()
+
+    def _silenced_audio(self, spans, fill):
+        """``(wav bytes with the spans silenced, what was silenced)``, or ``(None, why not)``."""
+        if not (self.media_url or self._archive_available()):
+            return None, 'No audio to silence yet'
+        try:
+            payload = self._read_audio_bytes()
+        except Exception as error:
+            return None, 'Could not fetch audio to redact: {}'.format(redact_urls(str(error)))
+        if not payload:
+            return None, 'No audio to silence yet'
+        if not payload.startswith(b'RIFF'):
+            return None, 'Audio is not wav; marks are kept for a later redact.'
+        try:
+            return silence_wav_spans(payload, spans, fill=fill), self._redaction_summary(spans)
+        except (wave.Error, EOFError) as error:
+            return None, 'Could not read wav: {}'.format(error)
+
+    def _refresh_kept_copies(self):
+        """Bring a copy that a storage module keeps up to the attachment's bytes."""
+
+    def _audio_silenced(self, spans):
+        """Record the outcome once the attachment holds silence over SPANS."""
+        rec = self.with_context(recording_redaction=True)
+        if self._redaction_spans() != spans:
+            # A stretch that arrived during the work is not silenced yet.
+            rec.write({'redaction_state': 'pending', 'redaction_next_at': fields.Datetime.now()})
+            wake_cron(self.env, 'connect.cron_redact_recordings')
+        elif self._has_unplaced_card_data():
+            self._redaction_failed(UNPLACED_NOTE)
+        elif self._redaction_copies_current():
+            rec.write({
+                'redaction_state': 'silenced',
+                'redaction_silenced_at': fields.Datetime.now(),
+                'redaction_attempts': 0,
+                'redaction_next_at': False,
             })
-            if unplaced:
-                rec._redaction_failed(UNPLACED_NOTE)
-            elif rec._redaction_copies_current():
-                rec.with_context(recording_redaction=True).write({
-                    'redaction_state': 'silenced',
-                    'redaction_silenced_at': fields.Datetime.now(),
-                    'redaction_attempts': 0,
-                    'redaction_next_at': False,
-                })
-                rec._queue_provider_delete()
-            else:
-                rec._redaction_failed('A kept copy was not overwritten yet')
+            self._queue_provider_delete()
+        else:
+            self._redaction_failed('A kept copy was not overwritten yet')
 
     @api.model
     def _cron_redact_recordings(self, limit=20):
@@ -447,29 +465,23 @@ class Recording(models.Model):
             '|', ('redaction_next_at', '=', False), ('redaction_next_at', '<=', now),
         ], order='redaction_next_at, id', limit=limit)
         out_of_time = False
-        for rec in todo:
-            try:
-                with self.env.cr.savepoint():
-                    rec._redact_stored_audio()
-            except Exception as error:
-                reason = redact_urls(str(error) or type(error).__name__)
-                logger.warning('Silencing failed for %s %s: %s', self._name, rec.id, reason)
-                try:
-                    with self.env.cr.savepoint():
-                        rec._redaction_failed('Silencing failed: {}'.format(reason))
-                except Exception:
-                    # A row that hit a write conflict cannot be written again in
-                    # this transaction; the cron tries it again on its next run.
-                    logger.warning(
-                        'Could not record the silencing failure for %s %s', self._name, rec.id)
-            if not self.env['ir.cron']._commit_progress(1):
-                out_of_time = True
-                break
+        with job_transaction(self.env):
+            for rec in todo:
+                run_item(self.env, rec._redact_stored_audio, rec._silencing_raised)
+                if not self.env['ir.cron']._commit_progress(1):
+                    out_of_time = True
+                    break
         if out_of_time or len(todo) == limit:
             wake_cron(self.env, 'connect.cron_redact_recordings',
                       fields.Datetime.now() + timedelta(minutes=1))
         if any(todo.exists().mapped('transcription_pending')):
             wake_cron(self.env, 'connect.cron_transcribe_recordings')
+
+    def _silencing_raised(self, error):
+        reason = redact_urls(str(error) or type(error).__name__)
+        logger.warning('Silencing failed for %s %s: %s', self._name, self.id, reason)
+        if self.exists():
+            self._redaction_failed('Silencing failed: {}'.format(reason))
 
     def action_redact_now(self):
         if not self.env.user.has_group('connect.group_admin'):
@@ -511,11 +523,25 @@ class Recording(models.Model):
                 self._mark_redaction_pending()
         if {'recording_attachment', 'media_url', 'status'}.intersection(vals):
             self._queue_provider_delete()
-        if vals.get('transcription_pending'):
-            at = fields.Datetime.to_datetime(vals.get('transcription_retry_at'))
-            wake_cron(self.env, 'connect.cron_transcribe_recordings',
-                      at if at and at > fields.Datetime.now() else None)
+        if vals.get('transcription_pending') or vals.get('call'):
+            self.filtered('transcription_pending')._wake_transcription()
         return result
+
+    def _settled_at(self):
+        """When background work on these may start: None for now, once a call is known."""
+        if not self or any(rec.call for rec in self):
+            return None
+        return fields.Datetime.now() + SETTLE_WAIT
+
+    def _wake_transcription(self):
+        now = fields.Datetime.now()
+        due = self.filtered(
+            lambda rec: not rec.transcription_retry_at or rec.transcription_retry_at <= now)
+        if due:
+            wake_cron(self.env, 'connect.cron_transcribe_recordings', due._settled_at())
+        if self - due:
+            wake_cron(self.env, 'connect.cron_transcribe_recordings',
+                      min((self - due).mapped('transcription_retry_at')))
 
     # Carrier copy. A recording is pulled into our archive, verified there, and
     # only then deleted at the carrier (connect.carrier.copy). The archive is
@@ -550,12 +576,18 @@ class Recording(models.Model):
         if not content:
             raise ValueError('The carrier returned an empty recording')
         extension = '.wav' if content.startswith(b'RIFF') else '.mp3'
-        self.write({
-            'recording_attachment': base64.b64encode(content),
-            'recording_filename': self.recording_filename or '{}{}'.format(
-                self.sid or self.id, extension),
-        })
-        return True
+
+        def store():
+            if self._archive_available():
+                return False
+            self.write({
+                'recording_attachment': base64.b64encode(content),
+                'recording_filename': self.recording_filename or '{}{}'.format(
+                    self.sid or self.id, extension),
+            })
+            return True
+
+        return write_result(self.env, store)
 
     def _stored_content_type(self, data):
         """The media type of the archived audio.
@@ -850,6 +882,15 @@ class Recording(models.Model):
             'card_check_attempts': 0,
         }
 
+    def _checked_spans(self, rows):
+        """Store the spans of a finished card check and return the values that record it."""
+        try:
+            with self.env.cr.savepoint():
+                return self._checked_values(self._store_card_spans(rows))
+        except Exception as error:
+            reraise_if_concurrency_retry(error)
+            return self._check_failed_values(error)
+
     def _check_failed_values(self, error):
         """A recording whose card check failed stays queued for a few tries."""
         # The exception type only: its message may quote the text.
@@ -866,18 +907,27 @@ class Recording(models.Model):
         if not client:
             logger.warning('OpenAI key is not set! Recordings are not checked for card data.')
             return False
+        rows, price, failure = [], None, None
         try:
             response = self._request_transcription(client)
             _lines, rows = self._guard_transcript(response)
-            values = dict(
-                self._checked_values(self._store_card_spans(rows)),
-                transcription_price=self._get_transcription_price(response),
-                transcription_pending=False)
+            price = self._get_transcription_price(response)
         except Exception as error:
-            values = self._check_failed_values(error)
-        self.write(values)
-        if values['card_scan_state'] in ('found', 'unplaced'):
-            self._mark_redaction_pending()
+            failure = error
+
+        def store():
+            if not self.exists():
+                return
+            if failure:
+                values = self._check_failed_values(failure)
+            else:
+                values = {'transcription_price': price, 'transcription_pending': False}
+                values.update(self._checked_spans(rows))
+            self.write(values)
+            if values['card_scan_state'] in ('found', 'unplaced'):
+                self._mark_redaction_pending()
+
+        write_result(self.env, store)
         return True
 
     def transcribe_recording(self, openai_api_key, summary_prompt):
@@ -890,7 +940,8 @@ class Recording(models.Model):
         self._check_transcription_access()
         result = {}
         rows = []
-        guard = self._card_guard_enabled()
+        check_error = failure = None
+        before = (self.transcript, self.summary)
         retry = self.transcription_attempts + 1 < MAX_TRANSCRIPTION_ATTEMPTS
         try:
             client = self.env['connect.settings'].get_openai_client()
@@ -898,31 +949,53 @@ class Recording(models.Model):
             result['transcription_price'] = self._get_transcription_price(response)
             try:
                 segments, rows = self._guard_transcript(response)
-                if guard:
-                    result.update(self._checked_values(self._store_card_spans(rows)))
             except Exception as error:
-                result.update(self._check_failed_values(error))
-                result.update(transcript=WITHHELD,
-                              transcription_error='Card check did not finish')
+                check_error = error
             else:
                 result['transcript'] = segments
                 if self._is_summarizable(segments):
                     result.update(self.make_summary(client, summary_prompt, segments))
                 result.setdefault('transcription_error', False)
-        except Exception as e:
-            if retry and self._is_transient_error(e):
-                self._queue_transcription_retry(e)
+        except Exception as error:
+            if retry and self._is_transient_error(error):
+                write_result(self.env, lambda: self._queue_transcription_retry(error))
                 return
-            result['transcription_error'] = self._analysis_error('Transcription', e)
-            if (guard and 'card_scan_state' not in result
-                    and self.card_scan_state in ('not_scanned', 'error')):
-                result.update(self._check_failed_values(e))
-        result.setdefault('transcription_pending', False)
-        result.update(transcription_attempts=0, transcription_retry_at=False)
-        if 'transcription_price' in result:
+            result['transcription_error'] = self._analysis_error('Transcription', error)
+            failure = error
+        write_result(self.env, lambda: self._store_transcription(
+            before, result, rows, check_error, failure))
+
+    def _takes_transcript(self):
+        """Whether a transcript of ours may still be stored on this recording."""
+        return not self._uses_provider_transcript()
+
+    def _store_transcription(self, before, result, rows, check_error, failure):
+        """Store what a transcription returned. BEFORE is the text the recording held when it began."""
+        if not self.exists():
+            return
+        values = dict(result)
+        if check_error:
+            values.update(self._check_failed_values(check_error))
+        elif self._card_guard_enabled():
+            if 'transcript' in values:
+                values.update(self._checked_spans(rows))
+            elif self.card_scan_state in ('not_scanned', 'error'):
+                values.update(self._check_failed_values(failure))
+        if check_error or 'transcript' in values and values.get('card_scan_state') == 'error':
+            values.pop('summary', None)
+            values.update(transcript=WITHHELD, transcription_error='Card check did not finish')
+        # Text a provider delivered during the work stays.
+        if self.transcript != before[0] or not self._takes_transcript():
+            for name in ('transcript', 'summary', 'transcription_error'):
+                values.pop(name, None)
+        elif self.summary != before[1]:
+            values.pop('summary', None)
+        values.setdefault('transcription_pending', False)
+        values.update(transcription_attempts=0, transcription_retry_at=False)
+        if 'transcription_price' in values:
             # Only the server-generated billing field needs elevated rights.
-            self.sudo().transcription_price = result.pop('transcription_price')
-        self.write(result)
+            self.sudo().transcription_price = values.pop('transcription_price')
+        self.write(values)
         if rows:
             self._mark_redaction_pending()
         self._delete_after_successful_transcription()
@@ -1083,13 +1156,16 @@ class Recording(models.Model):
                 result = recording.make_summary(client, summary_prompt, recording.transcript)
             except Exception as error:
                 result = {'transcription_error': recording._analysis_error('Summary', error)}
-            if recording.summary:
-                # Keep an insight delivered by the provider during a retry.
-                return False
             result.setdefault('transcription_error', False)
             result['transcription_pending'] = False
-            recording.write(result)
-            return
+
+            def store():
+                if not recording.exists() or recording.summary:
+                    # An insight delivered by the provider during the work stays.
+                    return False
+                recording.write(result)
+
+            return write_result(self.env, store)
         if not recording.audio_available:
             raise ValidationError(_('Recording is not available yet!'))
         recording.transcribe_recording(openai_key, summary_prompt)
@@ -1231,8 +1307,7 @@ class Recording(models.Model):
                 # mid-create cr.commit() that broke the caller transaction's
                 # atomicity. The flag is the cron's work queue instead.
                 recs.filtered(lambda r: r._auto_transcribe()).transcription_pending = True
-        if any(recs.mapped('transcription_pending')):
-            wake_cron(self.env, 'connect.cron_transcribe_recordings')
+        recs.filtered('transcription_pending')._wake_transcription()
         for rec, (_vals, hits) in zip(recs, guarded):
             if hits:
                 rec._record_backstop_hits(hits)
@@ -1249,45 +1324,56 @@ class Recording(models.Model):
         """Transcribe recordings queued by create() (transcription_pending).
 
         Runs out of the request path so a slow OpenAI round trip never
-        blocks a provider webhook. Each recording is committed
-        independently so one failure does not roll back the batch.
+        blocks a provider webhook. A result is stored in a short transaction
+        of its own, and a recording that fails does not stop the batch. A
+        recording with no call yet waits for the callback that links it.
         """
+        now = fields.Datetime.now()
         # The first silencing attempt for pause and stop finishes first, so
         # the audio sent for transcription is the silenced one. Recordings
         # waiting for it do not use up the batch.
         pending = self.search([
             ('transcription_pending', '=', True),
             '|', ('transcription_retry_at', '=', False),
-            ('transcription_retry_at', '<=', fields.Datetime.now()),
+            ('transcription_retry_at', '<=', now),
             '|', ('card_scan_state', '!=', 'error'),
-            ('card_scanned_at', '<', fields.Datetime.now() - CARD_RETRY_WAIT),
+            ('card_scanned_at', '<', now - CARD_RETRY_WAIT),
+            '|', ('call', '!=', False), ('create_date', '<=', now - SETTLE_WAIT),
         ]).filtered(
             lambda rec: not (rec.redaction_state == 'pending' and rec._mark_spans()))
-        for rec in pending[:limit]:
-            try:
-                rec._process_pending_transcription()
-            except SerializationFailure:
-                # A provider webhook can supply a summary while the cron is
-                # generating one. Keep that write and let the queue retry.
-                self.env.cr.rollback()
-                continue
-            except Exception as error:
-                logger.exception('Cron transcript error for recording %s', rec.id)
-                if rec.exists() and rec.card_scan_state == 'error':
-                    rec.write(rec._check_failed_values(error))
-            # Clear the flag whether or not it succeeded: transcribe_recording
-            # records the transcript or the error. Only a bounded retry of a
-            # transient failure and a card check that did not finish stay
-            # queued. The commit is safe here — the cron owns
-            # its own transaction, unlike create().
-            waiting = rec.exists() and rec.transcription_retry_at and (
-                rec.transcription_retry_at > fields.Datetime.now())
-            if rec.exists() and rec.card_scan_state != 'error' and not waiting:
-                rec.transcription_pending = False
-            self.env.cr.commit()
+        with job_transaction(self.env):
+            for rec in pending[:limit]:
+                if run_item(self.env, rec._process_pending_transcription, rec._transcription_raised):
+                    run_item(self.env, rec._leave_transcription_queue, rec._transcription_raised)
         if len(pending) > limit:
             wake_cron(self.env, 'connect.cron_transcribe_recordings',
                       fields.Datetime.now() + timedelta(minutes=1))
+
+    def _leave_transcription_queue(self):
+        """Clear the queue flag, whether or not the recording got a transcript.
+
+        Only a bounded retry of a transient failure and a card check that did
+        not finish stay queued.
+        """
+        def store():
+            waiting = self.exists() and self.transcription_retry_at and (
+                self.transcription_retry_at > fields.Datetime.now())
+            if (self.exists() and self.transcription_pending
+                    and self.card_scan_state != 'error' and not waiting):
+                self.transcription_pending = False
+
+        write_result(self.env, store)
+
+    def _transcription_raised(self, error):
+        logger.error('Cron transcript error for recording %s', self.id, exc_info=error)
+        if not self.exists():
+            return
+        if is_concurrency_error(error):
+            self._queue_transcription_retry(error)
+        elif self.card_scan_state == 'error':
+            self.write(self._check_failed_values(error))
+        else:
+            self.transcription_pending = False
 
     def _process_pending_transcription(self):
         self.ensure_one()

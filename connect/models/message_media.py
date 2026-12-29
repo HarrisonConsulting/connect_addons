@@ -6,6 +6,7 @@ from urllib.parse import urlparse
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
+from ..tools.job import write_result
 from .media_fetch import (
     fetch_trusted_media, is_inline_type, normalize_content_type, safe_content_type)
 
@@ -81,12 +82,18 @@ class MessageMedia(models.Model):
         content, content_type = self._fetch_carrier_bytes()
         content_type = safe_content_type(self.content_type or content_type)
         extension = mimetypes.guess_extension(content_type) or ''
-        self.write({
-            'content': base64.b64encode(content),
-            'content_type': content_type,
-            'filename': self.filename or 'media-{}{}'.format(self.id, extension),
-        })
-        return True
+
+        def store():
+            if self._archive_available():
+                return False
+            self.write({
+                'content': base64.b64encode(content),
+                'content_type': content_type,
+                'filename': self.filename or 'media-{}{}'.format(self.id, extension),
+            })
+            return True
+
+        return write_result(self.env, store)
 
     def _read_archive_copy(self):
         """(bytes, content type) of the copy we hold, or None.

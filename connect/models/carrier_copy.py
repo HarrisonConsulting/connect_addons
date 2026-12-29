@@ -6,6 +6,7 @@ from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 
 from ..tools.cron import wake_cron
+from ..tools.job import job_transaction, run_item, write_result
 
 logger = logging.getLogger(__name__)
 
@@ -163,16 +164,44 @@ class CarrierCopy(models.AbstractModel):
         if not self._provider_delete_enabled() or not self._provider_owns_copy():
             # Archived and verified; the carrier copy stays by choice or because
             # no provider can delete it.
-            self.write({'provider_delete_pending': False, 'provider_delete_error': False})
+            write_result(self.env, self._leave_carrier_queue)
             return True
         if not self._provider_delete_copy():
             raise UserError(_('The carrier did not confirm the delete.'))
-        self.write({
+        write_result(self.env, lambda: self.write({
             'provider_deleted_at': fields.Datetime.now(),
             'provider_delete_pending': False,
             'provider_delete_error': False,
-        })
+        }))
         return True
+
+    def _leave_carrier_queue(self):
+        self.write({'provider_delete_pending': False, 'provider_delete_error': False})
+
+    def _work_carrier_copy(self):
+        """Archive this copy, verify it, then delete it at the carrier."""
+        self._ingest_archive_copy()
+        if self._provider_delete_ready():
+            self._delete_at_provider()
+        else:
+            # The row leaves the queue, so it cannot starve the batch.
+            # Its owner queues it again once the copy may go.
+            write_result(self.env, self._leave_carrier_queue)
+
+    def _carrier_copy_kept(self, error):
+        reason = redact_urls(str(error) or type(error).__name__)
+        logger.warning('Carrier copy kept for %s %s: %s', self._name, self.id, reason)
+        if not self.exists():
+            return
+        attempts = self.provider_delete_attempts + 1
+        retry_at = fields.Datetime.now() + PROVIDER_DELETE_RETRY_WAIT
+        self.write({
+            'provider_delete_next_at': retry_at,
+            'provider_delete_attempts': attempts,
+            'provider_delete_pending': attempts < PROVIDER_DELETE_ATTEMPTS,
+            'provider_delete_error': reason[:250],
+        })
+        wake_cron(self.env, self._carrier_cron, retry_at)
 
     @api.model
     def _run_carrier_cron(self, limit=PROVIDER_DELETE_BATCH):
@@ -180,11 +209,11 @@ class CarrierCopy(models.AbstractModel):
 
         Each step commits before the next starts: the archive is durable
         before it is verified, and the carrier is asked to delete only a copy
-        that a committed archive holds.
+        that a committed archive holds. No row is locked during a download, an
+        upload or a carrier request.
         """
         if self.env['ir.config_parameter'].sudo().get_param('database.is_neutralized'):
             return
-        cron = self.env['ir.cron']
         now = fields.Datetime.now()
         pending = self.search([
             ('provider_delete_pending', '=', True),
@@ -192,38 +221,14 @@ class CarrierCopy(models.AbstractModel):
             '|', ('provider_delete_next_at', '=', False), ('provider_delete_next_at', '<=', now),
         ], order='provider_delete_attempts, id', limit=limit)
         out_of_time = False
-        retry_at = None
-        for rec in pending:
-            try:
-                with self.env.cr.savepoint():
-                    ingested = rec._ingest_archive_copy()
-                if ingested:
-                    cron._commit_progress(0)
-                if rec._provider_delete_ready():
-                    with self.env.cr.savepoint():
-                        rec._delete_at_provider()
-                else:
-                    # The row leaves the queue, so it cannot starve the batch.
-                    # Its owner queues it again once the copy may go.
-                    rec.write({'provider_delete_pending': False, 'provider_delete_error': False})
-            except Exception as error:
-                reason = redact_urls(str(error) or type(error).__name__)
-                logger.warning('Carrier copy kept for %s %s: %s', self._name, rec.id, reason)
-                attempts = rec.provider_delete_attempts + 1
-                retry_at = fields.Datetime.now() + PROVIDER_DELETE_RETRY_WAIT
-                rec.write({
-                    'provider_delete_next_at': retry_at,
-                    'provider_delete_attempts': attempts,
-                    'provider_delete_pending': attempts < PROVIDER_DELETE_ATTEMPTS,
-                    'provider_delete_error': reason[:250],
-                })
-            if not cron._commit_progress(1):
-                out_of_time = True
-                break
+        with job_transaction(self.env):
+            for rec in pending:
+                run_item(self.env, rec._work_carrier_copy, rec._carrier_copy_kept)
+                if not self.env['ir.cron']._commit_progress(1):
+                    out_of_time = True
+                    break
         if out_of_time or len(pending) == limit:
             wake_cron(self.env, self._carrier_cron, fields.Datetime.now() + timedelta(minutes=1))
-        if retry_at:
-            wake_cron(self.env, self._carrier_cron, retry_at)
 
     def action_retry_provider_delete(self):
         if not self.env.user.has_group('connect.group_admin'):

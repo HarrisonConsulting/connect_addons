@@ -13,6 +13,20 @@ from odoo.service.model import (
 _logger = logging.getLogger(__name__)
 
 
+def is_concurrency_error(exc):
+    """True when EXC, or an error behind it, is a transient concurrency error."""
+    cause = exc
+    seen = set()
+    while cause is not None and id(cause) not in seen:
+        if (isinstance(cause, PG_CONCURRENCY_EXCEPTIONS_TO_RETRY)
+                or (isinstance(cause, psycopg2.OperationalError)
+                    and cause.pgcode in PG_CONCURRENCY_ERRORS_TO_RETRY)):
+            return True
+        seen.add(id(cause))
+        cause = cause.__cause__ or cause.__context__
+    return False
+
+
 def reraise_if_concurrency_retry(exc):
     """Re-raise transient transaction-serialization errors so the framework
     can auto-retry the unit of work.
@@ -46,12 +60,5 @@ def reraise_if_concurrency_retry(exc):
     classes is still caught; the two arms together are a strict superset of the
     old behaviour, so this can only ever re-raise more, never less.
     """
-    cause = exc
-    seen = set()
-    while cause is not None and id(cause) not in seen:
-        if (isinstance(cause, PG_CONCURRENCY_EXCEPTIONS_TO_RETRY)
-                or (isinstance(cause, psycopg2.OperationalError)
-                    and cause.pgcode in PG_CONCURRENCY_ERRORS_TO_RETRY)):
-            raise exc
-        seen.add(id(cause))
-        cause = cause.__cause__ or cause.__context__
+    if is_concurrency_error(exc):
+        raise exc

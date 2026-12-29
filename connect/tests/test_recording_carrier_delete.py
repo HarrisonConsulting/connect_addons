@@ -4,6 +4,7 @@
 import base64
 import io
 import wave
+from itertools import groupby
 from unittest.mock import patch
 
 import requests
@@ -106,7 +107,7 @@ class TestRecordingCarrierDelete(TransactionCase):
         self.assertEqual(base64.b64decode(rec.recording_attachment), RIFF)
         self.assertTrue(self._attachment(rec).checksum)
         self.assertEqual(self.deleted, [rec.sid])
-        self.assertEqual(self.events[:3], ['download', 'commit', 'delete'])
+        self.assertEqual([event for event, _run in groupby(self.events)][:3], ['download', 'commit', 'delete'])
         self.assertTrue(rec.provider_deleted_at)
         self.assertFalse(rec.provider_delete_pending)
         self.assertFalse(rec.provider_delete_error)

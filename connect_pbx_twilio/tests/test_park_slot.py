@@ -152,6 +152,16 @@ class TestParkTwilio(TwilioTestCommon):
         self.assertTrue(urlsplit(self.http.call_args.args[1]).path.endswith('/Calls/%s.json' % sid))
         self.assertFalse(slot.call)
 
+    def test_the_caller_hanging_up_ends_an_agent_leg_that_just_answered(self):
+        """The agent answered, and the caller left before that was reported."""
+        slot = self._occupy(3)
+        sid = 'CA' + uuid4().hex
+        slot.write({'retrieve_leg_ref': sid, 'retrieving_user': self.agent.id})
+        self.http.side_effect = [response({'sid': sid, 'account_sid': self.account})]
+        self.env['connect.park_slot']._on_leg_status(self.caller_leg.sid, 'completed')
+        self.assertEqual(self._sent('Calls/%s.json' % sid)['Status'], 'completed')
+        self.assertFalse(slot.call)
+
     def test_retrieve_without_a_caller_id_sends_nothing(self):
         self._occupy(6)
         self.callerid.is_default = False

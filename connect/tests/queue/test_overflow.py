@@ -154,6 +154,18 @@ class TestOverflow(OverflowCase):
         self.assertEqual(join('OVF-leg-1'), 'agent_dropped')
         self.assertEqual(self.asked(), ['drop_loser'])
 
+    def test_room_reference_follows_the_room_the_caller_is_in(self):
+        """An earlier room's late end does not bring its reference back."""
+        for kind, leg, room_ref, known in (
+                ('room_started', 'OVF', 'room-1', 'room-1'),
+                ('participant_joined', 'OVF', 'room-2', 'room-2'),
+                ('participant_left', 'OVF-leg-1', 'room-1', 'room-2'),
+                ('room_started', 'OVF', 'room-3', 'room-3')):
+            self.task._on_room_event(PROVIDER, neutral.CarrierEvent(
+                kind=kind, leg_ref=leg, room_ref=room_ref,
+                room_name=self.task.conference_name))
+            self.assertEqual(self.task.conference_sid, known)
+
     def test_accepted_caller_does_not_overflow(self):
         self.assertTrue(self.offers[0]._accept())
         self.calls.clear()

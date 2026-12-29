@@ -101,7 +101,10 @@ class ConnectTask(models.Model):
 
     def _on_room_event(self, provider, event):
         self.ensure_one()
-        if event.room_ref and not self.conference_sid:
+        # A caller who holds again enters a new room under the same name.
+        if (event.room_ref and event.room_ref != self.conference_sid
+                and (not self.conference_sid
+                     or event.kind in ('room_started', 'participant_joined'))):
             self.write({'conference_sid': event.room_ref})
             _logger.info(
                 '[supervisor] event=task_conference_sid_captured '

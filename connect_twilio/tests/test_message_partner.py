@@ -84,6 +84,7 @@ class TestMessagePartner(TwilioTestCommon):
     def test_send_from_another_contact_keeps_that_contact(self):
         """A text sent from a job contact to a number someone else holds belongs to the job contact."""
         self.bob.phone = False
+        self.bob.flush_recordset()
         site = self.env['res.partner'].create({'name': 'Job site'})
         self.assertEqual(self.env['res.partner'].get_partner_by_number(self.shared_phone), self.ann)
         self.assertEqual(self._send_from(site).partner, site)
@@ -115,9 +116,12 @@ class TestMessagePartner(TwilioTestCommon):
 
     def test_whatsapp_send_from_contact_keeps_contact_when_number_shared(self):
         sender = self.env['connect.whatsapp_sender'].create({'number': self.line, 'status': 'ONLINE'})
+        template = self.env['connect.message_content_template'].with_context(skip_twilio_create=True).create({
+            'sid': 'HX' + '4' * 32, 'friendly_name': 'greeting', 'language': self.env.ref('base.lang_en').id,
+            'content_type': 'twilio/text', 'body': 'hi', 'status': 'approved'})
         self.next_sid = 'SM' + '2' * 32
         with patch.object(type(sender), '_whatsapp_capabilities', return_value={'message': True}):
             message = sender.send_whatsapp(
                 self.shared_phone, 'hi', res_model='res.partner',
-                res_id=self.ann.id, content_sid='HX' + '4' * 32)
+                res_id=self.ann.id, content_sid=template.sid)
         self.assertEqual(message.partner, self.ann)

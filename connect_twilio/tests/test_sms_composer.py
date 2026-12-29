@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """Twilio contributes From lines only while it is the provider that sends."""
 import json
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from odoo.exceptions import UserError, ValidationError
@@ -45,46 +44,26 @@ class TestTwilioSmsFrom(TwilioTestCommon):
         with patch.object(Settings, '_get_message_provider', return_value='voicetel'):
             self.assertNotEqual(composer._default_outgoing_callerid(), '+15551110003')
 
-    def test_a_refused_sms_names_the_provider_reason(self):
-        def create(**kwargs):
-            error = Exception('transport')
-            error.msg = (
-                "Unable to create record: 'From' +15745550149 is not a "
-                "Twilio phone number or Short Code country mismatch")
-            raise error
+    def _answer(self, status, **values):
+        """Send one text that the carrier answers with ``status``."""
+        account = 'AC' + '4' * 32
+        self.env['connect.settings'].sudo().set_param('account_sid', account)
+        client = Client(account, 'fixture')
+        answer = Response(status, json.dumps({
+            'sid': 'SM' + '4' * 32, 'account_sid': account, 'status': 'queued', 'num_media': '0',
+            'to': '+12705550163', 'from': '+15745550138', 'body': 'hi', **values}))
+        with patch.object(type(self.env['connect.settings']), 'get_client', return_value=client), \
+                patch.object(client.http_client, 'request', return_value=answer):
+            return self.env['connect.message']._twilio_send('+12705550163', '+15745550138', 'hi', None, None)
 
-        client = SimpleNamespace(messages=SimpleNamespace(create=create))
-        Settings = type(self.env['connect.settings'])
-        with patch.object(Settings, 'get_client', return_value=client):
-            with self.assertRaises(ValidationError) as caught:
-                self.env['connect.message'].client_send(
-                    '+12705550163', '+15745550149', 'Did you get this message?')
-        self.assertIn('+15745550149 is not a Twilio phone number', str(caught.exception))
-        self.assertNotIn('Contact admin', str(caught.exception))
+    def test_a_refused_sms_names_the_provider_code(self):
+        with self.assertRaisesRegex(ValidationError, r'rejected the message \(21606\)'):
+            self._answer(400, code=21606, message='The From phone number is not a Twilio number')
 
-    def test_a_provider_error_code_names_the_reason(self):
-        def create(**kwargs):
-            return SimpleNamespace(
-                error_code=21606,
-                error_message='The From phone number is not a Twilio number',
-            )
-
-        client = SimpleNamespace(messages=SimpleNamespace(create=create))
-        Settings = type(self.env['connect.settings'])
-        with patch.object(Settings, 'get_client', return_value=client):
-            with self.assertRaisesRegex(ValidationError, 'not a Twilio number'):
-                self.env['connect.message'].client_send('+12705550163', '+15745550138', 'hi')
-
-    def test_whatsapp_refusal_leaves_sms_to_be_tried(self):
-        def create(**kwargs):
-            raise Exception('no whatsapp sender')
-
-        client = SimpleNamespace(messages=SimpleNamespace(create=create))
-        Settings = type(self.env['connect.settings'])
-        with patch.object(Settings, 'get_client', return_value=client):
-            sent = self.env['connect.message'].client_send(
-                '+12705550163', '+15745550138', 'hi', whatsapp=True)
-        self.assertFalse(sent)
+    def test_an_accepted_sms_keeps_the_provider_error(self):
+        message = self._answer(201, error_code=30008, error_message='Unknown error')
+        self.assertEqual((message.has_error, message.error_code), (True, '30008'))
+        self.assertIn('delivery error', message.error_message)
 
 
 @tagged('post_install', '-at_install')

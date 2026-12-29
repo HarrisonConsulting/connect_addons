@@ -203,6 +203,7 @@ class TestTwilioContactGate(TwilioContactCommon):
 
     def whatsapp_window(self):
         """An online sender, and a message from the person within the last 24 hours."""
+        self.env.user.group_ids += self.env.ref('connect.group_user')
         self.env['connect.whatsapp_sender'].sudo().create({
             'number': LINE_A, 'sid': 'XE' + '1' * 32, 'status': 'ONLINE'})
         self.Message.receive({

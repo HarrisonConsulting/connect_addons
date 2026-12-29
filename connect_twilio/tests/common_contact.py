@@ -8,7 +8,6 @@ from unittest.mock import patch
 from twilio.http.http_client import TwilioHttpClient
 from twilio.http.response import Response
 
-from odoo.addons.connect.system_parameters import set_system_param
 from odoo.addons.connect.tests.common_contact import ContactCommon
 
 from ..models.message import CARRIER_OPTOUT_PARAM
@@ -29,8 +28,6 @@ class TwilioContactCommon(ContactCommon, TwilioTestCommon):
         # the Connect settings key; both carry the account.
         icp.set_param('connect_twilio.account_sid', SID)
         icp.set_param('connect.account_sid', SID)
-        set_system_param(self.env, 'connect.api_url', 'https://gate.example.org/')
-        self.env['connect.settings'].invalidate_model(['api_url'])
         settings = type(self.env['connect.settings'])
         twilio_param = settings._twilio_param
 

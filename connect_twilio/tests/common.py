@@ -4,6 +4,7 @@ from contextlib import nullcontext
 from unittest.mock import patch
 from uuid import uuid4
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.tests import TransactionCase, new_test_user
 from twilio.http.response import Response
 
@@ -41,6 +42,8 @@ class TwilioTestCommon(TransactionCase):
         # record the tests write to.
         cls.env['ir.config_parameter'].sudo().search(
             [('key', 'in', ['connect_twilio.region', 'connect_twilio.edge'])]).unlink()
+        set_system_param(cls.env, 'connect.api_url', 'https://calls.example.org/')
+        settings.invalidate_model(['api_url'])
         settings.set_param('twilio_signature_mode', 'token')
         settings.set_param('twilio_auto_sync', False)
         settings.search([], limit=1).write({'twilio_sms_ie_key': False, 'display_twilio_sms_ie_secret': False,

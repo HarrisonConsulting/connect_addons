@@ -570,8 +570,9 @@ class TestMessageMedia(TwilioTestCommon):
     def test_files_refused_by_the_kill_switch_name_the_reason(self):
         self._gated()
         self.env['ir.config_parameter'].sudo().set_param(KILL_SWITCH_PARAM, '1')
+        sms = self._stage(self._wizard()[0])
         _sender, _incoming, whatsapp = self._stage_whatsapp_file()
-        for msg, payload in (self._stage(self._wizard()[0]), whatsapp):
+        for msg, payload in (sms, whatsapp):
             self.assert_files_refused(msg, payload, 'kill_switch')
 
     def test_files_refused_by_an_opt_out_name_the_reason(self):

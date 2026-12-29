@@ -8,7 +8,7 @@ without a leading ``+``, and the record lookup must tolerate the same mismatch.
 import re
 
 from odoo.tests import tagged, new_test_user
-from odoo.tests.common import TransactionCase
+from odoo.tests.common import HttpCase, TransactionCase
 
 
 def _expression(dialplan_xml):
@@ -129,3 +129,50 @@ class TestInboundDidCallerName(TransactionCase):
         # caller name is injected.
         xml = self.number.generate_dialplan({})
         self.assertNotIn("effective_caller_id_name=", xml)
+
+
+@tagged("post_install", "-at_install", "connect_freeswitch", "inbound_did")
+class TestInboundCallerName(HttpCase):
+    """The name on the ringing phone, asked for as FreeSWITCH asks: with a token and no user."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.token = "caller-name-token-caller-name-token"
+        cls.env["connect.settings"].sudo().set_param("freeswitch_webhook_token", cls.token)
+        cls.main = cls.env["res.company"].search([], order="id", limit=1)
+        cls.main.country_id = cls.env.ref("base.us")
+        cls.env["connect.freeswitch.number"].create({"phone_number": "+12605550100"})
+        cls.env["res.partner"].create({"name": "Named Caller", "phone": "+12605550142"})
+
+    def _ring(self, caller, called="2605550100"):
+        reply = self.url_open("/freeswitch/xml", data={
+            "section": "dialplan", "Hunt-Context": "public", "Hunt-Destination-Number": "+1" + called,
+            "Caller-Caller-ID-Number": caller,
+        }, headers={"Authorization": "Bearer " + self.token})
+        self.assertEqual(reply.status_code, 200)
+        self.assertIn('name="did_1%s"' % called, reply.text)
+        return reply.text
+
+    def test_a_caller_is_named_however_the_number_is_written(self):
+        for caller in ("+12605550142", "12605550142", "2605550142"):
+            with self.subTest(caller=caller):
+                self.assertIn("Named Caller", self._ring(caller))
+
+    def test_a_number_several_people_hold(self):
+        people = self.env["res.partner"].create([
+            {"name": "Shared One", "phone": "+12605550143"}, {"name": "shared  one", "phone": "+12605550143"}])
+        self.assertIn("Shared One", self._ring("2605550143"))
+        people[1].name = "Shared Two"
+        text = self._ring("2605550143")
+        self.assertNotIn("Shared One", text)
+        self.assertNotIn("Shared Two", text)
+
+    def test_the_company_called_gives_the_country(self):
+        abroad = self.env["res.company"].create({"name": "Abroad", "country_id": self.env.ref("base.uk").id})
+        user = new_test_user(self.env, login="abroad-agent", company_id=abroad.id, company_ids=[(6, 0, abroad.ids)])
+        agent = self.env["connect.user"].with_context(no_twilio_create=True).create({"user": user.id})
+        self.env["connect.freeswitch.number"].create(
+            {"phone_number": "+12605550101", "destination": "user", "user": agent.id})
+        self.env["res.partner"].create({"name": "Named Abroad", "phone": "+442079460018"})
+        self.assertIn("Named Abroad", self._ring("02079460018", called="2605550101"))

@@ -168,6 +168,16 @@ class Partner(models.Model):
         return number
 
     @api.model
+    def _lookup_country(self):
+        """The country a number without a country code is looked up in.
+
+        The company in use decides. A machine request has no user and so may
+        have no company: the main company answers for it.
+        """
+        main = self.env['res.company'].sudo().search([], order='id', limit=1)
+        return (self.env.company.sudo().country_id or main.country_id).code
+
+    @api.model
     def _search_partners_by_number(self, number):
         """Contacts whose phone or mobile is this number. Empty when number is blank."""
         if not number:
@@ -175,7 +185,7 @@ class Partner(models.Model):
         operation = self.env['connect.settings'].get_param('number_search_operation') or '='
         found = self.sudo().search([('phone_mobile_search', operation, number)])
         if not found:
-            normalized = format_number(self, number, self.env.company.country_id.code)
+            normalized = format_number(self, number, self._lookup_country())
             if normalized and normalized != number:
                 found = self.sudo().search([('phone_mobile_search', operation, normalized)])
             if not found and normalized and 'phone_sanitized' in self._fields:

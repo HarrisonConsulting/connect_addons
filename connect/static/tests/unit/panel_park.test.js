@@ -81,7 +81,8 @@ test("choosing a slot parks the call and ends it", async () => {
     await animationFrame()
     expect(calls).toEqual([["park_call", [{provider: FAKE, channel_sid: CALL_SID, slot: 2}]]])
     expect(phone.state.inCall).toBe(false)
-    call.disconnect()
+    // The browser's own leg hangs up; nothing waits on the carrier to drop it.
+    expect(phone.state.phone_status).toBe(phone.status.ended)
 })
 
 test("a refused park keeps the call up and says why", async () => {

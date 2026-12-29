@@ -744,8 +744,6 @@ export class Phone extends Component {
                     }
                 } else if (event === 'tbcTransfer') {
                     // The server transfers the call through the provider; nothing to do here
-                } else if (event === 'tbcPark') {
-                    // The tab that owns the session ends its leg, which ends ours
                 } else if (event === 'tbcHold') {
                     // Sync hold state from another tab (display only, no transport call)
                     self.state.isOnHold = params.isOnHold
@@ -2409,10 +2407,11 @@ export class Phone extends Component {
         // The person asked for this, so it is said whatever the call popup setting.
         this.notification.add(_t("Parked on slot %s", slot.slot), {type: 'success'})
         this.audioNotification.play('park')
-        this.bc.postMessage({event: "tbcPark", params: {slot: slot.slot}})
-        // If the leg dropped during the wait, the panel may be on another call by now.
+        // The caller now waits in the slot, so this leg hangs up as the End
+        // Call button does, and the other tabs end with it. If the leg dropped
+        // during the wait, the panel may be on another call by now.
         if (this.session === call) {
-            this.endCall()
+            await this._onClickEndCall()
         }
     }
 

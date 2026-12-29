@@ -10,8 +10,8 @@ QUEUES = (
 
 ANSWERS = {
     'phone_line': (
-        'build', 'It has a phone of its own. Carry its lines in the shared phone first: the buttons '
-                 'below work only there.', 'medium'),
+        'build', 'It has a phone of its own, and recording works there. The other buttons below need '
+                 'its lines in the shared phone first.', 'medium'),
     'amd': (
         'cannot', 'It hears the beep of an answering machine. On its own it cannot say that a person '
                   'answered: that takes an add-on.'),

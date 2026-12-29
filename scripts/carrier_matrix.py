@@ -24,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WORDS = {
     'works': 'Yes', 'proof': 'Needs a live call', 'build': 'To build',
-    'cannot': 'Cannot', 'not_needed': 'Not needed', 'not_studied': 'Not studied',
+    'cannot': 'Cannot', 'not_needed': 'Yes', 'not_studied': 'Not studied',
     'unanswered': 'No answer',
 }
 WEIGHT = {'small': 1, 'medium': 3, 'large': 9}

@@ -447,11 +447,26 @@ class TestMessageWebhook(MessageWebhookCase):
             self._text('START', OptOutType='START')
         self.assertEqual(consent.search(domain).decision, 'opt-in')
 
-    def _sent_at(self, after):
-        """Twilio's answer to when a text was sent, counted from now."""
+    def _sent_at(self, after, stop=timedelta()):
+        """Twilio's answer to when each text was sent, counted from now. A stored text is the STOP."""
+        now = datetime.now(timezone.utc)
+
+        def text(sid):
+            stored = self.messages.sudo().search_count([('message_sid', '=', sid), ('body', '=ilike', 'stop')])
+            message = MagicMock()
+            message.fetch.return_value.date_created = now + (stop if stored else after)
+            return message
         client = MagicMock()
-        client.messages.return_value.fetch.return_value.date_created = datetime.now(timezone.utc) + after
+        client.messages.side_effect = text
         return patch.object(type(self.env['connect.settings']), 'get_client', return_value=client)
+
+    def test_a_start_sent_after_a_stop_that_arrived_late_stands(self):
+        consent = self.env['connect.twilio.messaging.consent'].sudo()
+        domain = [('account_sid', '=', self.account), ('recipient', '=', CUSTOMER), ('sender', '=', LINE)]
+        self._text('Stop')
+        with self._sent_at(timedelta(seconds=-20), stop=timedelta(seconds=-60)):
+            self._text('START', OptOutType='START')
+        self.assertEqual(consent.search(domain).decision, 'opt-in')
 
     def test_a_start_that_arrives_after_a_newer_stop_does_not_undo_it(self):
         consent = self.env['connect.twilio.messaging.consent'].sudo()

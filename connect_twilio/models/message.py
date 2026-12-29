@@ -1,6 +1,6 @@
 import ast
 import logging
-from datetime import timedelta, timezone
+from datetime import timedelta
 
 from markupsafe import Markup
 from twilio.twiml.messaging_response import MessagingResponse
@@ -209,8 +209,11 @@ class ConnectMessage(models.Model):
         if not stops:
             return False
         try:
-            sent = request('message', self.env['connect.settings'].sudo().get_client().messages(sid).fetch).date_created
-            return sent.astimezone(timezone.utc).replace(tzinfo=None) < max(stops.mapped('twilio_received_at'))
+            client = self.env['connect.settings'].sudo().get_client()
+            # Either text may arrive late, so compare when each was sent.
+            sent, *others = [request('message', client.messages(key).fetch).date_created
+                             for key in [sid, *stops.mapped('message_sid')]]
+            return sent <= max(others)
         except Exception as exc:
             _logger.warning('Twilio message %s: its time is unknown (%s), so the earlier STOP stands',
                             sid, type(exc).__name__)

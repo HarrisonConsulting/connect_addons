@@ -409,9 +409,12 @@ class Domain(models.Model):
                 or len(employee) != 1 or not employee.client_enabled or not employee.user.active
                 or not employee.username or not employee.domain):
             raise ValidationError('WhatsApp calling is unavailable on this device.')
-        sender = self.env['connect.whatsapp_sender'].get_default_sender(employee)
-        if not sender or not sender._whatsapp_capabilities().get('call'):
-            raise ValidationError('Select an online WhatsApp sender.')
+        # The employee's own access decides, also when the signed request runs as the webhook user.
+        try:
+            usable = self.env['connect.user'].with_user(employee.user)._get_usable_whatsapp_sender('call')
+        except UserError:
+            raise ValidationError('Select an online WhatsApp sender.') from None
+        sender = self.env['connect.whatsapp_sender'].browse(usable.id)
         self.env['connect.twilio.whatsapp.permission']._require_grant(sender.number, number)
         return sender
 
@@ -449,6 +452,7 @@ class Domain(models.Model):
                 options.update(record='record-from-answer',
                                recording_status_callback_event='completed absent',
                                recording_status_callback=callback_url(self.env, 'recordingstatus') + RETRY)
-            return dial_whatsapp(self.env, sender, number, callback_url(self.env, 'callstatus'), **options)
+            return dial_whatsapp(
+                self.env, sender, number, callback_url(self.env, 'callstatus'), request=request, **options)
         except ValidationError:
             return denied

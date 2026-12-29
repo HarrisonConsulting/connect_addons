@@ -56,12 +56,33 @@ class TestLiveMediaTwiml(TwilioTestCommon):
             {'Caller': 'client:' + self.identity, 'CallSid': self.channel.sid}))
 
     def _whatsapp(self, caller='client:'):
-        sender = type('Sender', (), {'number': '+15550007777'})()
-        with patch.object(type(self.env['connect.user']), '_get_usable_whatsapp_sender',
-                          lambda *args, **kwargs: sender):
-            return str(self.domain.originate_whatsapp_call(
-                '+15550006666',
-                {'Caller': caller + self.identity, 'CallSid': self.channel.sid}))
+        caller, number = caller + self.identity, '+15550006666'
+        sender = self._whatsapp_line(number)
+        return str(self.domain.with_user(self.env.ref('connect.user_connect_webhook')).originate_whatsapp_call(
+            number, {'AccountSid': self.account, 'Caller': caller, 'From': caller, 'To': 'whatsapp:' + number,
+                     'ConnectWaSender': sender.number, 'CallSid': self.channel.sid}))
+
+    def _whatsapp_line(self, customer):
+        """A sender the employee may call CUSTOMER from."""
+        if not getattr(self, '_wa_sender', None):
+            self.account = 'AC' + '5' * 32
+            settings = self.env['connect.settings'].sudo()
+            for name, value in (('account_sid', self.account), ('auth_token', 'fixture'),
+                                ('twilio_verify_requests', True), ('twilio_browser_whatsapp', True)):
+                settings.set_param(name, value)
+            self.pbx_user.user.group_ids += self.env.ref('connect.group_user')
+            self.pbx_user.with_context(no_twilio_create=True).originate_provider = 'twilio'
+            application = self.env['connect.twilio.twiml'].with_context(install_mode=True).create({
+                'name': 'Live media WhatsApp', 'sid': 'AP' + '5' * 32})
+            senders = self.env['connect.whatsapp_sender']
+            senders.search([]).write({'no_sync': True, 'is_default': False})
+            self._wa_sender = senders.create({
+                'number': '+15550007777', 'sid': 'XE' + '5' * 32, 'status': 'ONLINE', 'is_default': True,
+                'voice_application': application.id})
+            self.env['connect.twilio.whatsapp.permission'].sudo().create({
+                'account_sid': self.account, 'sender': self._wa_sender.number, 'recipient': customer,
+                'message_sid': 'SM' + '5' * 32, 'sender_sid': self._wa_sender.sid, 'decision': 'accepted'})
+        return self._wa_sender
 
     def _ring_group(self):
         if not getattr(self, '_callflow', None):

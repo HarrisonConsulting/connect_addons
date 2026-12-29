@@ -142,3 +142,4 @@ from . import test_message_webhook
 from . import test_job_race
 from . import test_stop_gate
 from . import test_received_picture
+from . import test_whatsapp_dial

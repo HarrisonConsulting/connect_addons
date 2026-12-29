@@ -19,6 +19,10 @@ class CalloutLog(models.Model):
     message = fields.Text(required=True, help="Log message text.")
 
 
+class PromptMissing(Exception):
+    """Something the contact is owed on this call cannot be played, so the call is not placed."""
+
+
 class CallOutChoice(models.Model):
     _name = 'connect.callout_choice'
     _description = 'Callout Choice'
@@ -283,6 +287,20 @@ class CallOut(models.Model):
         })
         self.sudo().create_log_message(
             'Number {} not called: {}'.format(number, decision.get('user_message') or decision.get('code')))
+        return False
+
+    def _hold_contact(self, contact, number, reason):
+        """Leave a contact due whose call cannot say what it owes the person.
+
+        The next sweep tries again. With no call in flight nothing starts one,
+        so the campaign pauses until someone runs it.
+        """
+        contact.error_message = reason[:255]
+        self.sudo().create_log_message(
+            'Number {} not called: {} The contact stays due.'.format(number, reason))
+        if not self._in_flight_contacts():
+            self.status = 'paused'
+            self.sudo().create_log_message('Campaign paused. Check its audio, then run it again.')
         return False
 
     @api.model

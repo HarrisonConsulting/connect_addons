@@ -12,6 +12,7 @@ from twilio.twiml.voice_response import Gather, VoiceResponse
 
 from odoo import api, fields, models
 
+from odoo.addons.connect.models.callout.callout import PromptMissing
 from odoo.addons.connect.models.settings import strip_number, debug
 from odoo.addons.connect.tools.contact_contract import ContactRefused
 
@@ -52,6 +53,9 @@ class CallOut(models.Model):
 
         on_callout_status still fires on Twilio CallStatus events in both
         modes and drives the campaign dialer.
+
+        Raises PromptMissing when a disclosure, a notice or the message
+        cannot be played: such a call is not placed.
         """
         self.ensure_one()
         response = VoiceResponse()
@@ -94,6 +98,10 @@ class CallOut(models.Model):
         # Check if it has a test number.
         if self.test_to:
             number = self.test_to
+        try:
+            twiml = self.render()
+        except PromptMissing as missing:
+            return self._hold_contact(contact, number, str(missing))
         gate = self.env['connect.contact.gate']
         try:
             with gate._ai_call_admission(
@@ -104,7 +112,7 @@ class CallOut(models.Model):
                     return self._block_contact(contact, number, decision)
                 call = client.calls.create(
                     timeout=self.dial_timeout,
-                    twiml=self.render(),
+                    twiml=twiml,
                     to=number,
                     from_=callerId,
                     status_callback=status_url,

@@ -5,9 +5,11 @@ max_concurrent_calls throttling.
 
 from contextlib import contextmanager
 from unittest.mock import patch, MagicMock
-from xml.sax.saxutils import escape
+
+from twilio.twiml.voice_response import VoiceResponse
 
 from odoo.tests import TransactionCase, tagged
+from odoo.tools import mute_logger
 
 from odoo.addons.connect_pbx.models.audio import UtteranceConflict
 from odoo.addons.connect_twilio.tests.campaign.test_callout_battle import admit_every_contact
@@ -112,15 +114,86 @@ class TestCalloutAudioIntegration(TransactionCase):
             client.calls.create.call_count, 2,
             'First sweep must not exceed max_concurrent_calls.')
 
-    def test_a_campaign_audio_another_call_is_storing_is_said(self):
-        """The sweep may have placed calls, so it does not start over."""
+    def _contacts(self, campaign, count):
+        return self.env['connect.callout_contact'].create([
+            {'callout': campaign.id, 'phone_number': f'+155599901{i:02d}', 'dial_attempts': 1} for i in range(count)])
+
+    def _dialled(self, client):
+        return ['+' + call.kwargs['to'] for call in client.calls.create.call_args_list]
+
+    @contextmanager
+    def _unplayable(self, *audios, after=0):
+        """AUDIOS do not play once they have played AFTER times: another call is storing them."""
+        play, left = type(self.env['connect.audio']).play_on, [after]
+
+        def play_on(this, response, **kw):
+            if this in audios:
+                if not left[0]:
+                    raise UtteranceConflict('stored meanwhile')
+                left[0] -= 1
+            return play(this, response, **kw)
+
+        with patch.object(type(self.env['connect.audio']), 'play_on', play_on), \
+                mute_logger('odoo.addons.connect_pbx.models.campaign_prompts',
+                            'odoo.addons.connect_pbx_twilio.models.callout'):
+            yield
+
+    def _disclosure(self, campaign):
+        """The stored audio of the AI disclosure."""
+        self.env['connect.audio'].play_ai_disclosure(VoiceResponse(), campaign._ai_company())
+        return self.env['connect.audio'].sudo().search(
+            [('system_key', '=', 'system.ai_disclosure.%s' % campaign._ai_company().id)])
+
+    def test_a_call_that_cannot_say_what_it_owes_is_not_placed(self):
+        notice = self.env['connect.audio'].resolve_qa_recording_notice()
+        for owed, values in (
+                (self._disclosure(self._make_campaign()), {}), (notice, {}), (self.prompt, {}),
+                (self.closing, {'message_audio_id': False, 'gather_input': False})):
+            with self.subTest(owed=owed.name):
+                campaign = self._make_campaign(**values)
+                contact = self._contacts(campaign, 1)
+                with self._mock_twilio() as client:
+                    with self._unplayable(owed):
+                        campaign.run()
+                    client.calls.create.assert_not_called()
+                    self.assertEqual((contact.status, contact.current_attempt, contact.call_sid), ('queued', 0, False))
+                    self.assertIn('cannot be played', contact.error_message)
+                    self.assertEqual(campaign.status, 'paused')
+                    self.assertEqual(campaign.get_next_contact(), contact)
+                    campaign.run()
+                    client.calls.create.assert_called_once()
+                self.assertEqual((campaign.status, contact.current_attempt), ('running', 1))
+
+    def test_a_held_contact_waits_for_the_next_sweep_and_nobody_is_dialled_twice(self):
+        campaign = self._make_campaign(max_concurrent_calls=2)
+        disclosure = self._disclosure(campaign)
+        first, second = self._contacts(campaign, 2)
+        with self._mock_twilio() as client:
+            with self._unplayable(disclosure, after=1):
+                campaign.run()
+            self.assertEqual(self._dialled(client), [first.phone_number])
+            self.assertEqual((second.current_attempt, campaign.status), (0, 'running'))
+            self.env['connect.callout'].on_callout_status({'CallSid': first.call_sid, 'CallStatus': 'completed'})
+            self.assertEqual(self._dialled(client), [first.phone_number, second.phone_number])
+        self.assertEqual((first.current_attempt, second.current_attempt), (1, 1))
+
+    def test_an_empty_message_is_not_a_message(self):
         campaign = self._make_campaign()
-        notice = self.env['connect.audio'].sudo().resolve_qa_recording_notice()
-        with patch.object(type(notice), 'play_on', side_effect=UtteranceConflict('stored meanwhile')):
-            spoken = str(campaign.render())
-        for text in (campaign._ai_company()._connect_ai_disclosure(), notice.static_text,
-                     self.prompt.static_text, self.closing.static_text):
-            self.assertIn(escape(text), spoken)
+        contact = self._contacts(campaign, 1)
+        self.prompt.write({'static_text': '{caller_id_number}', 'is_dynamic': True,
+                           'model_id': self.env['ir.model']._get_id('connect.callout')})
+        with self._mock_twilio() as client, mute_logger('odoo.addons.connect_pbx.models.campaign_prompts'):
+            campaign.run()
+        client.calls.create.assert_not_called()
+        self.assertFalse(contact.current_attempt)
+
+    def test_a_connected_contact_hears_the_closing_spoken(self):
+        campaign = self._make_campaign(gather_input=True)
+        contact = self._contacts(campaign, 1)
+        contact.call_sid = 'CA_CONNECTED'
+        with self._unplayable(self.closing):
+            answer = str(self.env['connect.callout'].on_callout_action({'CallSid': 'CA_CONNECTED', 'Digits': '1'}))
+        self.assertLess(answer.index('Thanks'), answer.index('<Hangup'))
 
     def test_the_contact_hears_the_message_and_the_closing(self):
         spoken = str(self._make_campaign(gather_input=False).render())

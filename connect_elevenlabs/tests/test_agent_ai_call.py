@@ -2,6 +2,7 @@
 from datetime import datetime
 from unittest.mock import patch
 
+from odoo.exceptions import UserError
 from odoo.tests import tagged
 
 from .common import ElevenLabsTestCase
@@ -66,6 +67,21 @@ class TestAgentAiCall(ElevenLabsTestCase):
         call = self._create_test_call(direction='incoming', create_channel=True)
         twiml = self.render(call)
         self.assertTrue(twiml.split('<Response>', 1)[-1].lstrip().startswith('<Connect>'))
+
+    def test_a_disclosure_whose_audio_fails_is_spoken(self):
+        call = self._create_test_call(direction='incoming', create_channel=True)
+        with patch.object(type(self.env['connect.audio']), 'play_on', side_effect=UserError('no audio')):
+            twiml = self.render(call)
+        self.assertLess(twiml.index(self.env.company._connect_ai_disclosure()), twiml.index('<Connect>'))
+
+    def test_a_call_whose_disclosure_cannot_be_given_ends_politely(self):
+        call = self._create_test_call(direction='incoming', create_channel=True)
+        with patch.object(type(self.env['res.company']), '_connect_ai_disclosure', return_value=''), \
+                self.assertLogs('odoo.addons.connect_elevenlabs.models.agent', 'ERROR'):
+            twiml = self.render(call)
+        self.assertNotIn('<Connect>', twiml)
+        self.assertLess(twiml.index('Goodbye'), twiml.index('<Hangup'))
+        self.assertFalse(call.ai_disclosed_at)
 
     def test_removed_paths_are_gone(self):
         self.assertNotIn('connect.elevenlabs_phone_registration', self.env)

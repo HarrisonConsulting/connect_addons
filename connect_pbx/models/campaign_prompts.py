@@ -5,6 +5,7 @@ contact hears before its message."""
 import logging
 
 from odoo import api, fields, models
+from odoo.addons.connect.models.callout.callout import PromptMissing
 from odoo.addons.connect.models.settings import debug
 
 from .audio_referrer_mixin import SELECTABLE_AUDIO_STATES
@@ -73,20 +74,39 @@ class CallOut(models.Model):
         debug(self, 'Saying prompt message for CallOut {}'.format(self.name))
         if not self.message_audio_id:
             return
+        self._play_owed(self.message_audio_id, gather, 'campaign message')
+
+    def _play_owed(self, audio, response, what):
+        """Play AUDIO, which the contact must hear, or raise PromptMissing naming WHAT."""
+        self.env.flush_all()
         try:
-            self.message_audio_id.play_or_say(gather, record=self)
-        except Exception as e:
-            logger.error('Audio render failed for callout %s prompt: %s', self.id, e)
+            with self.env.cr.savepoint():
+                played = audio.play_on(response, record=self)
+                if not (played.file or played.filename or (played.rendered_text or '').strip()):
+                    raise ValueError('nothing to play')
+        except Exception as error:
+            # Not replayed: the sweep may have placed calls already.
+            logger.error('Callout %s: the %s cannot be played (%s)', self.id, what, type(error).__name__)
+            raise PromptMissing('The %s cannot be played.' % what) from error
 
     def get_closing_message(self, response):
-        """Play closing_audio_id before hangup. No-op when unset."""
+        """Play closing_audio_id before hangup, or say its text. No-op when unset.
+
+        Without a prompt or a keypress to wait for, it is all the contact hears.
+        """
         debug(self, 'Saying closing message for CallOut {}'.format(self.name))
         if not self.closing_audio_id:
             return
+        if not (self.message_audio_id or self.gather_input):
+            self._play_owed(self.closing_audio_id, response, 'campaign message')
+            return
+        self.env.flush_all()
         try:
-            self.closing_audio_id.play_or_say(response, record=self)
+            with self.env.cr.savepoint():
+                self.closing_audio_id.play_on(response, record=self)
         except Exception as e:
             logger.error('Audio render failed for callout %s closing: %s', self.id, e)
+            self.closing_audio_id.say_on(response, record=self)
 
     def _has_closing_prompt(self):
         return bool(self.closing_audio_id)

@@ -11,6 +11,7 @@ from elevenlabs.core.api_error import ApiError
 from elevenlabs.types import AgentPlatformSettingsRequestModel, ConversationalConfig
 from odoo import _, api, fields, models, tools
 from odoo.addons.connect.models.settings import HTTP_API_TIMEOUT, debug
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 from odoo.addons.connect_twilio.models.twiml import pretty_xml
 from odoo.exceptions import UserError, ValidationError
 from pydantic.warnings import PydanticDeprecatedSince20
@@ -830,7 +831,8 @@ class ElevenlabsAgent(models.Model):
     def _ai_preroll(self, response, call, request):
         """Say the disclosure into ``response`` when the call needs it.
 
-        Returns False when an outgoing call is refused by the contact gate.
+        Returns False when the call must end: the contact gate refuses an
+        outgoing one, or the disclosure cannot be given.
         """
         company = self.env.company
         if call:
@@ -853,7 +855,14 @@ class ElevenlabsAgent(models.Model):
             consent = consent.browse(decision["consent_id"])
         elif not company.connect_ai_disclose_inbound:
             return True
-        text = self.env["connect.audio"].play_ai_disclosure(response, company)
+        try:
+            text = self.env["connect.audio"].play_ai_disclosure(response, company)
+        except Exception as error:
+            reraise_if_concurrency_retry(error)
+            logger.error("The AI disclosure of company %s cannot be given (%s); ending the call",
+                         company.id, type(error).__name__)
+            response.say("We are sorry, we cannot continue this call. Goodbye.")
+            return False
         if call:
             call._record_ai_disclosure(text, consent, decision["category"] if outgoing else None)
         return True

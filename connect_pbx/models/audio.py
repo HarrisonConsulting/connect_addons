@@ -1879,14 +1879,18 @@ class Audio(models.Model):
         return rec.sudo()
 
     @api.model
-    def play_ai_disclosure(self, response, company):
+    def play_ai_disclosure(self, response, company, speak=True):
         """Say ``company``'s AI disclosure into ``response`` and return its text.
 
         The disclosure is one cached audio per company, kept in step with the
         company's text. When the audio cannot be played the text is said
-        with <Say>; the disclosure is never skipped.
+        with <Say>, or, without ``speak``, the error is the caller's. The
+        disclosure is never skipped: a company without one is an error too.
         """
         text = company._connect_ai_disclosure()
+        if not text:
+            raise ValidationError('The company has no AI call disclosure.')
+        self.env.flush_all()
         key = 'system.ai_disclosure.%s' % company.id
         Audio = self.sudo()
         audio = Audio.with_context(active_test=False).search([('system_key', '=', key)], limit=1)
@@ -1907,6 +1911,8 @@ class Audio(models.Model):
             for verb in played.verbs:
                 response.append(verb)
         except Exception as error:
+            if not speak:
+                raise
             logger.warning('AI disclosure audio for company %s could not be played (%s); saying it.',
                            company.id, error)
             response.say(text, voice=DEFAULT_TWILIO_VOICE)
@@ -1941,15 +1947,16 @@ class Audio(models.Model):
             response.say(processed, voice=voice_name)
         return utterance
 
-    def play_or_say(self, response, record=None):
-        """Play the audio, or say its text while another transaction is storing it.
-
-        For a caller that cannot start over.
-        """
+    def say_on(self, response, record=None):
+        """Say the audio's text in the default voice, for when the audio itself does not play."""
+        self.ensure_one()
         try:
-            self.play_on(response, record=record)
-        except UtteranceConflict:
-            response.say(self._resolve_template(record), voice=DEFAULT_TWILIO_VOICE)
+            text = self._resolve_template(record)
+        except Exception as error:
+            logger.warning('Audio %s has no text to say instead (%s)', self.id, type(error).__name__)
+            return
+        if text:
+            response.say(text, voice=DEFAULT_TWILIO_VOICE)
 
     def get_play_url(self, record=None):
         """Return an absolute URL a carrier can fetch to play this audio.

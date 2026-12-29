@@ -165,10 +165,12 @@ class ParkCase(ConnectTestCase):
         self.park = MagicMock()
         self.retrieve = MagicMock(return_value='LEG-retrieve')
         self.leg_state = MagicMock(return_value=None)
+        self.end_leg = MagicMock()
         self.carrier_patchers = {}
         for name, double in (('_carrier_park_call_fake', self.park),
                              ('_carrier_retrieve_call_fake', self.retrieve),
-                             ('_carrier_leg_state_fake', self.leg_state)):
+                             ('_carrier_leg_state_fake', self.leg_state),
+                             ('_carrier_end_leg_fake', self.end_leg)):
             patcher = patch.object(Carrier, name, double, create=True)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -328,6 +330,20 @@ class TestUnparkCall(ParkCase):
     def test_the_parked_caller_hanging_up_frees_the_slot(self):
         self.env['connect.channel'].process_channel_event(
             {'sid': self.caller_leg.sid, 'status': 'completed'})
+        self.assertFalse(self.slot.call)
+        self.end_leg.assert_not_called()
+
+    def test_the_caller_hanging_up_ends_the_ringing_leg(self):
+        self._unpark()
+        self.Slot._on_leg_status(self.caller_leg.sid, 'completed')
+        self.end_leg.assert_called_once_with('LEG-retrieve')
+        self.assertFalse(self.slot.call)
+
+    def test_a_refused_hang_up_still_frees_the_slot(self):
+        self._unpark()
+        self.end_leg.side_effect = Exception('carrier down')
+        with self.assertLogs('odoo.addons.connect_pbx.models.park_slot', level='WARNING'):
+            self.Slot._on_leg_status(self.caller_leg.sid, 'completed')
         self.assertFalse(self.slot.call)
 
 

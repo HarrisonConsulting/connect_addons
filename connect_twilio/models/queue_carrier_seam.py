@@ -242,26 +242,26 @@ class ConnectCarrier(models.AbstractModel):
         return dispatcher._dial_agent_standard(reservation)
 
     @api.model
-    def _carrier_cancel_leg_twilio(self, reservation, channels):
-        """End each live agent leg: `completed` ends an answered leg, and
-        Twilio refuses it on a ringing one, which `canceled` ends."""
+    def _carrier_end_leg_twilio(self, leg_ref):
+        """`completed` ends an answered leg, and Twilio refuses it on a
+        ringing one, which `canceled` ends."""
+        leg = self.env['connect.settings'].get_client().calls(leg_ref)
         try:
-            client = self.env['connect.settings'].get_client()
+            leg.update(status='completed')
         except Exception:
-            _logger.exception(
-                '[reservation] event=cancel_legs_no_client reservation_id=%s',
-                reservation.id)
-            return
+            leg.update(status='canceled')
+
+    @api.model
+    def _carrier_cancel_leg_twilio(self, reservation, channels):
+        """End each live agent leg."""
         for ch in channels:
             try:
-                client.calls(ch.sid).update(status='completed')
+                self._carrier_end_leg_twilio(ch.sid)
             except Exception:
-                try:
-                    client.calls(ch.sid).update(status='canceled')
-                except Exception:
-                    _logger.warning(
-                        '[reservation] event=cancel_leg_failed '
-                        'reservation_id=%s sid=%s', reservation.id, ch.sid)
+                _logger.warning(
+                    '[reservation] event=cancel_leg_failed '
+                    'reservation_id=%s sid=%s', reservation.id, ch.sid,
+                    exc_info=True)
 
     @api.model
     def _carrier_bridge_winner_twilio(self, task, leg_ref, room_ref):

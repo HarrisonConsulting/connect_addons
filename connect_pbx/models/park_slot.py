@@ -292,6 +292,21 @@ class ParkSlot(models.Model):
             'rang_back': False,
         })
 
+    def _end_retrieve_leg(self):
+        """Stop ringing the agent: the caller they would join is gone."""
+        self.ensure_one()
+        if not self.retrieve_leg_ref:
+            return
+        Carrier = self.env['connect.carrier'].sudo()
+        try:
+            provider = self._carrier_provider()
+            if Carrier.carrier_capabilities(provider).get('end_leg'):
+                Carrier._carrier_call('end_leg', provider, self.retrieve_leg_ref)
+        except Exception as e:
+            reraise_if_concurrency_retry(e)
+            logger.warning('park_slot: could not end the retrieve leg %s of slot %s: %s',
+                           self.retrieve_leg_ref, self.name, e)
+
     @api.model
     def _on_leg_status(self, sid, status):
         """Follow a carrier leg a slot names: the parked caller or the retrieving agent."""
@@ -301,7 +316,8 @@ class ParkSlot(models.Model):
                 ('call', '!=', False), '|',
                 ('caller_channel_sid', '=', sid), ('retrieve_leg_ref', '=', sid)]):
             if sid == slot.caller_channel_sid and status in CALL_END_STATUSES:
-                slot._clear_slot()  # the parked caller hung up
+                slot._end_retrieve_leg()  # the parked caller hung up
+                slot._clear_slot()
             elif sid == slot.retrieve_leg_ref and status == 'in-progress':
                 slot._clear_slot()  # an agent picked it up
             elif sid == slot.retrieve_leg_ref and status in CALL_END_STATUSES:

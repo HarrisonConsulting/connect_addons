@@ -30,12 +30,14 @@ from odoo.exceptions import UserError
 #   retrieve_call(slot, connect_user, caller_id) -> leg_ref
 #       rings `connect_user` into the room of `slot` and returns the new leg's
 #       carrier reference
+#   end_leg(leg_ref)
+#       ends leg `leg_ref`, ringing or answered
 CARRIER_ACTIONS = (
     'hold_loop', 'offer_leg', 'cancel_leg', 'bridge_winner', 'drop_loser',
     'redirect_leg', 'leg_state',
     'supervise_listen', 'supervise_whisper', 'supervise_barge', 'unsupervise',
     'originate_callback', 'campaign_originate',
-    'park_call', 'retrieve_call',
+    'park_call', 'retrieve_call', 'end_leg',
 )
 
 # What a carrier's programs and transport carry:

@@ -149,7 +149,7 @@ class Call(models.Model):
             )
             if not heard:
                 wanted = self.env['connect.settings'].sudo().get_param('voicetel_voicemail_announce')
-                announce = 'queue' if wanted and call.voicemail_duration else False
+                announce = bool(wanted and call.voicemail_duration)
                 call._on_voicemail_arrival(params.get('RecordingSid'), announce=announce)
         return True
 

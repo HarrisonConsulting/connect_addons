@@ -12,3 +12,4 @@ from . import test_conversation_previews
 from . import test_voicemail_kanban
 from . import test_contact_backfill
 from . import test_phase4_whisper
+from . import test_job_race

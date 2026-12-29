@@ -81,7 +81,7 @@ class TestVoicemail(TransactionCase):
 
     def test_a_voicemail_is_announced_only_when_asked_and_not_empty(self):
         settings = self.env['connect.settings'].sudo()
-        for asked, seconds, announce in ((False, '3', False), (True, '3', 'queue'), (True, '0', False)):
+        for asked, seconds, announce in ((False, '3', False), (True, '3', True), (True, '0', False)):
             sid = 'CA-voicemail-%s-%s' % (asked, seconds)
             settings.set_param('voicetel_voicemail_announce', asked)
             call = self.env['connect.call'].create({

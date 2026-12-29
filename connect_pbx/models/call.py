@@ -19,6 +19,7 @@ from odoo import Command, api, fields, models
 from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import HTTP_DOWNLOAD_TIMEOUT
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 
 _logger = logging.getLogger(__name__)
 
@@ -122,7 +123,7 @@ class Call(models.Model):
             vals['voicemail_assignee_ids'] = [Command.set(self.called_users.ids)]
         return vals
 
-    def _on_voicemail_arrival(self, recording_sid=False, *, announce='now'):
+    def _on_voicemail_arrival(self, recording_sid=False, *, announce=True):
         super()._on_voicemail_arrival(recording_sid, announce=announce)
         self.ensure_one()
         vals = self._voicemail_queue_vals(recording_sid, self._first_voicemail_stage())
@@ -130,15 +131,17 @@ class Call(models.Model):
             vals['status'] = 'voicemail'
         if vals:
             self.write(vals)
-        steps = [('_store_voicemail_if_configured', {})]
+        steps = ['_store_voicemail_if_configured']
         if announce:
-            steps = [('_notify_voicemail_new', {}), *steps,
-                     ('_send_voicemail_email', {'queue': announce == 'queue'})]
-        for step, options in steps:
+            steps = ['_notify_voicemail_new', *steps, '_send_voicemail_email']
+        for step in steps:
             try:
                 with self.env.cr.savepoint():
-                    getattr(self, step)(**options)
-            except Exception:
+                    getattr(self, step)()
+            except Exception as error:
+                # A step lost to a concurrent write comes back when the callback is
+                # replayed. Nothing has left yet: every message waits for the commit.
+                reraise_if_concurrency_retry(error)
                 _logger.exception('Voicemail %s failed for call %s', step, self.id)
 
     def _store_voicemail_if_configured(self):
@@ -230,10 +233,11 @@ class Call(models.Model):
             return '/web/content/{}?download=false'.format(self.voicemail_attachment_id.id)
         return self.voicemail_url
 
-    def _send_voicemail_email(self, queue=False):
-        """Email the users who were called, when they have voicemail email on.
+    def _send_voicemail_email(self):
+        """Queue an email to the users who were called, when they have voicemail email on.
 
-        With `queue` the mail queue sends it, so a slow mail server holds nothing up here.
+        The mail queue sends it once this transaction commits, so a callback that
+        is replayed sends it once, and a slow mail server holds nothing up here.
         """
         self.ensure_one()
         if not self.voicemail_url:
@@ -258,12 +262,12 @@ class Call(models.Model):
             template.sudo().with_context(voicemail_listen_url=url).send_mail(
                 self.id,
                 email_layout_xmlid='mail.mail_notification_layout',
-                force_send=not queue,
+                force_send=False,
                 email_values={
                     'email_to': user.email,
                     'email_from': sender,
                 })
-            queued = queue
+            queued = True
         if queued:
             self.env.ref('mail.ir_cron_mail_scheduler_action').sudo()._trigger()
 

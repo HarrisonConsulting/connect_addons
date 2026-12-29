@@ -351,8 +351,7 @@ class Call(models.Model):
         })
         if not heard:
             wanted = self.env['connect.settings'].sudo().get_param('freeswitch_voicemail_announce')
-            # The call is locked here, so the mail queue sends the email.
-            announce = 'queue' if wanted and has_sound(base64.b64decode(recording.recording_attachment)) else False
+            announce = bool(wanted) and has_sound(base64.b64decode(recording.recording_attachment))
             self._on_voicemail_arrival(recording.sid, announce=announce)
         self._freeswitch_keep_voicemail_status()
 

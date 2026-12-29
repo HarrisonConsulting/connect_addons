@@ -370,11 +370,10 @@ class Call(models.Model):
                 rec.recording = False
                 rec.recording_widget = ''
 
-    def _on_voicemail_arrival(self, recording_sid=False, *, announce='now'):
+    def _on_voicemail_arrival(self, recording_sid=False, *, announce=True):
         """Hook called once when a voicemail left on this call can be played.
 
-        `announce` says how people are told, on screen and by email: 'now',
-        'queue' to leave the email to the mail queue, or False to tell nobody.
+        `announce` says whether people are told, on screen and by email.
         """
 
     def _get_voicemail_widget(self):

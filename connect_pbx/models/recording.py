@@ -1,4 +1,4 @@
-from odoo import models
+from odoo import api, models
 
 from odoo.addons.connect.tools.cron import wake_cron
 
@@ -66,3 +66,10 @@ class Recording(models.Model):
         if self.provider_deleted_at and self._voicemail_without_copy():
             return False
         return super()._remove_processed_audio()
+
+    @api.model
+    def _cron_transcribe_recordings(self, limit=20):
+        """The transcription job also writes the voicemails a person asked for."""
+        result = super()._cron_transcribe_recordings(limit)
+        self.env['connect.call']._transcribe_requested_voicemails()
+        return result

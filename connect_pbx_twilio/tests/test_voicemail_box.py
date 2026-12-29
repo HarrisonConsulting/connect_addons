@@ -65,9 +65,10 @@ class TestVoicemailBoxModel(ConnectTestCase):
         voicemail = self._create_test_call(
             voicemail_url='https://api.twilio.com/2010-04-01/Recordings/RE1',
         )
-        with patch.object(type(voicemail), '_transcribe_voicemail') as transcribe:
+        with patch.object(type(voicemail), '_queue_voicemail_transcription') as queue:
             voicemail.action_transcribe()
-        transcribe.assert_called_once()
+        queue.assert_called_once()
+        self.assertTrue(voicemail.voicemail_transcription_requested)
 
     def test_voicemail_download_uses_provider_media_auth_and_checks_each_host(self):
         """A voicemail download only sends credentials selected for its provider URL."""

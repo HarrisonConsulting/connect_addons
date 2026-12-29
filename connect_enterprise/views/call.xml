@@ -53,7 +53,7 @@
         <field name="inherit_id" ref="connect_pbx.voicemail_form"/>
         <field name="arch" type="xml">
             <button name="action_transcribe" position="attributes">
-                <attribute name="invisible">not voicemail_url or voicemail_transcription_error</attribute>
+                <attribute name="invisible" add="voicemail_transcription_error or voicemail_transcription_state == 'pending'" separator=" or "/>
             </button>
             <button name="action_transcribe" position="after">
                 <button name="action_transcribe" string="Retry transcription" type="object"

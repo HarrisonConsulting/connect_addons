@@ -194,6 +194,9 @@ class Recording(models.Model):
     # Work-queue flag for automatic transcription or summary-only processing.
     transcription_pending = fields.Boolean(default=False, copy=False,
         help='Set while a transcription has been requested and not yet returned.')
+    transcription_requested = fields.Boolean(
+        string='Transcription Requested', readonly=True, copy=False,
+        help='A person asked for this transcript, so the job writes it whatever the automatic rules say.')
     unstored_transcription = fields.Binary(
         attachment=True, copy=False, groups='base.group_system',
         help='A finished transcription, card data already masked, that concurrent writes kept out of '
@@ -542,6 +545,9 @@ class Recording(models.Model):
     def write(self, vals):
         vals, hits = self._mask_card_fields(vals, 'connect.recording write')
         vals = self._queue_withheld(vals)
+        if 'transcription_pending' in vals and not vals['transcription_pending']:
+            # What leaves the queue has been answered, whoever asked for it.
+            vals = dict(vals, transcription_requested=False)
         result = super().write(vals)
         if hits:
             self._record_backstop_hits(hits)
@@ -1202,6 +1208,32 @@ class Recording(models.Model):
         """Do not send the recording to speech recognition."""
         return self._uses_provider_transcript()
 
+    def _check_transcription_ready(self):
+        """Raise the reason a person's request for a transcript cannot be met now."""
+        if not self.env['connect.settings'].sudo().get_param('openai_api_key'):
+            raise ValidationError(_('OpenAI key is not set!'))
+        if not self._summary_only() and not self.audio_available:
+            raise ValidationError(_('Recording is not available yet!'))
+
+    def action_transcribe(self):
+        """Ask the transcription job for the text of this recording.
+
+        One that has its text, or that already waits for the job, is not sent
+        a second time.
+        """
+        self._check_transcription_access()
+        recording = self.sudo()
+        written = recording.summary if recording._summary_only() else recording.transcript
+        if written and not recording.transcription_error:
+            return
+        recording._check_transcription_ready()
+        if recording.transcription_pending and recording.transcription_requested:
+            return
+        values = {'transcription_requested': True, 'transcription_pending': True, 'transcription_retry_at': False}
+        if not recording.transcription_pending:
+            values['transcription_attempts'] = 0
+        recording.write(values)
+
     def get_transcript(self, fail_silently=False):
         self._check_transcription_access()
         recording = self.sudo()
@@ -1209,12 +1241,10 @@ class Recording(models.Model):
         if summary_only and (recording.summary or not recording._is_summarizable(recording.transcript)):
             return False
         openai_key = self.env['connect.settings'].sudo().get_param('openai_api_key')
-        if not openai_key:
-            if fail_silently:
-                logger.warning('OpenAI key is not set! Transcription will not be available.')
-                return False
-            else:
-                raise ValidationError(_('OpenAI key is not set!'))
+        if fail_silently and not openai_key:
+            logger.warning('OpenAI key is not set! Transcription will not be available.')
+            return False
+        recording._check_transcription_ready()
         pbx_user = recording.call.answered_pbx_user or recording.call.caller_pbx_user
         summary_prompt = pbx_user.summary_prompt or self.env['connect.settings'].get_param('summary_prompt')
         if summary_only:
@@ -1233,8 +1263,6 @@ class Recording(models.Model):
                 recording.write(result)
 
             return write_result(self.env, store)
-        if not recording.audio_available:
-            raise ValidationError(_('Recording is not available yet!'))
         recording.transcribe_recording(openai_key, summary_prompt)
 
     @api.private
@@ -1407,7 +1435,7 @@ class Recording(models.Model):
             ('transcription_pending', '=', True),
             '|', ('transcription_retry_at', '=', False),
             ('transcription_retry_at', '<=', now),
-            '|', ('card_scan_state', '!=', 'error'),
+            '|', '|', ('card_scan_state', '!=', 'error'), ('transcription_requested', '=', True),
             ('card_scanned_at', '<', now - CARD_RETRY_WAIT),
             '|', ('call', '!=', False), ('create_date', '<=', now - SETTLE_WAIT),
         ]).filtered(
@@ -1445,18 +1473,23 @@ class Recording(models.Model):
         elif self.card_scan_state == 'error':
             self.write(self._check_failed_values(error))
         else:
-            self.transcription_pending = False
+            values = {'transcription_pending': False}
+            if self.transcription_requested:
+                values['transcription_error'] = self._analysis_error('Transcription', error)
+            self.write(values)
 
     def _process_pending_transcription(self):
         self.ensure_one()
         if self._store_held_transcription():
             return
-        if self.transcript and self.card_scan_state != 'error' and not self._summary_only():
+        requested = self.transcription_requested
+        if (self.transcript and self.card_scan_state != 'error' and not self._summary_only()
+                and not (requested and self.transcription_error)):
             return
-        if self._card_scan_only():
+        if self._card_scan_only() and not requested:
             self._scan_for_card_data()
             return
-        self.get_transcript(fail_silently=True)
+        self.get_transcript(fail_silently=not requested)
         # Transcription rules choose which calls get a transcript, not which
         # are checked for card data.
         if (self.exists() and self.card_scan_state in ('not_scanned', 'error')

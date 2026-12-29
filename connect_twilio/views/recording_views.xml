@@ -69,8 +69,8 @@
         <field name="model">connect.recording</field>
         <field name="inherit_id" ref="connect.view_connect_recording_form"/>
         <field name="arch" type="xml">
-            <button name="get_transcript" position="attributes">
-                <attribute name="invisible">twilio_audio_state in ('encrypted', 'review', 'unavailable', 'deleted')</attribute>
+            <button name="action_transcribe" position="attributes">
+                <attribute name="invisible">transcription_pending or (transcript and summary and not transcription_error) or twilio_audio_state in ('encrypted', 'review', 'unavailable', 'deleted')</attribute>
             </button>
             <xpath expr="//header" position="inside">
                 <field name="twilio_can_remove_audio" invisible="1" groups="connect.group_admin"/>

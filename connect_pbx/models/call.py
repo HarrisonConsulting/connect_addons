@@ -14,7 +14,7 @@ from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 
 from odoo import Command, api, fields, models
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 
 from odoo.addons.connect.models.carrier_copy import redact_urls
 from odoo.addons.connect.models.media_fetch import (
@@ -70,6 +70,9 @@ class Call(models.Model):
         string='Voicemail Transcript',
         help='Transcript generated for this voicemail.',
     )
+    voicemail_transcription_requested = fields.Boolean(
+        string='Voicemail Transcription Requested', readonly=True, copy=False, index=True,
+        help='A person asked for the text of this voicemail and the job has not finished it.')
     voicemail_attachment_id = fields.Many2one(
         'ir.attachment', string='Voicemail File', ondelete='set null',
         readonly=True, copy=False,
@@ -533,24 +536,32 @@ class Call(models.Model):
                  ('voicemail_box_id.member_ids', 'in', [self.env.uid]),
         ]
 
-    def write(self, vals):
-        if self.env.su or not vals or not set(vals) <= VOICEMAIL_HANDLING_FIELDS:
-            return super().write(vals)
+    def _may_handle_voicemails(self):
+        """Whether this user handles the voicemails of these calls, which they may not write otherwise."""
         user = self.env.user
         if user.share or not user.has_group('connect.group_user'):
+            return False
+        self.check_access('read')
+        return self.sudo().filtered_domain(self._voicemail_handling_domain()) == self.sudo()
+
+    def _check_voicemail_handling(self):
+        denied = self - self._filtered_access('write')
+        if denied and not denied._may_handle_voicemails():
+            denied.check_access('write')
+
+    def write(self, vals):
+        if self.env.su or not vals or not set(vals) <= VOICEMAIL_HANDLING_FIELDS:
             return super().write(vals)
         denied = self - self._filtered_access('write')
         if not denied:
             return super().write(vals)
-        denied.check_access('read')
-        handled = denied.sudo().filtered_domain(self._voicemail_handling_domain())
-        if handled != denied.sudo() or not self._assignee_commands_allowed(vals):
+        if not denied._may_handle_voicemails() or not self._assignee_commands_allowed(vals):
             return super().write(vals)  # raises the usual AccessError
         allowed = self - denied
         if allowed:
             super(Call, allowed).write(vals)
         # sudo keeps env.uid, so tracking and chatter still name this user.
-        return super(Call, handled).write(vals)
+        return super(Call, denied.sudo()).write(vals)
 
     @api.model
     def _assignee_commands_allowed(self, vals):
@@ -595,9 +606,44 @@ class Call(models.Model):
     def action_transcribe(self):
         self.ensure_one()
         if self.recording:
-            self.recording.get_transcript()
+            self.recording.action_transcribe()
         elif self.voicemail_url:
-            self._transcribe_voicemail()
+            self._request_voicemail_transcription()
+
+    def _request_voicemail_transcription(self):
+        """Ask the job for the text of this voicemail. A finished one is not sent again."""
+        self.ensure_one()
+        self._check_voicemail_handling()
+        call = self.sudo()
+        if call._voicemail_transcription_finished():
+            return
+        call.voicemail_transcription_requested = True
+        call._queue_voicemail_transcription()
+
+    def _voicemail_transcription_finished(self):
+        self.ensure_one()
+        return bool(self.voicemail_transcript)
+
+    def _queue_voicemail_transcription(self):
+        wake_cron(self.env, 'connect.cron_transcribe_recordings')
+
+    @api.model
+    def _transcribe_requested_voicemails(self, limit=20):
+        """Write the text of the voicemails a person asked for."""
+        calls = self.sudo().search([('voicemail_transcription_requested', '=', True)], order='id', limit=limit)
+        with job_transaction(self.env):
+            for call in calls:
+                run_item(self.env, call._transcribe_voicemail, call._voicemail_transcription_failed)
+        if len(calls) == limit:
+            wake_cron(self.env, 'connect.cron_transcribe_recordings',
+                      fields.Datetime.now() + timedelta(minutes=1))
+
+    def _voicemail_transcription_failed(self, error):
+        """Say why on the call. The button is offered again."""
+        reason = self.env['connect.recording']._analysis_error('Voicemail transcription', error)
+        if self.exists():
+            self.voicemail_transcription_requested = False
+            self._message_log(body=reason)
 
     def _download_voicemail_audio(self):
         """Write the voicemail audio to a temporary file and return its path.
@@ -636,19 +682,27 @@ class Call(models.Model):
     def _transcribe_voicemail(self):
         client = self.env['connect.settings'].get_openai_client()
         if not client:
-            return
+            raise UserError('OpenAI key is not set!')
+        url = self.voicemail_url
         path = None
         try:
             path = self._download_voicemail_audio()
             if not path:
-                return
+                raise UserError('Voicemail audio not available')
             with open(path, 'rb') as audio_file:
                 result = client.audio.transcriptions.create(
                     model='whisper-1', file=audio_file, response_format='text')
-            self.voicemail_transcript = result if isinstance(result, str) else str(result)
         finally:
             if path and os.path.exists(path):
                 os.remove(path)
+
+        def store():
+            # Another voicemail that arrived during the work is still to be written.
+            if self.exists() and self.voicemail_url == url:
+                self.write({'voicemail_transcript': result if isinstance(result, str) else str(result),
+                            'voicemail_transcription_requested': False})
+
+        write_result(self.env, store)
 
     def action_view_partner(self):
         self.ensure_one()

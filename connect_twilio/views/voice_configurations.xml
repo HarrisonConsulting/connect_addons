@@ -165,7 +165,7 @@
                 <field name="twilio_batch_state" invisible="not twilio_batch_state"/>
                 <field name="twilio_batch_error" invisible="not twilio_batch_error"/>
             </field>
-            <button name="get_transcript" position="attributes">
+            <button name="action_transcribe" position="attributes">
                 <attribute name="invisible" add="twilio_batch_state and twilio_batch_state != 'text'" separator=" or "/>
             </button>
             <page name="twilio_results" position="before">

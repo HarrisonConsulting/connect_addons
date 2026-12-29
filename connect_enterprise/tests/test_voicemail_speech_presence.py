@@ -333,6 +333,7 @@ class TestVoicemailSpeechPresence(ConnectTestCase):
                 call = self.new_call(url=False)
                 self.plant(call, voicemail_url=URL % call.id)
                 call.action_transcribe()
+                call._transcribe_voicemail_job()
                 self.assertEqual(call.voicemail_transcription_state, state)
                 self.assertEqual(make_summary.called, summarised)
                 if summarised:
@@ -353,31 +354,6 @@ class TestVoicemailSpeechPresence(ConnectTestCase):
         with patch.object(type(self.env['connect.recording']), 'make_summary') as make_summary:
             self.new_call()
         make_summary.assert_not_called()
-
-    # connect_pbx seam
-
-    def test_pbx_action_transcribe_goes_through_the_seam(self):
-        from odoo.addons.connect_pbx.models.call import Call as PbxCall
-        call = self.new_call(url=False)
-        self.plant(call, voicemail_url=URL % call.id)
-        with patch.object(type(call), 'transcribe_voicemail') as transcribe:
-            PbxCall.action_transcribe(call)
-        transcribe.assert_called_once()
-
-    def test_the_seam_runs_the_enterprise_transcription(self):
-        self.use_client(raw(body('Hello.', speech=presence())))
-        call = self.new_call(url=False)
-        self.plant(call, voicemail_url=URL % call.id)
-        call._transcribe_voicemail()
-        self.assertEqual(call.voicemail_transcription_state, 'transcribed')
-        self.assertEqual(len(self.transcriptions.calls), 1)
-
-    def test_enterprise_action_transcribe_uses_the_seam(self):
-        call = self.new_call(url=False)
-        self.plant(call, voicemail_url=URL % call.id)
-        with patch.object(type(call), '_transcribe_voicemail') as seam:
-            call.action_transcribe()
-        seam.assert_called_once()
 
     # fields, migration, views
 

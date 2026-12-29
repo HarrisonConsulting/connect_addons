@@ -235,7 +235,62 @@ class TestVoicemailFromRecording(TransactionCase):
             choices=[SimpleNamespace(message=SimpleNamespace(content='Asks for a call back.'))],
             usage=None)
         self.call.action_transcribe()
+        self.assertFalse(self.call.voicemail_transcript, 'the button did the work itself')
+        self._job()._transcribe_voicemail_job()
         self.assertEqual(self.call.voicemail_transcript, 'from the button')
+        self.assertIn('Asks for a call back.', self.call.summary)
+        self.assertFalse(self.call.voicemail_transcription_requested)
+
+    def test_a_second_click_does_not_pay_again(self):
+        self.client.chat.completions.create.return_value = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content='Asks for a call back.'))],
+            usage=None)
+        speech = self.client.audio.transcriptions.with_raw_response.create
+        self.call.action_transcribe()
+        self.call.action_transcribe()
+        self.assertEqual(len(self._jobs()), 1)
+        self._end_jobs('started')
+        self.call.action_transcribe()
+        self.assertEqual(len(self._jobs()), 1, 'a click queued a second job beside the one that runs')
+        self._job()._transcribe_voicemail_job()
+        self._end_jobs('done')
+        self.call.action_transcribe()
+        self.assertEqual(len(self._jobs()), 1)
+        speech.assert_called_once()
+        self.client.chat.completions.create.assert_called_once()
+
+    def test_a_click_on_a_text_without_a_summary_pays_for_the_summary_only(self):
+        self._job()._transcribe_voicemail_job()
+        self._end_jobs('done')
+        self.client.chat.completions.create.return_value = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content='Asks for a call back.'))],
+            usage=None)
+        self.call.action_transcribe()
+        self._job()._transcribe_voicemail_job()
+        self.assertIn('Asks for a call back.', self.call.summary)
+        self.client.audio.transcriptions.with_raw_response.create.assert_called_once()
+
+    def test_a_click_after_a_failure_tries_again(self):
+        self.client.audio.transcriptions.with_raw_response.create.side_effect = [
+            _status_error(400), _raw('call me back')]
+        self._job()._transcribe_voicemail_job()
+        self._end_jobs('done')
+        self.assertEqual(self.call.voicemail_transcription_state, 'failed')
+        self.call.action_transcribe()
+        self.assertEqual(self.call.voicemail_transcription_state, 'pending')
+        self.assertFalse(self.call.voicemail_transcription_error)
+        self._job()._transcribe_voicemail_job()
+        self.assertEqual(self.call.voicemail_transcript, 'call me back')
+
+    def test_a_request_whose_job_is_gone_ends(self):
+        self._job()._transcribe_voicemail_job()
+        self._end_jobs('done')
+        self.call.action_transcribe()
+        for _loss in range(2):
+            self._end_jobs('failed')
+            self._sweep()
+        self.assertFalse(self.call.voicemail_transcription_requested)
+        self.assertEqual(self.call.voicemail_transcription_state, 'transcribed')
 
     def _reported_twice(self):
         """A voicemail the carrier also reports as a recording of the call, the voicemail first."""

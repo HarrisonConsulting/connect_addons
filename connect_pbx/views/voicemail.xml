@@ -120,10 +120,14 @@
                     <button name="action_assign_to_me" string="Assign to Me" type="object"
                             class="btn-secondary" icon="fa-user-plus"/>
                     <button name="action_transcribe" string="Transcribe" type="object"
-                            icon="fa-microphone" invisible="not voicemail_url"/>
+                            icon="fa-microphone"
+                            invisible="not voicemail_url or voicemail_transcription_requested"/>
                     <field name="voicemail_stage_id" widget="statusbar" options="{'clickable': '1'}"/>
                 </header>
                 <sheet>
+                    <div class="alert alert-info" role="status" invisible="not voicemail_transcription_requested">
+                        Waiting for transcription.
+                    </div>
                     <div class="oe_button_box" name="button_box">
                         <button class="oe_stat_button" name="action_view_partner" type="object"
                                 icon="fa-user" invisible="not partner">

@@ -1,11 +1,17 @@
 # -*- coding: utf-8 -*-
 """Plain Connect users handle the voicemails they can already read."""
 
+from tempfile import NamedTemporaryFile
+from unittest.mock import MagicMock, patch
+
 from odoo import Command
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
+from odoo.tools import mute_logger
 
 from odoo.addons.connect.tests.common import ConnectTestCase
+
+from ..models.call import Call as PbxCall
 
 
 @tagged('post_install', '-at_install')
@@ -141,3 +147,38 @@ class TestVoicemailHandlingAccess(ConnectTestCase):
         vm = self._voicemail(voicemail_box_id=self.sales_box.id)
         with self.assertRaises(AccessError):
             vm.with_user(self.bob).read(['voicemail_url'])
+
+    def test_only_who_handles_a_voicemail_may_ask_for_its_text(self):
+        vm = self._voicemail(voicemail_box_id=self.sales_box.id)
+        with patch.object(type(vm), '_queue_voicemail_transcription') as queue:
+            with self.assertRaises(AccessError):
+                vm.with_user(self.bob).action_transcribe()
+            queue.assert_not_called()
+            vm.with_user(self.alice).action_transcribe()
+            queue.assert_called_once()
+
+    def test_the_job_writes_a_requested_voicemail_once(self):
+        client = MagicMock()
+        client.audio.transcriptions.create.return_value = 'call me back'
+        vm, broken = self._voicemail(), self._voicemail()
+        (vm | broken).write({'voicemail_transcription_requested': True})
+        broken.voicemail_transcript = False
+
+        def audio(call):
+            if call == broken:
+                raise ValidationError('no audio')
+            with NamedTemporaryFile(delete=False, suffix='.wav') as file:
+                file.write(b'RIFF')
+            return file.name
+
+        with patch.object(type(self.env['connect.settings']), 'get_openai_client', return_value=client), \
+                patch.object(self.registry['ir.cron'], '_commit_progress', return_value=float('inf')), \
+                patch.object(type(vm), '_download_voicemail_audio', audio), \
+                mute_logger('odoo.addons.connect.models.recording'):
+            for _run in range(2):
+                # The transcription add-on writes requested voicemails in jobs of its own.
+                PbxCall._transcribe_requested_voicemails(self.env['connect.call'])
+        client.audio.transcriptions.create.assert_called_once()
+        self.assertEqual(vm.voicemail_transcript, 'call me back')
+        self.assertFalse(vm.voicemail_transcription_requested or broken.voicemail_transcription_requested)
+        self.assertIn('no audio', broken.message_ids[0].body)

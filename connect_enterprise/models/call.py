@@ -141,7 +141,9 @@ class Call(models.Model):
     def _recover_lost_voicemail_transcriptions(self, limit=100):
         """Queue again each voicemail that waits for a job that was cancelled or died."""
         lost = self.sudo().search([
-            ('voicemail_transcription_state', '=', 'pending'), ('voicemail_url', '!=', False),
+            ('voicemail_url', '!=', False),
+            '|', ('voicemail_transcription_state', '=', 'pending'),
+            ('voicemail_transcription_requested', '=', True),
         ], order='id')._without_transcription_job()
         with job_transaction(self.env):
             for call in lost[:limit]:
@@ -152,12 +154,19 @@ class Call(models.Model):
         """Queue the voicemail once more. One that has its text is not sent, and one lost twice has failed."""
         def store():
             call = self.exists()
-            if call.voicemail_transcription_state != 'pending' or not call._without_transcription_job():
+            pending = call.voicemail_transcription_state == 'pending'
+            if not (pending or call.voicemail_transcription_requested) or not call._without_transcription_job():
                 return
-            if call.voicemail_transcript:
+            if pending and call.voicemail_transcript:
                 call.voicemail_transcription_state = 'transcribed'
-            elif call.voicemail_transcription_requeued:
-                call._write_voicemail_outcome(None, None, 'The transcription job ended twice without a result')
+                pending = False
+            if not pending and not call.voicemail_transcription_requested:
+                return
+            if call.voicemail_transcription_requeued:
+                call.voicemail_transcription_requested = False
+                if pending:
+                    call._write_voicemail_outcome(
+                        None, None, 'The transcription job ended twice without a result')
             else:
                 call.voicemail_transcription_requeued = True
                 call._delay_voicemail_transcription()
@@ -182,11 +191,11 @@ class Call(models.Model):
         """Transcribe a queued voicemail, trying a transient failure again.
 
         The last attempt, like a run outside the queue, records the failure on
-        the call.
+        the call. A voicemail a person asked for gets a summary as well.
         """
         call = self.sudo().exists()
-        if not call.voicemail_url or call.voicemail_transcription_state == 'no_speech' \
-                or (call.voicemail_transcript and not call.voicemail_transcription_error):
+        if not call.voicemail_url or (
+                call._voicemail_text_finished() and not call.voicemail_transcription_requested):
             return
         job = self.env['queue.job'].sudo().search(
             [('uuid', '=', self.env.context.get('job_uuid'))], limit=1)
@@ -200,7 +209,10 @@ class Call(models.Model):
         own = job_transaction(self.env) if job.job_function_id.allow_commit else nullcontext()
         try:
             with own:
-                call.transcribe_voicemail(retry_transient=retry)
+                if not call._voicemail_text_finished():
+                    call.transcribe_voicemail(retry_transient=retry)
+                if call.voicemail_transcription_requested:
+                    call._summarize_requested_voicemail()
         except Exception as error:
             recording = self.env['connect.recording']
             if not (retry and recording._is_transient_error(error)):
@@ -217,15 +229,45 @@ class Call(models.Model):
         self.ensure_one()
         if self.voicemail_url and (not self.recording or self.voicemail_recording_id
                                    or self.voicemail_transcription_error):
-            self._transcribe_voicemail()
-            if self.voicemail_transcription_state == 'transcribed':
-                self._summarize_voicemail()
+            self._request_voicemail_transcription()
             return
         return super().action_transcribe()
 
-    def _transcribe_voicemail(self):
-        """The seam connect_pbx calls: one path for the transcript, the speech check and the state."""
-        self.transcribe_voicemail()
+    def _voicemail_text_finished(self):
+        """True when the audio was heard and is not sent again."""
+        self.ensure_one()
+        return self.voicemail_transcription_state == 'no_speech' or bool(
+            self.voicemail_transcript and not self.voicemail_transcription_error)
+
+    def _voicemail_transcription_finished(self):
+        """A transcribed voicemail without a summary still has that to get."""
+        return self._voicemail_text_finished() and (
+            self.voicemail_transcription_state != 'transcribed' or bool(self.summary))
+
+    def _queue_voicemail_transcription(self):
+        """Queue the job of this voicemail, unless one is live already."""
+        self.ensure_one()
+        if not self._without_transcription_job():
+            return
+        if self._voicemail_text_finished():
+            self.voicemail_transcription_requeued = False
+        else:
+            self.write({**{name: False for name in VOICEMAIL_OUTCOME_FIELDS},
+                        'voicemail_transcription_state': 'pending'})
+        self._delay_voicemail_transcription()
+
+    @api.model
+    def _transcribe_requested_voicemails(self, limit=20):
+        """The queued job of each voicemail writes them."""
+
+    def _summarize_requested_voicemail(self):
+        if not self.summary:
+            self._summarize_voicemail()
+
+        def store():
+            self.exists().write({'voicemail_transcription_requested': False})
+
+        write_result(self.env, store)
 
     def _summarize_voicemail(self):
         """Generate summary for voicemail transcript using the recording summary pipeline.
@@ -251,7 +293,7 @@ class Call(models.Model):
             client, summary_prompt, self.voicemail_transcript,
         )
         if result.get('summary'):
-            self.summary = result['summary']
+            write_result(self.env, lambda: self.exists().write({'summary': result['summary']}))
             logger.info("Generated voicemail summary for call %s", self.id)
 
     def _recording_transcript(self):

@@ -214,6 +214,11 @@ class Recording(models.Model):
             raise UserError('This recording is unavailable for analysis.')
         return super()._fetch_media_to(temp_file)
 
+    def _check_transcription_ready(self):
+        if self.twilio_audio_state in BLOCKED:
+            raise UserError('This recording is unavailable for analysis.')
+        return super()._check_transcription_ready()
+
     def get_transcript(self, fail_silently=False):
         self.ensure_one()
         # The next provider may handle silent exclusions before its policy

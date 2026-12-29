@@ -23,8 +23,9 @@ class RecordingQueued(TransientMediaError):
 OWN_RECORDING_URL = re.compile(r'^/connect/recording/([0-9]+)$')
 
 DEFAULT_TRANSCRIPTION_MODEL = 'whisper-1'
-# Seconds before a voicemail first looks again for the transcript of its recording.
-RECORDING_WAIT = 10
+# Seconds before a voicemail looks again for the transcript of its recording,
+# by how often it has looked. The last one repeats.
+RECORDING_WAITS = (10, 30, 60, 300, 900, 3600)
 
 TRANSCRIPTION_STATES = [
     ('pending', 'Waiting for transcription'),
@@ -133,8 +134,8 @@ class Call(models.Model):
             if not (retry and recording._is_transient_error(error)):
                 raise
             delay = recording._transcription_retry_delay(attempts)
-            if isinstance(error, RecordingQueued) and not attempts:
-                delay = RECORDING_WAIT
+            if isinstance(error, RecordingQueued):
+                delay = RECORDING_WAITS[min(attempts, len(RECORDING_WAITS) - 1)]
             raise RetryableJobError(
                 'Voicemail transcription of call {} met {}'.format(call.id, type(error).__name__),
                 seconds=delay) from error

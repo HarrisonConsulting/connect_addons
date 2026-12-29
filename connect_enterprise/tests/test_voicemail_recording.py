@@ -138,8 +138,10 @@ class TestVoicemailFromRecording(TransactionCase):
 
     def test_the_job_waits_while_the_recording_is_queued(self):
         self.recording.write({'transcription_pending': True})
-        with self.assertRaises(RetryableJobError):
-            self._job()._transcribe_voicemail_job()
+        for retry, seconds in enumerate((10, 30, 60, 300, 900, 3600, 3600)):
+            with self.assertRaises(RetryableJobError) as waiting:
+                self._job(retry=retry)._transcribe_voicemail_job()
+            self.assertEqual(waiting.exception.seconds, seconds)
         self.client.audio.transcriptions.with_raw_response.create.assert_not_called()
         self._job(retry=7)._transcribe_voicemail_job()
         self.assertEqual(self.call.voicemail_transcript, 'call me back')

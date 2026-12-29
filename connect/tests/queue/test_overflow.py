@@ -277,10 +277,22 @@ class TestOverflow(OverflowCase):
         with patch.object(self, 'answer', side_effect=ValueError('carrier down')), \
                 mute_logger('odoo.addons.connect.models.queue.carrier_events'):
             sweep()
+            self.assertEqual(self.task.state, 'pending')
+            with self.env.cr.savepoint() as savepoint:
+                self.task.overflow_move_failed_at -= timedelta(hours=2)
+                sweep()
+                self.assertEqual(self.task.state, 'abandoned')
+                savepoint.rollback()
         self.assertEqual(self.task.state, 'pending')
         self.refuse_moves(leg_state='completed')
         sweep()
         self.assertEqual(self.task.state, 'abandoned')
+
+    def test_exhausted_hunt_ends_a_call_no_carrier_holds(self):
+        with patch.object(type(self.task), '_carrier_provider', lambda task: False):
+            self.task._stop_exhausted_hunt('max_attempts')
+        self.assertEqual(self.task.state, 'timed_out')
+        self.assertNotIn('redirect_leg', self.asked())
 
     def offer_callback(self):
         """The queue decides to offer the holding caller a callback."""

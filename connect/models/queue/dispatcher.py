@@ -33,6 +33,10 @@ from .log_utils import sanitize_payload
 
 _logger = logging.getLogger(__name__)
 
+# How long after their last failed move a silent caller, whose leg the carrier
+# cannot read, counts as gone. Every hold request makes the move again.
+UNMOVED_CALLER_LOST_SECONDS = 3600
+
 
 # Backwards-compatible alias for `from .dispatcher import _sanitize_payload`
 # imports in tests and external callers. The canonical implementation
@@ -242,7 +246,8 @@ class ConnectDispatcher(models.AbstractModel):
         so this doubles as the janitor for tasks whose caller is long gone.
         A caller whose overflow move failed is left to their own hold
         requests; the carrier is asked whether they are still on the line,
-        for a hangup it never reported.
+        for a hangup it never reported. When it cannot say, a caller who has
+        not asked how to hold for UNMOVED_CALLER_LOST_SECONDS is gone.
         """
         Task = self.env['connect.task'].sudo()
         limit = int(self.env['ir.config_parameter'].sudo().get_param(
@@ -251,6 +256,8 @@ class ConnectDispatcher(models.AbstractModel):
             ('state', '=', 'pending'),
             ('hunt_exhausted_at', '=', False),
         ], order='effective_priority desc, entered_at, id', limit=limit)
+        lost = fields.Datetime.now() - timedelta(
+            seconds=UNMOVED_CALLER_LOST_SECONDS)
         for task in Task.search([
                 ('state', '=', 'pending'),
                 ('overflow_move_failed_at', '!=', False)], limit=limit):
@@ -258,7 +265,7 @@ class ConnectDispatcher(models.AbstractModel):
                 with self.env.cr.savepoint():
                     if task._caller_leg_ended(
                             task._carrier_provider(), task.caller_sid,
-                            unreadable=False):
+                            unreadable=task.overflow_move_failed_at < lost):
                         task._abandon_while_holding('unmoved_caller_gone')
             except Exception:
                 _logger.exception(

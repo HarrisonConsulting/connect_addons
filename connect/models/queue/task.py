@@ -1070,8 +1070,9 @@ class ConnectTask(models.Model):
         queue's overflow treatment (hangup message, voicemail or callback).
         One the carrier did not move keeps holding with their open offers;
         their next hold request moves them again, so a move whose outcome is
-        unknown is not repeated from here. A non-voice task has no caller to
-        move and leaves the pending pool as timed out.
+        unknown is not repeated from here. A non-voice task, or one no
+        carrier holds, has no caller to move and leaves the pending pool as
+        timed out.
         """
         self.ensure_one()
         if self.hunt_exhausted_at:
@@ -1087,7 +1088,8 @@ class ConnectTask(models.Model):
             self.caller_sid)
         if reason == 'caller_gone':
             self._abandon_while_holding(reason='hunt_exhausted_caller_gone')
-        elif self.task_channel == 'voice' and self.caller_sid:
+        elif (self.task_channel == 'voice' and self.caller_sid
+                and self._carrier_provider()):
             if not self.overflow_move_failed_at:
                 self._overflow()
         elif self._claim_holding():

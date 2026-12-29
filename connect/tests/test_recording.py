@@ -224,6 +224,9 @@ class TestRecordingTranscription(ConnectTestCase):
             self._summary_request(self.Recording, prompt, 'Hello.'),
             ['A unknown call from Unknown Caller to unknown number {} {"json": 1} {', 'Hello.'])
         self.assertEqual(self._summary_request(self.Recording, False, 'Hello.'), ['', 'Hello.'])
+        self.assertEqual(
+            self._summary_request(self.Recording, '{"by": {{direction}}} {{ transcript }} {transcript}', 'Hello.'),
+            ['{"by": unknown} Hello. '])
 
     def test_a_card_number_is_masked_before_it_enters_the_prompt(self):
         self.env['connect.settings'].sudo().set_param('card_guard', True)

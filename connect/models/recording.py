@@ -37,8 +37,8 @@ logger = logging.getLogger(__name__)
 # only answers "the transcript is too short to summarize", which then lands in
 # every linked chatter as noise.
 MIN_SUMMARY_WORDS = 8
-# A name in braces inside a summary prompt, such as {caller_name}.
-SUMMARY_PLACEHOLDER_RE = re.compile(r'\{\s*([A-Za-z_][\w.]*)\s*\}')
+# A name in single or double braces inside a summary prompt, such as {caller_name}.
+SUMMARY_PLACEHOLDER_RE = re.compile(r'(\{)?\{\s*(?P<name>[A-Za-z_][\w.]*)\s*\}(?(1)\})')
 TIMESTAMP_RE = re.compile(r'\b\d{1,2}:\d{2}:\d{2}\b')
 # Wait before the redaction cron tries a failed recording again, by failed
 # attempts so far. The last step repeats.
@@ -1160,17 +1160,17 @@ class Recording(models.Model):
 
         The placeholders of the prompt are filled from the call, and one the
         call knows nothing about is left out. A prompt that places the
-        transcript itself is the only message; any other is followed by it.
+        transcript itself, once, is the only message; any other is followed by it.
         """
-        values = dict(self._summary_values(), transcript=transcript or '')
-        placed = set()
+        values = dict(self._summary_values(), transcript=transcript)
 
         def fill(match):
-            placed.add(match[1])
-            return str(values.get(match[1]) or '')
+            name = match['name']
+            value = values.pop(name, '') if name == 'transcript' else values.get(name)
+            return str(value or '')
 
         contents = [SUMMARY_PLACEHOLDER_RE.sub(fill, summary_prompt or '')]
-        if 'transcript' not in placed:
+        if 'transcript' in values:
             contents.append(transcript)
         return [{'role': 'user', 'content': content} for content in contents]
 

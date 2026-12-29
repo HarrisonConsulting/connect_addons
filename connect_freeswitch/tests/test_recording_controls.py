@@ -5,7 +5,7 @@ from odoo.exceptions import AccessError, UserError
 from odoo.tests import TransactionCase, tagged, new_test_user
 
 
-@tagged('at_install', '-post_install')
+@tagged('post_install', '-at_install')
 class TestFreeSwitchRecordingControls(TransactionCase):
 
     @classmethod

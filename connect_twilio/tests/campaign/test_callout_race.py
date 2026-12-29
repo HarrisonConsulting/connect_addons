@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 from odoo import SUPERUSER_ID, api
+from odoo.orm.registry import DummyRLock, Registry
 from odoo.service.model import retrying
 from odoo.tests import TransactionCase, tagged
 from odoo.tools import mute_logger
@@ -19,9 +20,13 @@ class TestCalloutRace(TransactionCase):
 
     def setUp(self):
         super().setUp()
+        # The test runner holds this lock, and each request reads the registry.
+        self.startPatcher(patch.object(Registry, '_lock', DummyRLock()))
         self.tag = uuid4().hex
         self.dialled = []
         self.sids = count(1)
+        # Called with the reference of a call the carrier has just accepted.
+        self.answered = None
         self.together = threading.Barrier(2)
         client = MagicMock()
         client.calls.create.side_effect = self._create
@@ -36,11 +41,14 @@ class TestCalloutRace(TransactionCase):
     def _create(self, to=None, **kwargs):
         """The carrier answers once both sweeps have reached it, or after a while."""
         self.dialled.append(to)
+        sid = 'CA%s%d' % (self.tag, next(self.sids))
+        if self.answered:
+            self.answered(sid)
         try:
             self.together.wait(3)
         except threading.BrokenBarrierError:
             pass
-        return MagicMock(sid='CA%s%d' % (self.tag, next(self.sids)))
+        return MagicMock(sid=sid)
 
     def _campaign(self, contacts, **values):
         """A committed campaign. Returns its id."""
@@ -91,6 +99,25 @@ class TestCalloutRace(TransactionCase):
         self._campaign(up + due, status='running', max_concurrent_calls=2)
         self._together(*(self._report(contact['call_sid']) for contact in up))
         self.assertEqual(sorted(number.lstrip('+') for number in self.dialled), ['15559990200', '15559990201'])
+
+    def test_a_report_that_arrives_before_the_call_is_saved_is_not_lost(self):
+        campaign = self._campaign([{'phone_number': '+15559990200'}], status='paused')
+        reports = []
+
+        def answered(sid):
+            report = threading.Thread(target=self._together, args=(self._report(sid),))
+            reports.append(report)
+            report.start()
+
+        self.answered = answered
+        self._together(lambda env: env['connect.callout'].browse(campaign).run())
+        for report in reports:
+            report.join(60)
+        with self.registry.cursor() as cr:
+            record = api.Environment(cr, SUPERUSER_ID, {})['connect.callout'].browse(campaign)
+            self.assertEqual((record.contacts.status, record.contacts.in_call, record.status),
+                             ('completed', False, 'done'))
+        self.assertEqual(len(self.dialled), 1)
 
     def test_run_pressed_twice_dials_a_contact_once(self):
         campaign = self._campaign([{'phone_number': '+15559990200'}], status='paused')

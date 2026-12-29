@@ -3,6 +3,7 @@
 max_concurrent_calls throttling.
 """
 
+import importlib.util
 from contextlib import contextmanager
 from itertools import count
 from unittest.mock import patch, MagicMock
@@ -10,7 +11,7 @@ from unittest.mock import patch, MagicMock
 from twilio.twiml.voice_response import VoiceResponse
 
 from odoo.tests import TransactionCase, tagged
-from odoo.tools import mute_logger
+from odoo.tools import file_path, mute_logger
 
 from odoo.addons.connect_pbx.models.audio import UtteranceConflict
 from odoo.addons.connect_twilio.tests.campaign.test_callout_battle import admit_every_contact
@@ -289,6 +290,57 @@ class TestCalloutAudioIntegration(TransactionCase):
             self.assertTrue(first.in_call and first.call_sid)
             self._report(first, 'completed')
             self.assertEqual(self._dialled(client), [first.phone_number, second.phone_number])
+
+    def test_a_recording_without_a_text_that_is_being_stored_holds_the_contact(self):
+        recorded = self.env['connect.audio'].create({
+            'name': 'Recorded', 'source': 'external_url', 'static_url': 'https://media.example.com/a.mp3',
+            'state': 'reviewed'})
+        self.assertFalse(recorded.static_text)
+        campaign = self._make_campaign(message_audio_id=recorded.id)
+        contact = self._contacts(campaign, 1)
+        with self._mock_twilio() as client, self._unplayable(recorded):
+            campaign.run()
+        client.calls.create.assert_not_called()
+        self.assertEqual((contact.status, contact.current_attempt, campaign.status), ('queued', 0, 'paused'))
+
+    def test_a_call_that_ended_without_a_report_frees_its_line(self):
+        campaign = self._make_campaign(max_concurrent_calls=1)
+        first, second = self._contacts(campaign, 2)
+        with self._mock_twilio() as client:
+            campaign.run()
+            lookup = client.calls.return_value.fetch
+            lookup.return_value.status = 'completed'
+            campaign.pause()
+            campaign.run()
+            lookup.assert_not_called()
+            self.env.flush_all()
+            self.env.cr.execute("UPDATE connect_callout_contact SET write_date = write_date - interval '1 hour' "
+                                "WHERE id = %s", [first.id])
+            first.invalidate_recordset()
+            for status, dialled in (('in-progress', 1), ('completed', 2)):
+                lookup.return_value.status = status
+                campaign.pause()
+                campaign.run()
+                self.assertEqual(len(self._dialled(client)), dialled, status)
+            client.calls.assert_called_with(first.call_sid)
+        self.assertEqual((first.status, first.in_call, second.in_call), ('completed', False, True))
+
+    def test_the_upgrade_wakes_no_contact(self):
+        campaign = self._make_campaign(status='paused')
+        up, silent, ended, due = contacts = self._contacts(campaign, 4)
+        contacts.dial_attempts = 3
+        for contact, status in ((up, 'in-progress'), (silent, 'not-validated'), (ended, 'completed')):
+            contact.write({'call_sid': 'CA_OLD_%d' % contact.id, 'status': status, 'current_attempt': 1})
+        self.env.flush_all()
+        script = file_path('connect/migrations/19.0.5.4.13/post-mark-calls-in-progress.py')
+        spec = importlib.util.spec_from_file_location('mark_calls_in_progress', script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.migrate(self.env.cr, '19.0.5.4.12')
+        self.env.invalidate_all()
+        self.assertEqual(contacts.filtered('in_call'), up)
+        self.assertEqual((silent.status, silent.skip), ('not-validated', True))
+        self.assertEqual(campaign.get_next_contact(), due)
 
     def test_an_empty_message_is_not_a_message(self):
         campaign = self._make_campaign()

@@ -5,6 +5,7 @@ reaches them, and the status and keypress callbacks."""
 import json
 import logging
 import traceback
+from datetime import timedelta
 from urllib.parse import urljoin
 from xml.etree import ElementTree
 
@@ -23,12 +24,25 @@ from .twilio_api import RETRY
 logger = logging.getLogger(__name__)
 
 ENDED = ('busy', 'completed', 'no-answer', 'failed', 'canceled')
+# What the call came to before it ended, kept over how it ended.
+KEPT = ('not-validated', 'blocked')
+# A call without a report for this long is looked up at Twilio.
+SILENCE = timedelta(minutes=5)
 
 
 class CallOutChoice(models.Model):
     _inherit = 'connect.callout_choice'
 
     twiml = fields.Many2one('connect.twilio.twiml', help="TwiML script to execute when this choice is selected.")
+
+
+class CalloutContact(models.Model):
+    _inherit = 'connect.callout_contact'
+
+    def _end_call(self, status):
+        """The call ended as STATUS, and Twilio's report of it did not arrive."""
+        self.ensure_one()
+        self.write({'in_call': False, 'status': self.status if self.status in KEPT else status})
 
 
 class CallOut(models.Model):
@@ -160,6 +174,37 @@ class CallOut(models.Model):
             'current_attempt': contact.current_attempt + 1,
         })
 
+    def _refresh_lost_calls(self):
+        super()._refresh_lost_calls()
+        silent = self._in_flight_contacts().filtered(
+            lambda contact: contact.write_date < fields.Datetime.now() - SILENCE)
+        if not silent or self._carrier_provider() != 'twilio':
+            return
+        client = self.env['connect.settings'].get_client()
+        for contact in silent:
+            try:
+                status = client.calls(contact.call_sid).fetch().status
+            except TwilioRestException as error:
+                # Twilio keeps no trace of the call, so it is not up.
+                status = 'failed' if error.status == 404 else None
+            except Exception as error:
+                # Not replayed: only the carrier is read here, and the line stays taken.
+                logger.warning('Callout %s: a silent call could not be looked up (%s)', self.id, type(error).__name__)
+                status = None
+            if status in ENDED:
+                contact._end_call(status)
+
+    @api.model
+    def _await_sweeps(self):
+        """Wait for the sweeps that are dialling now.
+
+        Twilio can report a call before the sweep that placed it has committed
+        its reference. The database refuses this once such a sweep commits, and
+        the report starts over and finds the contact.
+        """
+        self.env.cr.execute(
+            "SELECT id FROM connect_callout WHERE status NOT IN ('done', 'cancelled') FOR SHARE")
+
     @api.private
     @api.model
     def on_callout_status(self, params):
@@ -168,6 +213,7 @@ class CallOut(models.Model):
             debug(self, 'On callout status: %s' % json.dumps(params, indent=2))
             contact = self.env['connect.callout_contact'].sudo().search([('call_sid', '=', params.get('CallSid'))])
             if not contact:
+                self._await_sweeps()
                 logger.error('Cannot find contact by call sid: %s', params.get('CallSid'))
                 return False
             callout = contact.callout
@@ -187,7 +233,7 @@ class CallOut(models.Model):
                 'error_message': params.get('ErrorMessage'),
             }
             # Keep a not-validated or blocked status.
-            if contact.status in ('not-validated', 'blocked'):
+            if contact.status in KEPT:
                 data['status'] = contact.status
             if contact.status == 'blocked':
                 data.pop('error_message')

@@ -210,6 +210,7 @@ class CallOut(models.Model):
         self.ensure_one()
         self._claim_sweep()
         self.contacts.filtered('opt_out_pending')._record_opt_out()
+        self._refresh_lost_calls()
         slots = max(self.max_concurrent_calls - len(self._in_flight_contacts()), 0)
         dialed = 0
         seen = set()
@@ -241,6 +242,9 @@ class CallOut(models.Model):
             if result is not False:
                 dialed += 1
         return dialed
+
+    def _refresh_lost_calls(self):
+        """Free the lines of calls that ended without a report. A carrier adds its own check."""
 
     def _claim_sweep(self):
         """Let one transaction at a time choose whom to dial.

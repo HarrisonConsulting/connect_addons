@@ -1957,6 +1957,8 @@ class Audio(models.Model):
             return
         if text:
             response.say(text, voice=DEFAULT_TWILIO_VOICE)
+        else:
+            logger.error('Audio %s does not play and has no text to say instead', self.id)
 
     def get_play_url(self, record=None):
         """Return an absolute URL a carrier can fetch to play this audio.

@@ -8,6 +8,7 @@ VoiceML signs them.
 import json
 from contextlib import nullcontext
 from unittest.mock import patch
+from uuid import uuid4
 
 from voiceml.webhooks import compute_signature
 
@@ -55,8 +56,8 @@ class TestWebhookHttp(HttpCase):
 
     def test_signed_gather_runs_as_webhook_user(self):
         response = self._post(self._gather_path(), {'CallSid': 'CA1', 'Digits': '9'},
-            expected_log='Gather choice digits: 9, speech: None not found in Call Flow HTTP test flow',
-            log_channel='odoo.addons.connect_voicetel.models.callflow', log_level='WARNING')
+            expected_log='No matching IVR choice in call flow %d (connect.voicetel.callflow)' % self.callflow.id,
+            log_channel='odoo.addons.connect.models.routing.callflow', log_level='WARNING')
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(INVALID, response.text)
         self.assertIn('We received wrong input', response.text)
@@ -104,8 +105,8 @@ class TestWebhookHttp(HttpCase):
         self.assertIn('Number not found', response.text)
 
     def test_uuid_voice_fetch_and_ca_status_share_one_terminal_call(self):
-        raw_sid = '4cf3d5c5-2573-4e44-ba2c-b2fdca1967c8'
-        sid = 'CA4cf3d5c525734e44ba2cb2fdca1967c8'
+        leg = uuid4()
+        raw_sid, sid = str(leg), 'CA' + leg.hex
         params = {'CallSid': raw_sid, 'Called': '+15550000000', 'Caller': '+15551111111',
                   'To': '+15550000000', 'Direction': 'inbound', 'CallStatus': 'ringing'}
         response = self._post('/voicetel/webhook/number', params)
@@ -130,7 +131,7 @@ class TestWebhookHttp(HttpCase):
         self.assertEqual((call.status, call.duration), ('completed', 8))
 
     def test_raw_uuid_normalization_follows_signature_validation(self):
-        params = {'CallSid': '4cf3d5c5-2573-4e44-ba2c-b2fdca1967c8'}
+        params = {'CallSid': str(uuid4())}
         with patch('odoo.addons.connect_voicetel.models.carrier.canonical_call_params') as normalize:
             response = self._post('/voicetel/webhook/callstatus', params, secret='wrong-key', expected_log='VoiceTel request is not valid; is HTTPS set up?')
             self.assertEqual(response.status_code, 200)

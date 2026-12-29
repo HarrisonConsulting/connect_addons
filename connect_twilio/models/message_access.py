@@ -198,11 +198,9 @@ class MessageAccess(models.Model):
             return True
         number = values['from_number']
         partners = self.env['res.partner'].sudo()
-        operation = self.env['connect.settings'].get_param('number_search_operation') or '='
-        candidates = partners.search([('phone_mobile_search', operation, number)], limit=2)
-        if len(candidates) > 1:
+        partner = partners.get_partner_by_number(number)
+        if not partner and partners._search_partners_by_number(number):
             return False
-        partner = candidates or partners.get_partner_by_number(number)
         if partner.company_id and partner.company_id != self.env.company:
             return False
         values['partner'] = partner.id

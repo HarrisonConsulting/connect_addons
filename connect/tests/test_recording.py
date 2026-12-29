@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """Tests for connect.recording model and transcription pipeline."""
 
-import os
-from unittest.mock import patch, MagicMock, PropertyMock
+from contextlib import contextmanager
+from types import SimpleNamespace
+from unittest.mock import patch, MagicMock
 
 from odoo.tests import tagged
 from .common import ConnectTestCase, mute_extensions
@@ -240,7 +241,7 @@ class TestRecordingTranscription(ConnectTestCase):
         self.assertFalse(rec.media_url)
 
         rec.transcribe_recording('fake-key', 'Summarize this call.')
-        self.assertEqual(rec.transcription_error, 'Recording media not available')
+        self.assertIn('not a trusted provider host', rec.transcription_error)
         self.assertFalse(rec.transcript)
 
     def test_transcribe_recording_file_too_large(self):
@@ -263,42 +264,29 @@ class TestRecordingTranscription(ConnectTestCase):
         self.assertIn('size limit', rec.transcription_error)
         self.assertFalse(rec.transcript)
 
+    @contextmanager
+    def _speech_service(self, **create):
+        """A speech and summary service, and audio bytes, that need no network."""
+        client = MagicMock()
+        client.audio.transcriptions.create = MagicMock(**create)
+        client.chat.completions.create.return_value = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content='Test call summary.'))], usage=None)
+        with patch.object(type(self.env['connect.settings']), 'get_openai_client', return_value=client), \
+                patch.object(self.Recording.__class__, '_fetch_media_to',
+                             lambda _recording, media: media.write(b'audio')):
+            yield client
+
     def test_transcribe_recording_success(self):
         """Full transcription pipeline: download, transcribe, summarize."""
         rec = self._create_recording(media_url='https://example.com/audio.mp3')
+        said = 'Hello, this is a test of the call recording pipeline.'
+        answer = SimpleNamespace(
+            segments=[SimpleNamespace(text=said, start=0.0, end=4.0)], words=[], text=said, duration=4.0)
 
-        mock_openai = MagicMock()
-        # Mock whisper transcription: verbose_json response with segments
-        mock_segment = MagicMock()
-        mock_segment.start = 0.0
-        mock_segment.text = ' Hello, this is a test.'
-        mock_transcript_response = MagicMock()
-        mock_transcript_response.segments = [mock_segment]
-        mock_openai.audio.transcriptions.create.return_value = mock_transcript_response
+        with self._speech_service(return_value=answer):
+            rec.transcribe_recording('fake-key', 'Summarize the call.')
 
-        # Mock chat completion for summary
-        mock_choice = MagicMock()
-        mock_choice.message.content = 'Test call summary.'
-        mock_completion = MagicMock()
-        mock_completion.choices = [mock_choice]
-        mock_completion.usage = MagicMock()
-        mock_openai.chat.completions.create.return_value = mock_completion
-
-        with patch.object(
-            rec.__class__, '_download_recording_audio',
-            return_value='/tmp/fake_audio.mp3'
-        ), patch('os.path.getsize', return_value=1000), \
-                patch('os.path.exists', return_value=True), \
-                patch('os.remove'), \
-                patch('builtins.open', MagicMock()), \
-                patch.object(
-                    self.env['connect.settings'].__class__,
-                    'get_openai_client',
-                    return_value=mock_openai):
-            rec.transcribe_recording('fake-key', 'Summarize: {transcript}')
-
-        self.assertTrue(rec.transcript)
-        self.assertIn('Hello, this is a test', rec.transcript)
+        self.assertIn(said, rec.transcript)
         # summary is an Html field; Odoo wraps plain text in <p> tags
         self.assertIn('Test call summary.', str(rec.summary))
         self.assertFalse(rec.transcription_error)
@@ -309,23 +297,10 @@ class TestRecordingTranscription(ConnectTestCase):
         """Transcription error from OpenAI is captured, not raised."""
         rec = self._create_recording(media_url='https://example.com/audio.mp3')
 
-        mock_openai = MagicMock()
-        mock_openai.audio.transcriptions.create.side_effect = Exception('API rate limited')
-
-        with patch.object(
-            rec.__class__, '_download_recording_audio',
-            return_value='/tmp/fake_audio.mp3'
-        ), patch('os.path.getsize', return_value=1000), \
-                patch('os.path.exists', return_value=True), \
-                patch('os.remove'), \
-                patch('builtins.open', MagicMock()), \
-                patch.object(
-                    self.env['connect.settings'].__class__,
-                    'get_openai_client',
-                    return_value=mock_openai):
+        with self._speech_service(side_effect=ValueError('audio format not supported')):
             rec.transcribe_recording('fake-key', 'Summarize.')
 
-        self.assertIn('API rate limited', rec.transcription_error)
+        self.assertIn('audio format not supported', rec.transcription_error)
         self.assertFalse(rec.transcript)
 
     def test_make_summary_uses_completion_model_hook(self):
@@ -349,13 +324,13 @@ class TestRecordingTranscription(ConnectTestCase):
         call_args = mock_openai.chat.completions.create.call_args
         self.assertEqual(call_args.kwargs['model'], 'provider/summary-model')
 
-    def test_make_summary_legacy_separate_messages(self):
-        """Legacy prompt without {transcript} sends two separate messages."""
+    def test_make_summary_sends_the_prompt_and_the_transcript(self):
+        """The prompt and the transcript are two messages, and the prompt is sent as written."""
         rec = self._create_recording()
 
         mock_openai = MagicMock()
         mock_choice = MagicMock()
-        mock_choice.message.content = 'Legacy summary.'
+        mock_choice.message.content = 'Call summary.'
         mock_response = MagicMock()
         mock_response.choices = [mock_choice]
         mock_response.usage = MagicMock()
@@ -367,12 +342,13 @@ class TestRecordingTranscription(ConnectTestCase):
             'Hello, how are you?'
         )
 
-        self.assertEqual(result['summary'], 'Legacy summary.')
+        self.assertEqual(result['summary'], 'Call summary.')
         call_args = mock_openai.chat.completions.create.call_args
         messages = call_args.kwargs.get('messages', call_args[1].get('messages', []))
-        self.assertEqual(len(messages), 2, "Legacy path should send prompt and transcript as separate messages")
+        self.assertEqual([message['content'] for message in messages],
+                         ['Please summarize the following call.', 'Hello, how are you?'])
 
-    def test_make_summary_empty_recordset_uses_generic_context(self):
+    def test_make_summary_needs_no_recording(self):
         """Voicemail summaries may call make_summary() without a recording row."""
         mock_openai = MagicMock()
         mock_choice = MagicMock()
@@ -384,13 +360,12 @@ class TestRecordingTranscription(ConnectTestCase):
 
         result = self.Recording.make_summary(
             mock_openai,
-            'Summarize this {direction} call from {caller_name}: {transcript}',
+            'Summarize this voicemail.',
             'Please call me back.'
         )
 
         self.assertEqual(result['summary'], 'Generic summary.')
         call_args = mock_openai.chat.completions.create.call_args
         messages = call_args.kwargs.get('messages', call_args[1].get('messages', []))
-        self.assertEqual(len(messages), 1)
-        self.assertIn('unknown', messages[0]['content'])
-        self.assertIn('Unknown Caller', messages[0]['content'])
+        self.assertEqual([message['content'] for message in messages],
+                         ['Summarize this voicemail.', 'Please call me back.'])

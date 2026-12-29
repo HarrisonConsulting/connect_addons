@@ -3,10 +3,12 @@
 
 import importlib.util
 import os
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
+from odoo import fields
 from odoo.exceptions import AccessError, UserError
 from odoo.modules.module import get_module_path
 from odoo.service.model import get_public_method
@@ -280,14 +282,18 @@ class TestVoicemailBacklog(ConnectTestCase):
             self.assertEqual(call.status, 'voicemail')
         self.assertEqual(self.c.status, 'completed')
 
-    def test_backfill_names_the_box_and_leaves_an_answered_call(self):
+    def test_backfill_leaves_the_box_and_an_answered_call(self):
         connect_user = self.user.connect_user or self.env['connect.user'].create({'user': self.user.id})
         box = connect_user.voicemail_box_id or self.env['connect.voicemail_box'].create({'name': 'Dana'})
         connect_user.voicemail_box_id = box
         self.a.called_pbx_users = connect_user
         self.b.answered_user = self.user
         self.Call._file_voicemail_backlog(self.CUTOFF)
-        self.assertEqual((self.a.voicemail_box_id, self.a.status), (box, 'voicemail'))
+        self.assertEqual(self.a.status, 'voicemail')
+        self.assertFalse(self.a.voicemail_box_id)
+        reader = _make_user(self.env, 'Ray VM', 'ray_vm@example.com')
+        reader.group_ids = [(4, self.env.ref('connect.group_user').id)]
+        self.assertTrue(self.a.with_user(reader).has_access('read'))
         self.assertEqual(self.b.status, 'completed')
 
     def test_backfill_sends_nothing(self):
@@ -310,6 +316,27 @@ class TestVoicemailBacklog(ConnectTestCase):
         self.assertEqual(self.Call._file_voicemail_backlog(self.CUTOFF), 0)
         self.all.invalidate_recordset()
         self.assertEqual({c.id: c.write_date for c in self.all}, stamps)
+
+    def test_the_update_puts_only_the_last_week_in_front_of_staff(self):
+        path = os.path.join(get_module_path('connect_pbx'), 'migrations', '19.0.2.1.5', 'end-migrate.py')
+        spec = importlib.util.spec_from_file_location('vm_end_migration', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        now = fields.Datetime.now()
+        for call, days in ((self.a, 2), (self.b, 20), (self.c, 20), (self.d, 100)):
+            self.env.cr.execute('UPDATE connect_call SET create_date=%s WHERE id=%s', (now - timedelta(days=days), call.id))
+        self.env.invalidate_all()
+        with patch.object(type(self.env['bus.bus']), '_sendone') as bus, \
+                patch.object(type(self.env['mail.mail']), 'create') as mail:
+            module.migrate(self.env.cr, '19.0.2.1.4')
+        bus.assert_not_called()
+        mail.assert_not_called()
+        self.env.invalidate_all()
+        completed = self.env.ref('connect_pbx.voicemail_stage_completed')
+        self.assertEqual(self.a.voicemail_stage_id, self.stage)
+        self.assertEqual(self.b.voicemail_stage_id, self.other_stage)
+        self.assertEqual((self.c.voicemail_stage_id, self.c.voicemail_assignee_ids), (completed, self.user))
+        self.assertFalse(self.d.voicemail_stage_id)
 
     def test_migration_entrypoint(self):
         path = os.path.join(get_module_path('connect_pbx'), 'migrations',

@@ -147,21 +147,27 @@ class Call(models.Model):
             self._store_voicemail_as_attachment()
 
     @api.model
-    def _file_voicemail_backlog(self, since):
-        """File the voicemails that arrived without it: queue, box and status. Sends nothing."""
+    def _file_voicemail_backlog(self, since, handled_before=None):
+        """File the voicemails that arrived without it: queue and status. Sends nothing.
+
+        One left before `handled_before` goes to the Completed stage, or stays
+        out of the queue when there is no such stage. The box stays empty: a
+        voicemail in no box is open to every Connect user, and one in a box
+        only to its members.
+        """
         calls = self.sudo().with_context(
             tracking_disable=True, mail_notrack=True, mail_create_nolog=True).search([
                 ('voicemail_url', '!=', False), ('create_date', '>=', since),
                 '|', ('voicemail_stage_id', '=', False), ('voicemail_sid', '=', False),
             ], order='id')
-        stage = self._first_voicemail_stage()
+        first = self._first_voicemail_stage()
+        handled = self.env.ref('connect_pbx.voicemail_stage_completed', raise_if_not_found=False)
+        handled_before = fields.Datetime.to_datetime(handled_before)
         filed = 0
         for call in calls:
+            stage = handled if handled_before and call.create_date < handled_before else first
             vals = call._voicemail_queue_vals(
                 call.voicemail_sid or recording_sid_from_url(call.voicemail_url), stage)
-            box = call.called_pbx_users.voicemail_box_id
-            if len(box) == 1 and not call.voicemail_box_id:
-                vals['voicemail_box_id'] = box.id
             if not call.answered_user and call.status not in ('answered', 'voicemail'):
                 vals['status'] = 'voicemail'
             if vals:

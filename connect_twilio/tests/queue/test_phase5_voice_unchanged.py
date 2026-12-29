@@ -47,6 +47,7 @@ class TestPhase5VoiceUnchanged(TransactionCase):
         task = self.env['connect.task'].sudo().create({
             'queue_id': self.queue.id,
             'caller_sid': 'VOICE1',
+            'provider': 'twilio',
         })
         Agent = self.env['connect.agent']
         agent = Agent.search([], limit=1)
@@ -79,6 +80,7 @@ class TestPhase5VoiceUnchanged(TransactionCase):
         task = self.env['connect.task'].sudo().create({
             'queue_id': self.queue.id,
             'caller_sid': 'VOICE_NORECURSE',
+            'provider': 'twilio',
         })
         Agent = self.env['connect.agent']
         agent = Agent.search([], limit=1)
@@ -108,6 +110,7 @@ class TestPhase5VoiceUnchanged(TransactionCase):
         task = self.env['connect.task'].sudo().create({
             'queue_id': self.queue.id,
             'caller_sid': 'VOICE2',
+            'provider': 'twilio',
             'is_bridge': True,
         })
         Agent = self.env['connect.agent']
@@ -135,6 +138,7 @@ class TestPhase5VoiceUnchanged(TransactionCase):
         task = self.env['connect.task'].sudo().create({
             'queue_id': self.queue.id,
             'caller_sid': 'VOICE3',
+            'provider': 'twilio',
         })
         Agent = self.env['connect.agent']
         agent = Agent.search([], limit=1)

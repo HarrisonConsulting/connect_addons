@@ -27,7 +27,8 @@ class TestNgRecordingStorage(TransactionCase):
         self.settings = self.env['connect.settings'].search([], limit=1)
         if not self.settings:
             self.settings = self.env['connect.settings'].create({})
-        self.settings.write({'recording_storage': 's3', 's3_bucket': 'test-recordings'})
+        self.settings.write({
+            'recording_storage': 's3', 's3_bucket': 'test-recordings', 'redaction_fill': 'silence'})
         self.startPatcher(patch.object(
             type(self.env['ir.cron']), '_commit_progress', autospec=True, return_value=60.0))
 

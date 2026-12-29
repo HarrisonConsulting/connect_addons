@@ -61,11 +61,10 @@ class TestPhase5Isolation(TransactionCase):
         # Voice path on an independent reservation must still work.
         voice_res = self._make_reservation(self.voice_q, 'ISO_VOICE')
         with patch.object(
-                self.env['connect.dispatcher'].__class__,
-                '_dial_agent_standard',
-                return_value=True) as standard_mock:
+                type(self.env['connect.carrier']), '_carrier_call',
+                return_value=True) as carrier:
             voice_result = Disp._dial_agent_for_reservation(voice_res)
-        self.assertTrue(standard_mock.called)
+        self.assertEqual(carrier.call_args.args[0], 'offer_leg')
         self.assertTrue(voice_result)
 
     def test_unknown_channel_logs_error_does_not_raise(self):
@@ -97,11 +96,10 @@ class TestPhase5Isolation(TransactionCase):
         # Voice still works on a separate task.
         voice_res = self._make_reservation(self.voice_q, 'ISO_S_VOICE')
         with patch.object(
-                self.env['connect.dispatcher'].__class__,
-                '_dial_agent_standard',
-                return_value=True) as standard_mock:
+                type(self.env['connect.carrier']), '_carrier_call',
+                return_value=True) as carrier:
             voice_result = Disp._dial_agent_for_reservation(voice_res)
-        self.assertTrue(standard_mock.called)
+        self.assertEqual(carrier.call_args.args[0], 'offer_leg')
         self.assertTrue(voice_result)
 
     def test_email_handler_raise_does_not_cascade(self):
@@ -124,11 +122,10 @@ class TestPhase5Isolation(TransactionCase):
             for m in log.output))
         voice_res = self._make_reservation(self.voice_q, 'ISO_E_VOICE')
         with patch.object(
-                self.env['connect.dispatcher'].__class__,
-                '_dial_agent_standard',
-                return_value=True) as standard_mock:
+                type(self.env['connect.carrier']), '_carrier_call',
+                return_value=True) as carrier:
             voice_result = Disp._dial_agent_for_reservation(voice_res)
-        self.assertTrue(standard_mock.called)
+        self.assertEqual(carrier.call_args.args[0], 'offer_leg')
         self.assertTrue(voice_result)
 
     def test_voice_handler_raise_does_not_cascade_to_others(self):

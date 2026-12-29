@@ -5,6 +5,7 @@ from odoo import fields, models, api, release, SUPERUSER_ID
 from odoo.exceptions import AccessError, ValidationError
 from ..compat import invalidate_read_access
 from .settings import debug
+from ..tools.concurrency import reraise_if_concurrency_retry
 from ..tools.contact_contract import CATEGORIES
 
 logger = logging.getLogger(__name__)
@@ -586,7 +587,8 @@ class Call(models.Model):
         # before the call is registered in any chatter.
         try:
             channel.call._assign_originate_origin()
-        except Exception:
+        except Exception as error:
+            reraise_if_concurrency_retry(error)
             logger.exception('Cannot assign the click-to-call origin')
 
         ready = root._ready_for_registration()
@@ -707,7 +709,8 @@ class Call(models.Model):
                     body=final_message,
                     partner_ids=[k.partner_id.id for k in notify_users]
                 )
-        except Exception:
+        except Exception as error:
+            reraise_if_concurrency_retry(error)
             # logger.exception already attaches the traceback; passing the
             # exception as a % arg to a placeholder-free string raised a
             # logging error and hid the real one.
@@ -716,13 +719,15 @@ class Call(models.Model):
     def register_call_post_message(self, obj, **kwargs):
         try:
             obj.with_user(SUPERUSER_ID).with_context(mail_create_nosubscribe=False).message_post(**kwargs)
-        except Exception:
+        except Exception as error:
+            reraise_if_concurrency_retry(error)
             logger.exception('Register call error: ')
 
     def register_summary_to_rec(self, rec, summary):
         try:
             rec.with_user(SUPERUSER_ID).message_post(body=summary)
         except Exception as e:
+            reraise_if_concurrency_retry(e)
             logger.error('Cannot register summary: %s', e)
 
     @api.constrains('summary')

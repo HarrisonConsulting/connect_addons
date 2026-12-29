@@ -17,6 +17,12 @@ SQL = 'odoo.sql_db'
 REPLAY = 'odoo.service.model'
 
 
+class Conflict(SerializationFailure):
+    """The database's refusal of a write, with the code a live cursor gives it."""
+
+    pgcode = '40001'
+
+
 @tagged('post_install', '-at_install')
 class TestCallRecordRace(RaceCase):
 
@@ -51,6 +57,36 @@ class TestCallRecordRace(RaceCase):
         with self.assertRaises(SerializationFailure):
             self.transcribe_in_one_transaction(recording_id)
         self._assert_linked(recording_id)
+
+    def _replayed_after_a_conflict_in(self, model, method):
+        """Process a call record whose step METHOD meets a concurrent write the first time."""
+        recording_id = self._uploaded()
+        Model = type(self.env[model])
+        original = getattr(Model, method)
+        runs = []
+
+        def step(records, *args, **kwargs):
+            runs.append(1)
+            if len(runs) == 1:
+                raise Conflict()
+            return original(records, *args, **kwargs)
+
+        with self.job() as env, patch.object(Model, method, step), mute_logger(SQL, REPLAY), \
+                self.assertNoLogs('odoo.addons.connect.models.call', 'ERROR'):
+            retrying(lambda: self._call_record(env), env)
+        self.assertGreater(len(runs), 1)
+        self._assert_linked(recording_id)
+
+    def test_a_conflict_while_the_origin_is_assigned_is_replayed(self):
+        self._replayed_after_a_conflict_in('connect.call', '_assign_originate_origin')
+
+    def test_a_conflict_while_the_call_is_registered_is_replayed(self):
+        self._replayed_after_a_conflict_in('connect.call', '_get_registration_records')
+
+    def test_a_conflict_while_the_call_is_posted_is_replayed(self):
+        Call = type(self.env['connect.call'])
+        with patch.object(Call, '_get_registration_records', lambda call: call):
+            self._replayed_after_a_conflict_in('connect.call', 'message_post')
 
     def test_a_call_record_that_loses_is_replayed_and_links_the_recording(self):
         recording_id = self._uploaded()
@@ -147,12 +183,6 @@ class TestVoicemailsWritten(RaceCase):
 class TestVoicemailsWrittenAlone(TestVoicemailsWritten):
 
     ALONE = True
-
-
-class Conflict(SerializationFailure):
-    """The database's refusal of a write, with the code a live cursor gives it."""
-
-    pgcode = '40001'
 
 
 @tagged('post_install', '-at_install')

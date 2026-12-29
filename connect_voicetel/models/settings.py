@@ -192,13 +192,14 @@ class Settings(models.Model):
 
     @api.model
     @api.private
-    def get_voicetel_client(self):
+    def get_voicetel_client(self, **options):
         """VoiceML SDK client for the configured account (ADR-066 as amended).
 
         The ``voiceml`` package is VoiceTel's own SDK: the same
         Twilio-compatible REST surface with native ``base_url`` host config
         and typed errors (``voiceml.exceptions.ApiError`` subclasses carrying
-        ``code``), so no string matching on exception text.
+        ``code``), so no string matching on exception text. ``options`` are
+        the client's own, such as ``timeout``.
         """
         account_sid = self.sudo().get_param("voicetel_account_sid")
         api_key = self.sudo().get_param("voicetel_api_key")
@@ -208,6 +209,7 @@ class Settings(models.Model):
             account_sid=account_sid,
             api_key=api_key,
             base_url='https://{}'.format(self._voicetel_api_host()),
+            **options,
         )
 
     @api.model

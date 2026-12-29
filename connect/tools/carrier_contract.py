@@ -97,8 +97,9 @@ STEPS = (
          'Takes a late agent\'s leg out of the room and leaves the room open.',
          'task, leg_ref, room_ref', 'nothing', 'connect.task._on_agent_joined'),
     Step('redirect_leg', 'action', 'wait', 'Move the caller on',
-         'Moves the caller\'s leg out of the room onto `program`.',
-         'task, purpose, program', 'bool', 'connect.task._overflow'),
+         'Moves the caller\'s leg out of the room onto `program`. False when the carrier refused, '
+         'None when its answer is unknown and the move may have taken effect.',
+         'task, purpose, program', 'True, False or None', 'connect.task._overflow'),
     Step('leg_state', 'action', 'wait', 'Ask if the caller is still there',
          'What leg `leg_ref` ended as, or None while it is live.',
          'leg_ref', 'outcome or None', 'connect.task._caller_leg_ended'),

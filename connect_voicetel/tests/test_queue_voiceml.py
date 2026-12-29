@@ -15,6 +15,7 @@ from urllib.parse import parse_qs
 
 import httpx
 from voiceml import Client
+from voiceml.exceptions import APITimeoutError, NotFoundError, ServerError
 from voiceml.webhooks import compute_signature
 
 from odoo import fields
@@ -64,7 +65,7 @@ class VoiceTelQueueCase(TransactionCase):
         self.client.conferences.create_participant.return_value = SimpleNamespace(
             call_sid='CAsupervisor')
         for name, value in (
-                ('_voicetel_client', lambda carrier: self.client),
+                ('_voicetel_client', lambda carrier, **options: self.client),
                 ('_carrier_agent_targets_voicetel',
                  lambda carrier, user: [AGENT_TARGET])):
             patcher = patch.object(type(self.Carrier), name, value)
@@ -279,6 +280,25 @@ class TestVoiceTelQueue(VoiceTelQueueCase):
                       'recordingStatusCallback="https://odoo.example.com/voicetel/'
                       'webhook/vm_recordingstatus"', document)
         self.assertTrue(document.endswith('<Hangup /></Response>'))
+
+    def test_move_says_whether_voicetel_refused_or_did_not_answer(self):
+        self.open_proving()
+        queue = self.queue
+        task = self.holding_task('CAmove', queue)
+        options = []
+        with patch.object(
+                type(self.Carrier), '_voicetel_client',
+                lambda carrier, **kw: options.append(kw) or self.client), \
+                self.assertLogs('odoo.addons.connect_voicetel.models.carrier', 'ERROR'):
+            for error, moved in (
+                    (NotFoundError('gone', status_code=404), False),
+                    (APITimeoutError('slow', status_code=0), None),
+                    (ServerError('down', status_code=503), None),
+                    (None, True)):
+                self.client.calls.update.side_effect = error
+                self.assertIs(self.Carrier._carrier_redirect_leg_voicetel(
+                    task, 'overflow', (neutral.Hangup(),)), moved)
+        self.assertEqual(options, [{'timeout': 5, 'max_retries': 0}] * 4)
 
     def test_callback_offer_is_not_made_on_voicetel(self):
         """VoiceTel places no call back to the caller, so the queue keeps

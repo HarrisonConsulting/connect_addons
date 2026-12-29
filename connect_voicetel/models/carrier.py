@@ -14,6 +14,7 @@ import logging
 import re
 from xml.etree import ElementTree as ET
 
+from voiceml.exceptions import ApiError
 from voiceml.models import (
     CreateCallRequest, CreateParticipantRequest, UpdateCallRequest,
     UpdateParticipantRequest)
@@ -30,6 +31,9 @@ from ..tools import canonical_call_params, signed_url
 _logger = logging.getLogger(__name__)
 
 PROVIDER = 'voicetel'
+
+# Seconds VoiceTel has to answer when a caller is moved.
+CALLER_MOVE_TIMEOUT = 5
 
 # CallStatus to the carrier-neutral outcome. VoiceML spells some statuses
 # two ways.
@@ -313,8 +317,8 @@ class ConnectCarrier(models.AbstractModel):
     # ------------------------------------------------------------------
 
     @api.model
-    def _voicetel_client(self):
-        return self.env['connect.settings'].sudo().get_voicetel_client()
+    def _voicetel_client(self, **options):
+        return self.env['connect.settings'].sudo().get_voicetel_client(**options)
 
     @api.model
     def _voicetel_from_number(self, task=None):
@@ -563,7 +567,9 @@ class ConnectCarrier(models.AbstractModel):
         """Move the caller's leg out of the room onto `program`.
 
         A program that ends recording ends the call too, so a caller who
-        leaves a message is hung up rather than asked again.
+        leaves a message is hung up rather than asked again. The request is
+        made once within CALLER_MOVE_TIMEOUT, so the answer to the caller's
+        hold request is not late. None when VoiceTel's answer is unknown.
         """
         program = tuple(program)
         if program and isinstance(program[-1], neutral.Record):
@@ -574,14 +580,16 @@ class ConnectCarrier(models.AbstractModel):
             return False
         body, _mimetype = self.carrier_render(PROVIDER, program)
         task.sudo().write({'caller_redirected_at': fields.Datetime.now()})
+        client = self._voicetel_client(timeout=CALLER_MOVE_TIMEOUT, max_retries=0)
         try:
-            self._voicetel_client().calls.update(
+            client.calls.update(
                 task.caller_sid, UpdateCallRequest(Twiml=body))
-        except Exception:
+        except Exception as error:
+            refused = isinstance(error, ApiError) and 400 <= error.status_code < 500
             _logger.exception(
-                '[webhooks] event=caller_redirect_failed sid=%s task_id=%s',
-                task.caller_sid, task.id)
-            return False
+                '[webhooks] event=caller_redirect_failed sid=%s task_id=%s '
+                'refused=%s', task.caller_sid, task.id, refused)
+            return False if refused else None
         _logger.info(
             '[webhooks] event=caller_redirected sid=%s task_id=%s purpose=%s',
             task.caller_sid, task.id, purpose)

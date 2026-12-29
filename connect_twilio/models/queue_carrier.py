@@ -6,16 +6,22 @@ import json
 import logging
 from urllib.parse import urljoin
 
+from twilio.base.exceptions import TwilioRestException
+
 from odoo import api, fields, models
 
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.queue.log_utils import sanitize_payload
 from odoo.addons.connect.tools import carrier as neutral
+from odoo.addons.connect.tools.contact_contract import ContactRefused
 from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 
 from .twiml import pretty_xml
 
 logger = logging.getLogger(__name__)
+
+# Seconds Twilio has to connect, and to answer, when a caller is moved.
+CALLER_MOVE_TIMEOUT = 5
 
 # Twilio's own hold music, played when neither the queue nor the
 # Default Hold Music URL setting names any.
@@ -175,6 +181,10 @@ class Queue(models.Model):
         the conference participant-leave abandon path does not mistake the
         deliberate exit for a hangup. Logged-loud; never raises into the
         waitUrl response path.
+
+        True when Twilio moved the leg, False when it refused, and None when
+        its answer is unknown and the leg may have moved. The request is given
+        CALLER_MOVE_TIMEOUT, so the waitUrl response still reaches Twilio.
         """
         if not caller_sid:
             logger.warning(
@@ -190,16 +200,25 @@ class Queue(models.Model):
                     'task_id=%s', task.id)
         try:
             client = self.env['connect.settings'].get_client()
+            client.http_client.inner.timeout = CALLER_MOVE_TIMEOUT
+        except Exception:
+            logger.exception(
+                '[webhooks] event=caller_redirect_no_client sid=%s queue_id=%s',
+                caller_sid, self.id)
+            return False
+        try:
             client.calls(caller_sid).update(twiml=twiml)
             logger.info(
                 '[webhooks] event=caller_redirected sid=%s queue_id=%s',
                 caller_sid, self.id)
             return True
-        except Exception:
+        except Exception as error:
+            refused = isinstance(error, ContactRefused) or (
+                isinstance(error, TwilioRestException) and 400 <= error.status < 500)
             logger.exception(
-                '[webhooks] event=caller_redirect_failed sid=%s queue_id=%s',
-                caller_sid, self.id)
-            return False
+                '[webhooks] event=caller_redirect_failed sid=%s queue_id=%s '
+                'refused=%s', caller_sid, self.id, refused)
+            return False if refused else None
 
     def _play_queue_prompt(self, response, audio, record, literal,
                            seed=None):

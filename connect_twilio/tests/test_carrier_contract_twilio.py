@@ -4,6 +4,8 @@
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import requests
+from twilio.base.exceptions import TwilioRestException
 from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request
 
@@ -51,6 +53,24 @@ class TestTwilioCarrierContract(CarrierContractCase):
     def test_unsigned_request_refused(self):
         with self.assertLogs('odoo.addons.connect_twilio.models.settings', 'ERROR'):
             super().test_unsigned_request_refused()
+
+    def test_move_says_whether_twilio_refused_or_did_not_answer(self):
+        queue = self.env['connect.queue'].create({'name': 'Contract move'})
+        transport = SimpleNamespace(timeout=15)
+        client = MagicMock()
+        client.http_client = SimpleNamespace(inner=transport)
+        update = client.calls.return_value.update
+        with patch.object(type(self.env['connect.settings']), 'get_client',
+                          return_value=client), \
+                self.assertLogs('odoo.addons.connect_twilio.models.queue_carrier', 'ERROR'):
+            for error, moved in (
+                    (TwilioRestException(404, '/Calls'), False),
+                    (TwilioRestException(503, '/Calls'), None),
+                    (requests.exceptions.ReadTimeout(), None),
+                    (None, True)):
+                update.side_effect = error
+                self.assertIs(queue._push_twiml_to_call('CAmove', '<Response/>'), moved)
+        self.assertEqual(transport.timeout, 5)
 
     def test_agent_legs_are_ended_after_the_commit(self):
         """A ringing leg refuses `completed` and is canceled instead."""

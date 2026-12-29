@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """Browser cover for the active-calls systray button.
 
-Whether the active-calls button is present at all is invisible to a server-side
-test. Only a real page load can say. The tours that mount a softphone need a
+What the active-calls button opens is invisible to a server-side test. Only a
+real page load can say. The tours that mount a softphone need a
 provider, so they live with it: connect_twilio/tests/test_softphone_tour.py.
 """
 
@@ -30,14 +30,14 @@ class TestSystrayTour(HttpCase):
         # it with session.debug, which is '' in a test session.
         cls.env['ir.ui.menu'].with_user(cls.admin).load_web_menus('')
 
-    def test_active_calls_tray_hidden_without_calls(self):
+    def test_active_calls_panel_without_calls(self):
         # The active-calls button is a separate service and renders without a
         # softphone.
         self.env['connect.call'].search([('status', '=', 'in-progress')]).unlink()
         self.start_tour(
-            '/odoo', 'connect_active_calls_absent_tour', login=self.admin.login)
+            '/odoo', 'connect_active_calls_empty_tour', login=self.admin.login)
 
-    def test_active_calls_tray_shows_live_count(self):
+    def test_active_calls_panel_lists_and_opens_a_call(self):
         self.env['connect.call'].search([('status', '=', 'in-progress')]).unlink()
         self.env['connect.call'].create({
             'direction': 'incoming',
@@ -46,4 +46,4 @@ class TestSystrayTour(HttpCase):
             'called': '+15559990002',
         })
         self.start_tour(
-            '/odoo', 'connect_active_calls_present_tour', login=self.admin.login)
+            '/odoo', 'connect_active_calls_tour', login=self.admin.login)

@@ -9,9 +9,9 @@
  *       headless test it never registers — the path that would otherwise
  *       spray "Reconnecting to phone service..." across the screen).
  *
- *   connect_active_calls_absent_tour / connect_active_calls_present_tour
- *       The active-calls button exists only while calls are in progress, and
- *       carries the live count.
+ *   connect_active_calls_empty_tour / connect_active_calls_tour
+ *       The active-calls button opens and closes a panel that lists the calls
+ *       in progress, or says that there are none. A row opens its call.
  */
 
 import { registry } from "@web/core/registry";
@@ -55,30 +55,27 @@ registry.category("web_tour.tours").add("connect_phone_tray_state_tour", {
     ],
 });
 
-registry.category("web_tour.tours").add("connect_active_calls_absent_tour", {
+registry.category("web_tour.tours").add("connect_active_calls_empty_tour", {
     url: "/odoo",
     steps: () => [
         {
-            content: "Wait for the webclient",
-            trigger: ".o_main_navbar",
+            content: "Press the active-calls button",
+            trigger: ".o_menu_systray button[title='Toggle Calls']",
+            run: "click",
         },
         {
-            content: "No calls in progress means no active-calls button",
-            trigger: "body:not(:has(.connect-active-calls-tray))",
+            content: "The panel says that nobody is on a call",
+            trigger: ".o_active_calls .no-active-calls",
         },
     ],
 });
 
-registry.category("web_tour.tours").add("connect_active_calls_present_tour", {
+registry.category("web_tour.tours").add("connect_active_calls_tour", {
     url: "/odoo",
     steps: () => [
         {
-            content: "Active-calls button appears while a call is in progress",
-            trigger: ".connect-active-calls-tray button",
-        },
-        {
-            content: "It shows the live count",
-            trigger: ".connect-active-calls-tray .connect-active-calls-count:contains('1')",
+            content: "Press the active-calls button",
+            trigger: ".o_menu_systray button[title='Toggle Calls']",
             run: "click",
         },
         {
@@ -86,13 +83,27 @@ registry.category("web_tour.tours").add("connect_active_calls_present_tour", {
             trigger: ".o_active_calls td:contains('+15551230001')",
         },
         {
-            content: "The panel stays put until dismissed, then closes",
-            trigger: ".o_active_calls .o_active_calls_close",
+            content: "Press the button again",
+            trigger: ".o_menu_systray button[title='Toggle Calls']",
             run: "click",
         },
         {
-            content: "Panel is closed but the button remains",
-            trigger: ".connect-active-calls-tray button:not(.active)",
+            content: "The panel is closed",
+            trigger: "body:not(:has(.o_active_calls))",
+        },
+        {
+            content: "Open the panel once more",
+            trigger: ".o_menu_systray button[title='Toggle Calls']",
+            run: "click",
+        },
+        {
+            content: "Open the call",
+            trigger: ".o_active_calls td:contains('+15551230001')",
+            run: "click",
+        },
+        {
+            content: "The call is on screen",
+            trigger: ".o_form_view .o_breadcrumb, .o_form_view .o_form_sheet",
         },
     ],
 });

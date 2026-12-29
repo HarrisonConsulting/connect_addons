@@ -56,7 +56,7 @@ class ConnectPortalAgentInvite(models.TransientModel):
         help='Max concurrent SMS tasks. 0 disables SMS.')
     create_voicemail_box = fields.Boolean(
         string='Personal Voicemail Box', default=True,
-        help='Ensure the agent is a member of their personal voicemail box.')
+        help='Create a voicemail box for the agent, with the agent as its only member.')
 
     @api.model
     def _default_domain(self):
@@ -93,8 +93,7 @@ class ConnectPortalAgentInvite(models.TransientModel):
 
         user = self._get_or_create_portal_user(partner, login)
 
-        # Telephony identity. connect.user.create auto-creates a voicemail box
-        # and grants the portal group via the manage_group branch (share user).
+        # Telephony identity. connect.user.create grants the portal group via the manage_group branch (share user).
         # No explicit group write here — that would be a second code path and
         # could place a non-share user in the portal group.
         cuser = self.env['connect.user'].sudo().create({
@@ -102,6 +101,8 @@ class ConnectPortalAgentInvite(models.TransientModel):
             'domain': self.domain_id.id,
             'user': user.id,
             'client_enabled': True,
+            'voicemail_box_id': self.create_voicemail_box and self.env['connect.voicemail_box'].sudo().create({
+                'name': user.name, 'member_ids': [Command.set(user.ids)]}).id,
         })
 
         agent = self.env['connect.agent'].sudo().create({
@@ -114,10 +115,6 @@ class ConnectPortalAgentInvite(models.TransientModel):
         self._assign_queues(agent)
         self._assign_skills(agent)
         self._apply_capacities(agent)
-
-        if self.create_voicemail_box and cuser.voicemail_box_id:
-            cuser.voicemail_box_id.sudo().write(
-                {'member_ids': [Command.link(user.id)]})
 
         self._send_portal_invite(user)
 

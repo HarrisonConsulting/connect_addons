@@ -73,10 +73,18 @@ class TestPortalProvisioning(TransactionCase):
         self.assertNotIn('sms', caps)
 
         self.assertTrue(cuser.voicemail_box_id)
-        self.assertIn(user, cuser.voicemail_box_id.member_ids)
+        self.assertEqual(cuser.voicemail_box_id.member_ids, user)
 
         self.assertTrue(user._can_access_connect_portal(),
                         'provisioned agent passes the portal access gate')
+
+    def test_no_box_is_made_when_the_option_is_clear(self):
+        boxes = self.env['connect.voicemail_box'].search_count([])
+        self._run_wizard(create_voicemail_box=False)
+        cuser = self.env['connect.user'].search([('user', '=', self.partner.user_ids.id)])
+        self.assertTrue(cuser)
+        self.assertFalse(cuser.voicemail_box_id)
+        self.assertEqual(self.env['connect.voicemail_box'].search_count([]), boxes)
 
     def test_invite_refuses_existing_internal_user(self):
         """A contact that already has an internal user can't be turned into a

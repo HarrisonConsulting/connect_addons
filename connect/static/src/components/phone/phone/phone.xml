@@ -333,7 +333,7 @@
                             <span t-out="slot.caller"/>
                             <small><t t-out="slot.parked_by"/> · <t t-out="parkedFor(slot)"/></small>
                         </span>
-                        <small t-if="slot.ringing">Ringing <t t-out="slot.ringing"/></small>
+                        <small t-if="slot.ringing" class="o_parked_ringing" t-att-title="slot.ringing">Ringing <t t-out="slot.ringing"/></small>
                         <button t-else="" type="button" class="btn btn-sm btn-primary"
                                 t-on-click="() => this._onClickRetrieve(slot)">Retrieve</button>
                     </div>

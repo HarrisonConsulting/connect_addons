@@ -492,15 +492,31 @@
     background: var(--Phone-bg);
     color: var(--Phone-text);
 
+    // Two rows and the heading fit in 96px, the room the keypad can give.
     .o_parked_call {
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 2px 0;
+      padding: 1px 0;
+      line-height: 1.2;
+
+      .btn {
+        padding-top: 2px;
+        padding-bottom: 2px;
+      }
     }
 
     .o_parked_slot {
       white-space: nowrap;
+    }
+
+    .o_parked_ringing {
+      flex: 0 1 auto;
+      max-width: 45%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--Phone-muted);
     }
 
     .o_parked_who {

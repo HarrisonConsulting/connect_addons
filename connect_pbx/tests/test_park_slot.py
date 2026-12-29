@@ -238,6 +238,14 @@ class TestParkCall(ParkCase):
             ('cron_id', '=', cron.id),
             ('call_at', '=', slot.parked_at + timedelta(seconds=120))]))
 
+    def test_a_rollback_after_the_move_names_the_room(self):
+        self.env.cr.postrollback.clear()
+        self.assertTrue(self._park(2)['success'])
+        with self.assertLogs('odoo.addons.connect_pbx.models.park_slot', level='ERROR') as logs:
+            self.env.cr.postrollback.run()
+        self.assertIn('room park-2', logs.output[0])
+        self.assertIn(self.caller_leg.sid, logs.output[0])
+
     def test_an_occupied_slot_is_refused(self):
         self._occupy(3)
         result = self._park(3)

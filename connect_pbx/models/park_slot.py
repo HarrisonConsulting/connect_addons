@@ -211,6 +211,8 @@ class ParkSlot(models.Model):
                 'parked_at': fields.Datetime.now(),
                 'rang_back': False,
             })
+            # A conflict in the database shows here, while the caller has not moved.
+            self.env.flush_all()
             try:
                 self.env['connect.carrier'].sudo()._carrier_call(
                     'park_call', provider, slot, leg_ref)
@@ -218,6 +220,7 @@ class ParkSlot(models.Model):
                 # Nothing moved, so the slot must not claim a caller.
                 slot._clear_slot()
                 raise
+            self._log_if_park_is_rolled_back(slot, channel.call.id, leg_ref)
 
             logger.info('park_call: Call %s parked on slot %s by %s',
                         channel.call.id, slot_number, self.env.user.login)
@@ -232,6 +235,14 @@ class ParkSlot(models.Model):
             reraise_if_concurrency_retry(e)
             logger.exception('park_call: Failed to park call %s', channel.call.id)
             return {'success': False, 'error': str(e)}
+
+    def _log_if_park_is_rolled_back(self, slot, call_id, leg_ref):
+        """A rollback empties the slot but cannot move the caller back out of
+        the room, so name the room while it is known."""
+        room = slot.conference_name
+        self.env.cr.postrollback.add(lambda: logger.error(
+            'park_call: rolled back after leg %s of call %s moved into room %s; '
+            'the caller waits there and no slot shows them', leg_ref, call_id, room))
 
     @api.model
     def unpark_call(self, slot_number):

@@ -16,13 +16,14 @@ import uuid as uuid_lib
 from datetime import timedelta
 from unittest.mock import patch
 
-from psycopg2.errors import SerializationFailure
+from psycopg2.errors import SerializationFailure, UniqueViolation
 
 from odoo.exceptions import UserError
 from odoo.tests import tagged
 from odoo.tools import mute_logger
 
 from odoo.addons.connect.tests.common import ConnectTestCase
+from odoo.addons.connect_pbx.models.audio import UtteranceConflict
 
 
 @tagged('post_install', '-at_install')
@@ -208,6 +209,31 @@ class TestTwimlAudioFallback(ConnectTestCase):
                 tw.write(vals)
                 with self.subTest(vals=vals), self.assertRaises(SerializationFailure):
                     tw.render(request={}, params={})
+
+    def test_text_the_parser_refuses_plays_the_fallback(self):
+        audio = self._make_audio(static_text='Hello\x0bthere')
+        tw = self._make_twiml(f"{{{{ audio('{audio.uuid}') }}}}<Hangup/>")
+        with mute_logger('odoo.addons.connect_pbx_twilio.models.twiml'):
+            out = tw.render(request={}, params={})
+        self.assertIn('configuration error', out)
+        self.assertIn('<Hangup/>', out)
+
+    def test_an_audio_another_call_stored_first_is_replayed(self):
+        audio = self._make_audio()
+        tw = self._make_twiml(f"{{{{ audio('{audio.uuid}') }}}}")
+        with patch.object(type(self.env['connect.audio.utterance']), 'create', side_effect=UniqueViolation()), \
+                self.assertRaises(UtteranceConflict):
+            tw.render(request={}, params={})
+        self.assertIn('Hello world', tw.render(request={}, params={}))
+
+    def test_twipy_joins_the_verbs_to_its_own_markup(self):
+        audio = self._make_audio()
+        tw = self._make_twiml('')
+        tw.write({'code_type': 'twipy', 'twipy':
+                  "self.twiml = '<Response>' + audio('%s') + '<Hangup/></Response>'" % audio.uuid})
+        out = tw.render(request={}, params={})
+        self.assertTrue(out.startswith('<Response><Say'), out)
+        self.assertTrue(out.endswith('<Hangup/></Response>'), out)
 
     def test_a_note_that_fails_leaves_the_caller_the_fallback(self):
         tw = self._make_twiml(f"{{{{ audio('{uuid_lib.uuid4()}') }}}}")

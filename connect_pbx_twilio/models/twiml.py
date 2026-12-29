@@ -16,7 +16,7 @@ from twilio.twiml.voice_response import VoiceResponse
 
 from odoo import fields, models, api
 
-from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
+from odoo.addons.connect.tools.concurrency import is_concurrency_error, reraise_if_concurrency_retry
 
 logger = logging.getLogger(__name__)
 
@@ -119,15 +119,15 @@ class TwiML(models.Model):
         try:
             with self.env.cr.savepoint():
                 audio.play_on(response, record=record)
+            # The verbs join the response of the body that cites the audio.
+            return ''.join(
+                ElementTree.tostring(verb, encoding='unicode')
+                for verb in ElementTree.fromstring(str(response))) or None
         except Exception as error:
             reraise_if_concurrency_retry(error)
             logger.error('TwiML application %s could not play audio %s (%s)',
                          self.id, audio.id, type(error).__name__)
             return None
-        # The verbs join the response of the body that cites the audio.
-        return Markup(''.join(
-            ElementTree.tostring(verb, encoding='unicode')
-            for verb in ElementTree.fromstring(str(response)))) or None
 
     def _play_fallback(self, reason, uuid, audio):
         """The verbs of the message played in place of an audio, noted in the chatter."""
@@ -138,7 +138,7 @@ class TwiML(models.Model):
         verbs = fallback and self._audio_verbs(fallback)
         if not verbs:
             logger.error('TwiML application %s: the fallback audio %s is missing or does not play', self.id, key)
-            return Markup('<!-- fallback audio missing -->')
+            return '<!-- fallback audio missing -->'
         return verbs
 
     def _note_fallback(self, reason, uuid, audio):
@@ -169,6 +169,9 @@ class TwiML(models.Model):
                     return
                 record.message_post(body=body, message_type='notification', subtype_xmlid='mail.mt_note')
                 record[stamp] = now
-        except Exception:
+        except Exception as error:
             # Not replayed: the call goes on without the note.
-            logger.exception('TwiML application %s could not note an audio fallback', self.id)
+            if is_concurrency_error(error):
+                logger.info('TwiML application %s: another call wrote first, the audio fallback is not noted', self.id)
+            else:
+                logger.exception('TwiML application %s could not note an audio fallback', self.id)

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Voicemail arrival filing and the backlog backfill."""
 
+import base64
 import importlib.util
 import os
 from datetime import timedelta
@@ -150,6 +151,26 @@ class TestVoicemailArrival(ConnectTestCase):
         self.assertFalse(call.voicemail_url)
         self.assertEqual(self._deliver_in_order(call, params, 'voicemail', 'voicemail', 'recording'), 1)
         self._assert_one_voicemail(call)
+
+    def test_the_carrier_copy_is_deleted_between_the_general_report_and_the_voicemail_report(self):
+        self._store_in_odoo()
+        call, channel = self._fixture()
+        params = self._params(channel)
+        self._deliver_in_order(call, params, 'recording')
+        recording = self.env['connect.recording'].search([('sid', '=', SID_A)])
+        recording.recording_attachment = base64.b64encode(b'ID3 archived')
+        recording.write({'redaction_state': 'none', 'provider_delete_pending': False,
+                         'provider_deleted_at': fields.Datetime.now()})
+        with patch('odoo.addons.connect_pbx.models.call.fetch_trusted_media') as get, \
+                patch(CALL + '._send_voicemail_email') as email, \
+                patch.object(self.registry['ir.cron'], '_commit_progress', return_value=float('inf')):
+            self._deliver_in_order(call, params, 'voicemail')
+            self.Call._cron_store_voicemails()
+        get.assert_not_called()
+        email.assert_called_once()
+        self._assert_one_voicemail(call)
+        self.assertEqual(call.voicemail_attachment_id.raw, b'ID3 archived')
+        self.assertFalse(call.voicemail_store_pending)
 
     def test_the_general_report_comes_after_the_voicemail_report(self):
         call, channel = self._fixture()

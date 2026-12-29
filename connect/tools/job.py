@@ -35,6 +35,11 @@ def job_transaction(env):
         _job_cursors.discard(env.cr)
 
 
+def in_job(env):
+    """True within ``job_transaction``, where ``write_result`` commits."""
+    return env.cr in _job_cursors
+
+
 def write_result(env, write):
     """Call WRITE in a short transaction of its own, again when a concurrent write refuses it.
 
@@ -43,7 +48,7 @@ def write_result(env, write):
     caller's transaction and an error is the caller's.
     """
     cr = env.cr
-    if cr not in _job_cursors:
+    if not in_job(env):
         return write()
     commit = env['ir.cron']._commit_progress
     # What WRITE calls stays in this one transaction.

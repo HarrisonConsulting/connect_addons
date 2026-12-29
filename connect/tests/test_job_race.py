@@ -9,7 +9,7 @@ from odoo import fields
 from odoo.tests import tagged
 from odoo.tools import mute_logger
 
-from ..tools.job import job_transaction, run_item, write_result
+from ..tools.job import WRITE_TRIES, job_transaction, run_item, write_result
 from .common_race import SAID, RaceCase
 from .test_cron_wake import CronWakeCase
 
@@ -60,6 +60,58 @@ class TestTranscriptionRace(RaceCase):
             recording = env['connect.recording'].browse(recording_id)
             self.assertEqual(recording.transcript, 'From the provider')
             self.assertFalse(recording.transcription_pending)
+
+    def test_a_transcript_refused_at_every_try_is_stored_by_the_next_run(self):
+        recording_id = self.committed_recording()
+        Recording = type(self.env['connect.recording'])
+        store = Recording._store_transcription
+
+        def refused(recording, *args):
+            # The transaction has read the row when the callback changes it.
+            recording.env.cr.execute('SELECT 1')
+            self.arrive()
+            return store(recording, *args)
+
+        self.during = [lambda env: None] + [
+            self._change(recording_id, duration=seconds) for seconds in range(1, WRITE_TRIES + 1)]
+        with patch.object(Recording, '_store_transcription', refused), \
+                patch('odoo.addons.connect.tools.job.time.sleep'), \
+                self.assertLogs('odoo.addons.connect.models.recording', 'WARNING'), \
+                mute_logger('odoo.sql_db'):
+            self.transcribe(recording_id)
+        self.assertFalse(self.during)
+        with self.committed() as env:
+            recording = env['connect.recording'].browse(recording_id)
+            self.assertFalse(recording.transcript)
+            self.assertFalse(recording.transcription_error)
+            self.assertTrue(recording.transcription_pending)
+            self.assertTrue(recording.unstored_transcription)
+        self.transcribe(recording_id)
+        self.assert_transcribed(recording_id)
+        with self.committed() as env:
+            recording = env['connect.recording'].browse(recording_id)
+            self.assertFalse(recording.unstored_transcription)
+            self.assertIn('Tuesday', recording.summary)
+
+    def test_a_wake_that_arrives_while_the_job_runs_is_not_lost(self):
+        recording_ids = []
+
+        def another(env):
+            first = env['connect.recording'].browse(recording_ids)
+            recording_ids.append(env['connect.recording'].with_context(skip_transcription=True).create({
+                'sid': self.tag + '-2', 'call_sid': self.tag, 'status': 'completed', 'call': first.call.id,
+                'recording_attachment': first.recording_attachment, 'recording_filename': 'b.wav',
+                'transcription_pending': True}).id)
+
+        self.during = [another]
+        with self.sweep_far_off() as cron_id, self.only(recording_ids):
+            recording_ids.append(self.committed_recording())
+            self.assertEqual(self.work_until_idle(cron_id), 2)
+        self.assertEqual(len(recording_ids), 2)
+        self.assertEqual(self.transcriber.audio.transcriptions.create.call_count, 2)
+        with self.committed() as env:
+            for recording in env['connect.recording'].browse(recording_ids):
+                self.assertIn(SAID, recording.transcript or '')
 
     def test_a_write_is_repeated_and_the_slow_work_is_not(self):
         recording_id = self.committed_recording()
@@ -147,6 +199,12 @@ class TestTranscriptionRace(RaceCase):
             self.assertTrue(recording.provider_deleted_at)
             self.assertFalse(recording.provider_delete_error)
             self.assertEqual(recording.duration, 41)
+
+
+@tagged('post_install', '-at_install')
+class TestTranscriptionRaceAlone(TestTranscriptionRace):
+
+    ALONE = True
 
 
 @tagged('post_install', '-at_install')

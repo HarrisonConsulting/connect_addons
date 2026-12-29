@@ -1,5 +1,6 @@
 import base64
 import io
+import json
 import logging
 import math
 import mimetypes
@@ -22,7 +23,7 @@ from odoo.exceptions import AccessError, ValidationError
 from ..compat import binary_content
 from ..tools.concurrency import is_concurrency_error, reraise_if_concurrency_retry
 from ..tools.cron import wake_cron
-from ..tools.job import job_transaction, run_item, write_result
+from ..tools.job import in_job, job_transaction, run_item, write_result
 from .card_guard import (DATA_REMOVED, PAD_AFTER_MS, PAD_BEFORE_MS, WITHHELD, Token,
                          mask_chunks, mask_html, mask_text, merge_intervals, merge_spans, place, scan)
 from .carrier_copy import PROVIDER_DELETE_BATCH, redact_urls
@@ -193,6 +194,10 @@ class Recording(models.Model):
     # Work-queue flag for automatic transcription or summary-only processing.
     transcription_pending = fields.Boolean(default=False, copy=False,
         help='Set while a transcription has been requested and not yet returned.')
+    unstored_transcription = fields.Binary(
+        attachment=True, copy=False, groups='base.group_system',
+        help='A finished transcription, card data already masked, that concurrent writes kept out of '
+             'this recording. The transcription job stores it on its next run.')
     transcription_price = fields.Char(groups='connect.group_admin,connect.group_webhook',
         help='Cost the provider reported for the transcription.')
     summary = fields.Html(help='Summary of the recorded conversation.')
@@ -962,8 +967,43 @@ class Recording(models.Model):
                 return
             result['transcription_error'] = self._analysis_error('Transcription', error)
             failure = error
-        write_result(self.env, lambda: self._store_transcription(
-            before, result, rows, check_error, failure))
+        try:
+            write_result(self.env, lambda: self._store_transcription(
+                before, result, rows, check_error, failure))
+        except Exception as error:
+            if not (in_job(self.env) and is_concurrency_error(error) and result.get('transcript')
+                    and not check_error):
+                raise
+            write_result(self.env, lambda: self._hold_transcription(before, result, rows))
+
+    def _hold_transcription(self, before, result, rows):
+        """Keep a paid result beside the recording, whose row is not written here."""
+        if not self.exists():
+            return
+        logger.warning('The transcript of recording %s waits for the next run: '
+                       'other writes kept it out', self.id)
+        self.env['ir.attachment'].sudo().create({
+            'name': 'unstored_transcription',
+            'res_model': self._name, 'res_id': self.id, 'res_field': 'unstored_transcription',
+            'raw': json.dumps({'before': before, 'result': result, 'rows': rows}).encode(),
+        })
+        wake_cron(self.env, 'connect.cron_transcribe_recordings',
+                  fields.Datetime.now() + timedelta(minutes=1))
+
+    def _store_held_transcription(self):
+        """Store a result an earlier run could not. Returns True when there was one."""
+        held = self.sudo().unstored_transcription
+        if not held:
+            return False
+        held = json.loads(base64.b64decode(held))
+
+        def store():
+            self._store_transcription(held['before'], held['result'], held['rows'], None, None)
+            if self.exists():
+                self.sudo().unstored_transcription = False
+
+        write_result(self.env, store)
+        return True
 
     def _takes_transcript(self):
         """Whether a transcript of ours may still be stored on this recording."""
@@ -1359,7 +1399,8 @@ class Recording(models.Model):
             waiting = self.exists() and self.transcription_retry_at and (
                 self.transcription_retry_at > fields.Datetime.now())
             if (self.exists() and self.transcription_pending
-                    and self.card_scan_state != 'error' and not waiting):
+                    and self.card_scan_state != 'error' and not waiting
+                    and not self.sudo().unstored_transcription):
                 self.transcription_pending = False
 
         write_result(self.env, store)
@@ -1377,6 +1418,8 @@ class Recording(models.Model):
 
     def _process_pending_transcription(self):
         self.ensure_one()
+        if self._store_held_transcription():
+            return
         if self.transcript and self.card_scan_state != 'error' and not self._summary_only():
             return
         if self._card_scan_only():

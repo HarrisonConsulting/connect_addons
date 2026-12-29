@@ -58,7 +58,9 @@ def restore_install_keep(env):
                     SQL.identifier(table), idents, idents,
                     SQL.identifier(table), json.dumps(data), res_id,
                 ))
-            restored += cr.rowcount
+                # Leaving the savepoint runs a statement that resets the count.
+                updated = cr.rowcount
+            restored += updated
         except Exception as e:
             _logger.warning('could not restore %s(%s) after install: %s', model, res_id, e)
     cr.execute(SQL('DROP TABLE %s', SQL.identifier(INSTALL_KEEP_TABLE)))

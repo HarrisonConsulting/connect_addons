@@ -162,51 +162,65 @@ class MessageAccess(models.Model):
         return addresses, history + [('res_id', '!=', False), ('twilio_unmatched', '=', False)]
 
     @api.model
+    def _twilio_owner(self, model, res_id):
+        """The record a text was sent from, if it still exists, and the company it belongs to."""
+        target = self.env[model].sudo().browse(res_id).exists() if model in self.env and res_id else False
+        return target, target.company_id if target and 'company_id' in target else self.env['res.company']
+
+    @api.model
     def _twilio_conversation(self, values, domain, quoted, opaque, history=None, routed=False):
-        """A quoted message identifies a thread. Otherwise require a single target."""
+        """File a text on the message it quotes, else on the record we last wrote to this address from.
+
+        Texts of several companies, or a hidden address with several records, settle nothing.
+        """
         messages = self.sudo()
-        if quoted:
-            previous = messages.search(domain + [('message_sid', '=', quoted)], limit=2)
-            if len(previous) != 1:
-                return False
+        previous = messages.search(domain + [('message_sid', '=', quoted)], limit=2) if quoted else messages
+        if len(previous) == 1:
             values['parent_message'] = previous.id
         else:
             groups = ['twilio_company_id', 'res_model', 'res_id']
-            targets = messages._read_group(domain, groups, ['__count'], limit=2)
-            if history:
-                targets += messages._read_group(history, groups, ['__count'], limit=2)
-            if len({row[:3] for row in targets}) > 1:
+            sent = messages._read_group(domain, groups)
+            if opaque:
+                sent += messages._read_group(history or [(0, '=', 1)], groups)
+                if len(set(sent)) > 1:
+                    return False
+            if len({(messages._twilio_owner(model, res_id)[1] or company).id
+                    for company, model, res_id in sent} - {False}) > 1:
                 return False
             previous = messages.search(domain, order='id desc', limit=1)
             if not previous and history:
                 previous = messages.search(history, order='id desc', limit=1)
-        if previous and previous.res_model and previous.res_id:
-            if previous.res_model not in self.env:
-                return False
-            target = self.env[previous.res_model].sudo().browse(previous.res_id).exists()
-            if not target:
-                return False
-            company = target.company_id if 'company_id' in target else False
-            if company and previous.twilio_company_id and company != previous.twilio_company_id:
-                return False
+        target, company = messages._twilio_owner(previous.res_model, previous.res_id)
+        if company and previous.twilio_company_id and company != previous.twilio_company_id:
+            return False
+        company = company or previous.twilio_company_id
+        if routed and company and company != self.env.company:
+            return False
+        if target:
             partner = previous.partner or messages._message_partner(
                 False if opaque else values['from_number'], target._name, target.id)
             values.update(res_model=target._name, res_id=target.id, partner=partner.id,
-                          twilio_company_id=(company or previous.twilio_company_id or self.env.company).id)
+                          twilio_company_id=(company or self.env.company).id)
             return True
-        if previous.twilio_company_id and previous.twilio_company_id != self.env.company:
-            return False
+        if company:
+            values['twilio_company_id'] = company.id
         if opaque:
             return True
-        number = values['from_number']
         partners = self.env['res.partner'].sudo()
-        partner = partners.get_partner_by_number(number)
-        if not partner and partners._search_partners_by_number(number):
+        holders = partners._search_partners_by_number(values['from_number'])
+        partner = partners.get_partner_by_number(values['from_number'])
+        # One contact shared by every company says nothing about whose text this is. Several do not agree on it.
+        owners = {holder.company_id for holder in holders if partner or holder.company_id}
+        if partner:
+            owners.discard(self.env['res.company'])
+        elif any(not holder.company_id for holder in holders):
+            owners.add(company or self.env.company)
+        if len(owners) > 1:
             return False
-        if partner.company_id and partner.company_id != self.env.company:
-            if routed:
+        for owner in owners:
+            if owner != (company or self.env.company) and (company or routed):
                 return False
-            # Without a messaging service only the contact says whose text this is.
-            values['twilio_company_id'] = partner.company_id.id
+            # Without a messaging service or an earlier text only the contact says whose text this is.
+            values['twilio_company_id'] = owner.id
         values['partner'] = partner.id
         return True

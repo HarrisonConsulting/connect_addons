@@ -270,6 +270,8 @@ class ConnectMessage(models.Model):
                     return
                 records = self.env[model].with_company(self.twilio_company_id).with_context(mail_create_nosubscribe=True)
                 target = records.create_record_from_message(self, default_values=defaults)
+                if not target:
+                    return
                 if 'company_id' in target and target.company_id and target.company_id != self.twilio_company_id:
                     raise ValidationError('Review the destination company.')
                 values = {'res_model': model, 'res_id': target.id}

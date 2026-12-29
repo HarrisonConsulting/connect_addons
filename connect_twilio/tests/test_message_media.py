@@ -367,18 +367,19 @@ class TestMessageMedia(TwilioTestCommon):
                                                     res_id=self.partner.id, outgoing_callerid=BUSINESS)
         self.assertFalse(self.api.requests)
 
-    def test_ambiguous_documents_require_a_scoped_reply(self):
+    def test_a_reply_goes_to_the_latest_document_unless_it_quotes_another(self):
         second = self.env['res.partner'].create({'name': 'Different document'})
         sent = [self._send(res_model='res.partner', res_id=p.id) for p in (self.alice.partner_id, second)]
         msg = self._receive()
-        self.assertTrue(msg.twilio_unmatched)
-        self.assertFalse(msg.res_id or msg.partner)
-        self.assertFalse(msg.with_user(self.alice).has_access('read'))
+        self.assertEqual((msg.res_id, msg.partner), (second.id, second))
+        self.assertFalse(msg.twilio_unmatched)
+        self.assertTrue(msg.with_user(self.alice).has_access('read'))
         quoted = self._receive(OriginalRepliedMessageSid=sent[0].message_sid)
         self.assertEqual(quoted.res_id, self.alice.partner_id.id)
-        self.assertFalse(quoted.twilio_unmatched)
+        self.assertEqual(quoted.parent_message, sent[0])
         other = self._receive(OriginalRepliedMessageSid=key('SM'))
-        self.assertTrue(other.twilio_unmatched)
+        self.assertEqual(other.res_id, second.id)
+        self.assertFalse(other.parent_message)
 
     def test_same_phone_in_two_companies_has_no_automatic_target(self):
         company = self.env['res.company'].create({'name': 'Second office'})

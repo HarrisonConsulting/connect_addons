@@ -154,10 +154,9 @@ class TestMessageWebhook(HttpCase):
             {'name': 'First Person', 'phone': STRANGER}, {'name': 'Second Person', 'phone': STRANGER}])
         message = self._text(sender=STRANGER, media=[key('ME')])
         self.assertEqual(len(message), 1)
-        self.assertFalse(message.partner or message.res_id)
-        self.assertTrue(message.twilio_unmatched)
-        self.assertFalse(message.with_user(self.reader).has_access('read'))
-        self.assertFalse(message.media_ids.with_user(self.reader).has_access('read'))
+        self.assertFalse(message.partner or message.res_model or message.res_id)
+        self.assertTrue(message.with_user(self.reader).has_access('read'))
+        self.assertTrue(message.media_ids.with_user(self.reader).has_access('read'))
 
     def test_a_reply_goes_to_the_record_we_wrote_from(self):
         project = self.env['res.partner'].create({'name': 'Job site'})
@@ -175,9 +174,53 @@ class TestMessageWebhook(HttpCase):
         self.assertEqual((message.partner, message.res_model, message.res_id), (ann, 'res.partner', ann.id))
         self.assertEqual(self._posts(message).author_id, ann)
 
+    def test_a_reply_goes_to_the_latest_record_we_wrote_from(self):
+        first, latest = self.env['res.partner'].create([{'name': 'First job'}, {'name': 'Latest job'}])
+        self._sent(first)
+        self._sent(latest)
+        message = self._text('Yes please')
+        self.assertEqual((message.res_model, message.res_id), ('res.partner', latest.id))
+        self.assertTrue(message.with_user(self.reader).has_access('read'))
+        self.assertEqual(self._posts(message).res_id, latest.id)
+
+    def test_a_reply_after_the_record_is_deleted_goes_to_the_contact(self):
+        gone = self.env['res.partner'].create({'name': 'Gone'})
+        self._sent(gone)
+        gone.unlink()
+        message = self._text('Yes please')
+        self.assertEqual((message.partner, message.res_id), (self.partner, self.partner.id))
+        self.assertTrue(message.with_user(self.reader).has_access('read'))
+
+    def _other_company(self):
+        return (self.env['res.company'].search([('id', '!=', self.company.id)], limit=1)
+                or self.env['res.company'].create({'name': 'Second office'}))
+
+    def test_texts_from_two_companies_settle_no_record_and_keep_the_stop(self):
+        ours, theirs = self.env['res.partner'].create([
+            {'name': 'Our job', 'company_id': self.company.id},
+            {'name': 'Their job', 'company_id': self._other_company().id}])
+        self._sent(ours)
+        self._sent(theirs)
+        message = self._text('Stop', media=[key('ME')])
+        self.assertTrue(message.twilio_unmatched)
+        self.assertFalse(message.res_id or self._posts(message))
+        self.assertFalse(message.with_user(self.reader).has_access('read'))
+        self.assertFalse(message.media_ids.with_user(self.reader).has_access('read'))
+        self.assertEqual(self.env['connect.twilio.messaging.consent'].sudo().search([
+            ('account_sid', '=', self.account), ('recipient', '=', CUSTOMER), ('sender', '=', LINE)]).decision, 'opt-out')
+        self.assertTrue(self.env['connect.contact.revocation'].sudo().search_count(
+            [('external_id', '=', message.message_sid)]))
+
+    def test_one_name_in_two_companies_names_no_contact(self):
+        self.env['res.partner'].create([
+            {'name': 'Same Name', 'phone': STRANGER, 'company_id': company.id}
+            for company in (self.company, self._other_company())])
+        message = self._text(sender=STRANGER)
+        self.assertTrue(message.twilio_unmatched)
+        self.assertFalse(message.partner or message.res_id)
+
     def test_a_contact_of_another_company_keeps_its_text(self):
-        other = (self.env['res.company'].search([('id', '!=', self.company.id)], limit=1)
-                 or self.env['res.company'].create({'name': 'Second office'}))
+        other = self._other_company()
         contact = self.env['res.partner'].create(
             {'name': 'Their customer', 'phone': STRANGER, 'company_id': other.id})
         message = self._text(sender=STRANGER)

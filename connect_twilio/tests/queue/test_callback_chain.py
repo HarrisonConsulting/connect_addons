@@ -23,7 +23,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from odoo import fields
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import TransactionCase, new_test_user, tagged
 
 
 @tagged('post_install', '-at_install')
@@ -47,6 +47,7 @@ class TestCallbackChain(TransactionCase):
         })
         cls.Task = cls.env['connect.task'].sudo()
         cls.Dispatcher = cls.env['connect.dispatcher']
+        cls.tool = cls.env['connect.tool'].create({'name': 'Callback line', 'adapter': 'twilio'})
         cls.ready = cls.env.ref('connect.activity_ready')
 
     def _task(self, caller_sid, **extra):
@@ -56,6 +57,7 @@ class TestCallbackChain(TransactionCase):
                           return_value=False):
             return self.Task.create({
                 'queue_id': self.queue.id,
+                'tool_id': self.tool.id,
                 'caller_sid': caller_sid,
                 'caller_number': '+15550100',
                 'state': 'pending',
@@ -65,6 +67,7 @@ class TestCallbackChain(TransactionCase):
     def _ready_agent(self, username):
         user = self.env['connect.user'].with_context(
             no_twilio_create=True).create({
+                'user': new_test_user(self.env, login=username).id,
                 'username': username, 'domain': self.domain.id,
                 'sip_enabled': False, 'client_enabled': True,
             })

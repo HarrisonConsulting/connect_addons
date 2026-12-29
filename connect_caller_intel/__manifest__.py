@@ -1,6 +1,6 @@
 {
     'name': 'Connect Caller Intel',
-    'version': '19.0.1.2.1',
+    'version': '19.0.1.2.2',
     'author': 'Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
     'license': 'Other proprietary',

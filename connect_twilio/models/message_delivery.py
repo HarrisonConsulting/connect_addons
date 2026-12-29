@@ -183,8 +183,8 @@ class MessageDelivery(models.Model):
             payload.update(schedule_type='fixed', send_at=send_at)
         if feedback:
             payload['provide_feedback'] = True
-        partner = (self.env['res.partner'].get_partner_by_number(recipient)
-                   if not whatsapp or recipient.startswith('+') else self.env['res.partner'])
+        partner = self._message_partner(
+            recipient if not whatsapp or recipient.startswith('+') else False, res_model, res_id)
         partner = partner.with_env(self.env)
         if partner and (not partner.has_access('read') or (partner.company_id and partner.company_id != company)):
             partner = self.env['res.partner']

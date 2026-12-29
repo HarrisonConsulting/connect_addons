@@ -454,18 +454,21 @@ class TestOverflow(OverflowCase):
             file_path('connect/migrations/19.0.5.4.1/post-migrate.py'),
             'connect_pending_callbacks')
         stopped = fields.Datetime.now() - timedelta(hours=1)
-        left, rejoined, ringing = self.env['connect.task'].create([{
+        left, unstopped, rejoined, ringing = self.env['connect.task'].create([{
             'queue_id': self.queue.id, 'caller_sid': 'OVF-%s' % name,
-            'state': 'pending', 'callback_requested': True} for name in 'abc'])
+            'state': 'pending', 'callback_requested': True} for name in 'abcd'])
         (left + ringing).hunt_exhausted_at = stopped
+        unstopped.callback_sent_at = stopped
+        rejoined.callback_requested = False
         self.offers[0].task_id = ringing
         for _run in range(2):
             self.env.flush_all()
             migration.migrate(self.env.cr, '19.0.5.4.0')
             self.env.invalidate_all()
-            self.assertEqual((left + rejoined + ringing).mapped('state'),
-                             ['timed_out', 'pending', 'pending'])
-            self.assertEqual(left.ended_at, stopped)
+            self.assertEqual(
+                (left + unstopped + rejoined + ringing).mapped('state'),
+                ['timed_out', 'timed_out', 'pending', 'pending'])
+            self.assertEqual((left + unstopped).mapped('ended_at'), [stopped] * 2)
 
     def test_dashboard_graph_counts_every_ended_call(self):
         """entered_at never changes, so each call is created in the window."""

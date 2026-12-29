@@ -319,6 +319,22 @@ class TestWebhookRoutes(HttpCase):
         self.assertEqual((rec.twilio_batch_state, rec.transcript), ('text', 'Support call'))
         self.http.assert_not_called()
 
+    def test_a_batch_transcript_is_stored_as_the_webhook_user(self):
+        # Another add-on may ask what the acting user may do when a transcript is stored.
+        recordings = type(self.env['connect.recording'])
+        write, writers = recordings.write, []
+
+        def record_writer(records, vals):
+            if 'transcript' in vals:
+                acting = records.sudo(False)
+                acting.check_access('read')
+                writers.append(acting.env.user)
+            return write(records, vals)
+
+        with patch.object(recordings, 'write', record_writer):
+            self.test_batch_json_is_signed_correlated_and_idempotent()
+        self.assertEqual(writers, [self.env.ref('connect.user_connect_webhook')])
+
     def test_whatsapp_location_webhook_requires_verification(self):
         self.settings.set_param('twilio_region', 'us1')
         self.settings.set_param('twilio_wa_locations', True)

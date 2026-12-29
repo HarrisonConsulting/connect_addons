@@ -137,9 +137,10 @@ class ConnectTwilioController(Controller):
             return error
         if not isinstance(data, dict) or data.get('accountId') != settings.get_param('account_sid'):
             return request.make_response('Forbidden', status=403)
+        user = request.env.ref('connect.user_connect_webhook')
         try:
             with request.env.cr.savepoint():
-                accepted = request.env['connect.recording'].sudo()._twilio_batch_callback(data)
+                accepted = request.env['connect.recording'].with_user(user).sudo()._twilio_batch_callback(data)
         except UserError:
             return request.make_response('Unmatched transcription', status=400)
         if accepted is None:

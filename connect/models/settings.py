@@ -494,7 +494,8 @@ class Settings(models.Model):
     def _config_parameter_names(self):
         return {
             name for name, field in self._fields.items()
-            if field.store and not field.compute and field.type in (
+            # A parameter holds one value, so it cannot stand for a value per company.
+            if field.store and not field.compute and not field.company_dependent and field.type in (
                 'boolean', 'char', 'text', 'selection', 'integer', 'float',
             )
         }

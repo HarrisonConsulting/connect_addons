@@ -33,12 +33,15 @@ class TestWhatsappCapabilities(TwilioTestCommon):
         self.assertEqual(self.dialer.get_whatsapp_capabilities(), {'call': False, 'message': True})
 
     def test_absent_pending_unregistered_and_ignored_sender_hide(self):
-        for values in ({'status': 'PENDING'}, {'status': 'OFFLINE'}, {'no_sync': True}, {'sid': False}):
+        for values in ({'status': 'PENDING'}, {'status': 'OFFLINE'}, {'no_sync': True}):
             with self.subTest(values=values):
                 self.sender.write({'status': 'ONLINE', 'no_sync': False, 'sid': 'XE' + '4' * 32})
                 self.sender.write(values)
                 self.assertEqual(self.dialer.get_whatsapp_capabilities(), {'call': False, 'message': False})
         self.sender.unlink()
+        self.assertEqual(self.dialer.get_whatsapp_capabilities(), {'call': False, 'message': False})
+        self.env['connect.whatsapp_sender'].create({
+            'number': '+15550008000', 'status': 'ONLINE', 'is_default': True})
         self.assertEqual(self.dialer.get_whatsapp_capabilities(), {'call': False, 'message': False})
 
     def test_sender_rule_and_unpermitted_actor_hide(self):
@@ -75,7 +78,7 @@ class TestWhatsappCapabilities(TwilioTestCommon):
         twiml = str(self.domain.originate_whatsapp_call('+15550008001', {
             'Caller': 'client:whatsappcapabilityuser@whatsappcapabilities'}))
         self.assertNotIn('<Dial', twiml)
-        self.assertIn('not available', twiml)
+        self.assertIn('Check your browser, WhatsApp sender and calling permission.', twiml)
 
     def test_unknown_voice_route_preserves_messaging(self):
         self.sender.voice_application = self.application

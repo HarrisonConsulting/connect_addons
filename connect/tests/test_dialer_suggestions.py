@@ -22,13 +22,13 @@ class TestDialerSuggestions(TransactionCase):
         return self.env['res.partner'].create({'name': self.marker, **values})
 
     def test_contact_country_precedes_user_and_preserves_extension(self):
-        partner = self._partner(country_id=self.env.ref('base.gb').id)
+        partner = self._partner(country_id=self.env.ref('base.uk').id)
         self.assertEqual(
             self.dialer.normalize_dial_number('020 7946 0018 ext. 42', partner.id),
             '+442079460018 ext. 42')
 
     def test_user_then_company_country(self):
-        self.env.company.country_id = self.env.ref('base.gb')
+        self.env.company.country_id = self.env.ref('base.uk')
         self.assertEqual(self.dialer.normalize_dial_number('(202) 555-0123'), '+12025550123')
         self.person.partner_id.country_id = False
         self.assertEqual(self.dialer.normalize_dial_number('020 7946 0018'), '+442079460018')
@@ -60,7 +60,7 @@ class TestDialerSuggestions(TransactionCase):
 
     def test_contact_rules_apply_to_lookup_and_explicit_normalization(self):
         visible = self._partner(phone='+12025550123')
-        hidden = self._partner(phone='+12025550124', country_id=self.env.ref('base.gb').id)
+        hidden = self._partner(phone='+12025550124', country_id=self.env.ref('base.uk').id)
         # A global rule deliberately excludes this one contact for ordinary
         # users; the dialer must not sudo past it to obtain its country/phone.
         self.env['ir.rule'].create({
@@ -95,7 +95,7 @@ class TestDialerSuggestions(TransactionCase):
 
     def test_national_gb_mobile_lookup_preserves_contact_country_for_us_user(self):
         partner = self._partner(phone='020 7946 0017', mobile='020 7946 0018',
-                                country_id=self.env.ref('base.gb').id)
+                                country_id=self.env.ref('base.uk').id)
         self.assertEqual(self.person.partner_id.country_id, self.env.ref('base.us'))
         matches = self.dialer.dialer_suggestions('02079460018')
         self.assertEqual([item for item in matches if item['partner_id'] == partner.id], [{

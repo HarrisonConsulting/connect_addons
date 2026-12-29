@@ -60,6 +60,8 @@ class TestToolRightsTwilio(TwilioTestCommon):
     def test_originates(self):
         fake = MagicMock()
         fake.calls.create.return_value.sid = 'CAtest0000000000000000000000000002'
+        self.env['connect.twilio.outgoing_callerid'].create({
+            'friendly_name': 'Default', 'number': '+15005550006', 'callerid_type': 'number', 'is_default': True})
         settings = self.env['connect.settings'].with_user(self.plain)
         with patch.object(type(settings), 'get_client', return_value=fake):
             settings.with_context(connect_tool_id=self.tool.id).originate_call('+15550100')

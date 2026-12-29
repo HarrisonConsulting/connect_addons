@@ -54,11 +54,11 @@ class TestPhoneAnchors(TransactionCase):
         tabs = self._resolve("//button[@aria-label='Audio Settings']/ancestor::div[1]")[0]
         self.assertIn('o_phone_tabs', tabs.get('t-attf-class'))
 
-    def test_the_row_follows_the_tabs_and_only_with_two_lines(self):
+    def test_the_row_follows_the_tabs_and_only_with_a_choice(self):
         """The Work body lands between the tabs and the row, so the row hides there."""
         tabs = self._resolve("//button[@aria-label='Audio Settings']/ancestor::div[1]")[0]
         row = tabs.xpath("following-sibling::*[not(self::comment())][1]")[0]
         self.assertEqual(row.tag, 'LineSelector')
         condition = row.get('t-if')
-        for part in ('isMultiLine', "state.activeTab !== 'work'", '!state.isAudioSettings'):
+        for part in ('hasNumberChoices', "state.activeTab !== 'work'", '!state.isAudioSettings'):
             self.assertIn(part, condition)

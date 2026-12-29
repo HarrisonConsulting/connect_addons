@@ -316,7 +316,7 @@ class TestSenderAdmin(TwilioTestCommon):
             self.settings.action_twilio_estimate_whatsapp()
         self.assertFalse(self.api.changes)
 
-    def test_an_operator_without_document_write_access_cannot_mark_a_message_read(self):
+    def test_an_operator_who_only_reads_the_document_can_mark_a_message_read(self):
         self.online()
         self.settings.twilio_wa_typing = 'v3'
         viewer = new_test_user(self.env, login='waviewer', groups='base.group_user,connect.group_user')
@@ -324,10 +324,10 @@ class TestSenderAdmin(TwilioTestCommon):
             'user': viewer.id, 'message_provider': 'twilio', 'sip_enabled': False, 'client_enabled': False})
         message = self.inbound().with_user(viewer)
         self.assertEqual(message.res_model, 'res.partner')
-        self.assertFalse(message.twilio_can_type)
-        with self.assertRaises(AccessError):
-            message.action_twilio_typing()
-        self.assertEqual(len(self.api.changes), 1)
+        self.assertFalse(self.env['res.partner'].with_user(viewer).browse(message.res_id).has_access('write'))
+        self.assertTrue(message.twilio_can_type)
+        message.action_twilio_typing()
+        self.assertEqual(self.api.changes[-1][1], '/v3/Indicators/Typing.json')
 
     def test_explicit_v2_and_v3_typing_is_throttled_and_does_not_send_a_message(self):
         self.online()

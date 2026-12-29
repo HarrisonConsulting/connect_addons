@@ -22,7 +22,7 @@ class TestCallReview(TransactionCase):
         # transcript-only visibility, including an extension's diarized transcripts.
         hidden = pages[0].get('invisible')
         values = {'recording_widget': '<audio/>', 'transcript': False,
-                  'html_transcript': False, 'elevenlabs_recording_widget': False,
+                  'recording_transcription_error': False, 'html_transcript': False, 'elevenlabs_recording_widget': False,
                   'elevenlabs_transcript': False}
         self.assertFalse(eval(hidden, {'__builtins__': {}}, values), hidden)
         values['recording_widget'] = False

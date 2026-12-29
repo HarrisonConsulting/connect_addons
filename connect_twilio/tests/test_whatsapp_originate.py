@@ -49,7 +49,7 @@ class TestWhatsappOriginate(TwilioTestCommon):
         cls.settings.set_param('account_sid', 'ACtest')
         cls.grant = cls.env['connect.twilio.whatsapp.permission'].create({
             'account_sid': 'ACtest', 'sender': '+19990001111', 'recipient': '+37360681783',
-            'decision': 'accepted', 'message_sid': 'SMtest',
+            'decision': 'accepted', 'message_sid': 'SMtest', 'sender_sid': 'XE' + '1' * 32,
         })
 
     def test_denied_or_unrelated_permission_blocks_the_agent_leg(self):

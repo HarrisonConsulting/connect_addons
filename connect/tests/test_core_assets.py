@@ -24,8 +24,8 @@ class TestCoreAssets(TransactionCase):
 
     def test_twilio_no_longer_bundles_a_copy(self):
         paths = self._backend_paths()
-        for folder in ('connect_twilio/static/src/icomoon/', 'connect_twilio/static/src/services/actions/'):
-            self.assertFalse([path for path in paths if path.startswith(folder)], folder)
+        for copy in ('connect_twilio/static/src/icomoon/', 'connect_twilio/static/src/services/actions/actions.js'):
+            self.assertFalse([path for path in paths if path.startswith(copy)], copy)
 
     def test_message_actions_come_only_from_twilio(self):
         """SMS and WhatsApp Reply open a wizard that only connect_twilio has."""

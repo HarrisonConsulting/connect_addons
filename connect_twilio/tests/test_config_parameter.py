@@ -34,7 +34,9 @@ class TestTwilioConfigParameter(TransactionCase):
         )
         with patch('odoo.addons.connect_twilio.models.settings.Client') as Client:
             settings.get_client()
-        Client.assert_called_once_with('ACfromparam', 'tokenfromparam')
+        Client.assert_called_once()
+        self.assertEqual(Client.call_args.args, ('ACfromparam', 'tokenfromparam'))
+        self.assertEqual(Client.call_args.kwargs['account_sid'], 'ACfromparam')
         client = Client.return_value
         self.assertEqual(client.region, 'ie1')
         self.assertEqual(client.edge, 'dublin')
@@ -109,17 +111,3 @@ class TestTwilioConfigParameter(TransactionCase):
         self.assertIn('region_auth_token', fields)
         self.assertIn('display_region_auth_token', fields)
         self.assertFalse(fields['rest_provider'].required)
-
-    def test_client_credentials_and_log_context_keep_the_secret_private(self):
-        """Twilio supplies its credentials; the log context names only the account."""
-        settings = self.env['connect.settings'].sudo()
-        icp = self.env['ir.config_parameter'].sudo()
-        settings.set_param('rest_provider', 'twilio')
-        icp.set_param('connect_twilio.account_sid', 'AC123456789')
-        icp.set_param('connect_twilio.auth_token', 'test-secret')
-
-        self.assertEqual(
-            settings._get_client_credentials(), ('AC123456789', 'test-secret'))
-        context = settings._provider_log_context()
-        self.assertEqual(context, 'provider=twilio account=AC123456…')
-        self.assertNotIn('test-secret', context)

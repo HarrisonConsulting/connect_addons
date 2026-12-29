@@ -47,6 +47,7 @@ class TestAudioLifecycle(AudioCommon):
                              'twilio_recording_trim': 'do-not-trim'})
         self.assertEqual(self.settings._twilio_capture_options()['recording_channels'], 'mono')
         self.http.side_effect = [response(dict(self.audio, status='in-progress'), 201)]
+        self.env.company.connect_panel_recording = True
         self.env['connect.channel'].with_user(self.owner).start_softphone_recording({
             'provider': 'twilio', 'channel_sid': self.leg_sid})
         data = self.http.call_args.kwargs['data']

@@ -315,7 +315,8 @@ class TestServiceDelivery(ServiceCommon):
     def test_whatsapp_pins_the_business_sender(self):
         self.settings.twilio_wa_service_id = self.service
         sender = self.env['connect.whatsapp_sender'].create({
-            'number': WA.split(':')[1], 'twilio_account_sid': ACCOUNT, 'status': 'ONLINE'})
+            'number': WA.split(':')[1], 'twilio_account_sid': ACCOUNT, 'status': 'ONLINE',
+            'sid': 'XE' + uuid4().hex})
         self.messages.sudo()._receive_twilio(dict(
             AccountSid=ACCOUNT, MessagingServiceSid=SERVICE, MessageSid='SM' + uuid4().hex,
             SmsStatus='received', From='whatsapp:' + self.customer, To=WA, Body='Hello'), verified=True)

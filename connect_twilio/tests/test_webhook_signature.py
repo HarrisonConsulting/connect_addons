@@ -254,7 +254,7 @@ class TestWebhookSignature(HttpCase):
                 'ConnectWaSender': sender.number}
         grant = self.env['connect.twilio.whatsapp.permission'].create({
             'account_sid': account, 'message_sid': 'SM' + uuid4().hex, 'sender': sender.number,
-            'recipient': target, 'decision': 'accepted'})
+            'recipient': target, 'decision': 'accepted', 'sender_sid': sender.sid})
 
         def post(path, **values):
             url = self.base_url() + '/twilio/webhook/' + path

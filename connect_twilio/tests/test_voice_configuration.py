@@ -55,6 +55,7 @@ class TestVoiceConfiguration(ProfileCommon):
         profile = self._save(self._profile('Recording'))
         self.settings.twilio_capture_profile_id = profile
         self.http.side_effect = [response(dict(self.audio, status='in-progress'), 201)]
+        self.env.company.connect_panel_recording = True
         self.env['connect.channel'].with_user(self.owner).start_softphone_recording({
             'provider': 'twilio', 'channel_sid': self.leg_sid})
         self.assertEqual(self.http.call_args.kwargs['data'], {'RecordingConfigurationId': profile.remote_id})

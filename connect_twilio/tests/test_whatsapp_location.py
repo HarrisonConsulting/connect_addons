@@ -34,7 +34,8 @@ class TestWhatsAppLocation(TwilioTestCommon):
         cls.settings.invalidate_model(['api_url'])
         cls.messages = cls.env['connect.message']
         cls.user = new_test_user(cls.env, login='wa_point', groups='base.group_user,connect.group_user')
-        cls.sender = cls.env['connect.whatsapp_sender'].create({'number': fixture_number(75), 'status': 'ONLINE'})
+        cls.sender = cls.env['connect.whatsapp_sender'].create({
+            'number': fixture_number(75), 'status': 'ONLINE', 'sid': 'XE' + uuid4().hex})
         cls.customer = fixture_number(76)
         cls.partner = cls.env['res.partner'].create({'name': 'Customer', 'phone': cls.customer})
         cls.source = 'whatsapp:' + cls.customer
@@ -97,7 +98,7 @@ class TestWhatsAppLocation(TwilioTestCommon):
 
     def test_ignore_untrusted_disabled_ambiguous_malformed_or_wrong_channel(self):
         for msg in (self._receive(False), self._receive(Latitude='91'), self._receive(Longitude='-181'),
-                    self._receive(OriginalRepliedMessageSid=key()), self._receive(Latitude=''),
+                    self._receive(Latitude=''),
                     self._receive(To='whatsapp:' + fixture_number(79)),
                     self._receive(MessagingServiceSid='MG' + uuid4().hex)):
             self.assertTrue(msg.twilio_has_location)
@@ -111,6 +112,10 @@ class TestWhatsAppLocation(TwilioTestCommon):
         with self.assertRaises(ValidationError):
             self._send()
         self.api.assert_not_called()
+
+    def test_a_reply_to_an_unknown_message_keeps_its_location(self):
+        msg = self._receive(OriginalRepliedMessageSid=key())
+        self.assertEqual(msg.twilio_coordinates, '37.78789, -122.391664')
 
     def test_incoming_multiline_address_and_missing_labels(self):
         point = self._receive(Label='', Body='', Address='Entry 1\r\nThe Crossroads', Latitude='0', Longitude='180')

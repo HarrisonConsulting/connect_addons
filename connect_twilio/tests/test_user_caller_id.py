@@ -321,7 +321,7 @@ class TestUserCallerId(TwilioTestCommon):
         self.pbx_user.user.partner_id.country_id = self.env.ref('base.us')
         partner = self.env['res.partner'].create({
             'name': 'British dial target', 'phone': '020 7946 0018',
-            'country_id': self.env.ref('base.gb').id,
+            'country_id': self.env.ref('base.uk').id,
         })
         settings = self.env['connect.settings'].with_user(self.pbx_user.user)
         fake = MagicMock()

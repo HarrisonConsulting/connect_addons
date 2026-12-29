@@ -12,7 +12,7 @@ class SendSMS(models.TransientModel):
             numbers = list(super()._list_all_numbers())
         except AttributeError:
             numbers = []
-        if self.env['connect.settings']._get_message_provider() != 'voicetel':
+        if self._sending_provider() != 'voicetel':
             return numbers
         seen = {number for number, _label in numbers if number}
         lines = self.env['connect.voicetel.number'].sudo().search([
@@ -32,7 +32,7 @@ class SendSMS(models.TransientModel):
         fallback = (
             parent._default_outgoing_callerid()
             if hasattr(parent, '_default_outgoing_callerid') else False)
-        if self.env['connect.settings']._get_message_provider() != 'voicetel':
+        if self._sending_provider() != 'voicetel':
             return fallback
         number = self.env.user.connect_user.voicetel_outgoing_callerid.number
         return number or fallback

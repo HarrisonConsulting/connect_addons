@@ -20,7 +20,7 @@ class SendSMS(models.TransientModel):
             numbers = list(super()._list_all_numbers())
         except AttributeError:
             numbers = []
-        if self.env['connect.settings']._get_message_provider() != 'textable':
+        if self._sending_provider() != 'textable':
             return numbers
         seen = {number for number, _label in numbers if number}
         for line in self._textable_sendable_numbers():
@@ -36,7 +36,7 @@ class SendSMS(models.TransientModel):
         fallback = (
             parent._default_outgoing_callerid()
             if hasattr(parent, '_default_outgoing_callerid') else False)
-        if self.env['connect.settings']._get_message_provider() != 'textable':
+        if self._sending_provider() != 'textable':
             return fallback
         line = self._textable_sendable_numbers()[:1]
         return line.phone_number or fallback

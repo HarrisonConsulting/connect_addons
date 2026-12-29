@@ -3,6 +3,7 @@
 from unittest.mock import patch
 from uuid import uuid4
 
+from odoo.exceptions import UserError
 from odoo.tests import TransactionCase, new_test_user, tagged
 
 from .common import TextableFixtureMixin
@@ -146,3 +147,12 @@ class TestTextableSmsFrom(TextableFixtureMixin, TransactionCase):
             chosen = composer._default_outgoing_callerid()
         self.assertEqual(calls, ['super'])
         self.assertNotEqual(chosen, self.primary.phone_number)
+
+    def test_the_composer_opens_without_a_chosen_provider_and_refuses_to_send(self):
+        with patch.object(type(self.env['connect.settings']), '_get_message_provider',
+                          side_effect=UserError('Choose a provider.')):
+            wizard = self.env['sms.composer'].create({
+                'composition_mode': 'numbers', 'numbers': '+12025550123', 'body': 'Test'})
+            self.assertFalse(wizard.outgoing_callerid)
+            with self.assertRaisesRegex(UserError, 'Choose a provider'):
+                wizard.action_send_sms()

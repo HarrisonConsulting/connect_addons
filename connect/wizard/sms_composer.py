@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 from odoo import _, api, fields, models
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 
 
 class SendSMS(models.TransientModel):
@@ -12,6 +12,17 @@ class SendSMS(models.TransientModel):
         string='From',
         help='The line this message is sent from.',
     )
+
+    @api.model
+    def _sending_provider(self):
+        """The provider that sends this person's texts, or False while none is settled.
+
+        The composer opens without one. Sending asks again and says what to select.
+        """
+        try:
+            return self.env['connect.settings']._get_message_provider()
+        except UserError:
+            return False
 
     @api.model
     def _list_all_numbers(self):

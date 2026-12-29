@@ -160,10 +160,7 @@ class SendSMS(models.TransientModel):
             numbers = list(super()._list_all_numbers())
         except AttributeError:
             numbers = []
-        try:
-            if self.env['connect.settings']._get_message_provider() != 'twilio':
-                return numbers
-        except UserError:
+        if self._sending_provider() != 'twilio':
             return numbers
         seen = {number for number, _label in numbers if number}
         lines = self.env['connect.twilio.number'].sudo().search([
@@ -186,7 +183,7 @@ class SendSMS(models.TransientModel):
         fallback = (
             parent._default_outgoing_callerid()
             if hasattr(parent, '_default_outgoing_callerid') else False)
-        if self.env['connect.settings']._get_message_provider() != 'twilio':
+        if self._sending_provider() != 'twilio':
             return fallback
         number = self.env.user.connect_user.twilio_outgoing_callerid.number
         return number or fallback

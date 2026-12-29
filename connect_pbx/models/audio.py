@@ -13,6 +13,7 @@ from psycopg2.errors import SerializationFailure, UniqueViolation
 from odoo import fields, models, api, Command
 from odoo.exceptions import ValidationError
 from odoo.models import Constraint
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 
 from . import audio_ulaw
 from .tts_mixin import DEFAULT_TWILIO_VOICE
@@ -706,7 +707,8 @@ class Audio(models.Model):
         archive, bulk SQL patch followed by an ORM save), queue_job's
         identity_key keeps only one pending job so the BFS doesn't run N
         times for the same end state. Errors are logged, not raised — a
-        bookkeeping miss must not roll back a caller's save.
+        bookkeeping miss must not roll back a caller's save. A write conflict
+        is raised: the transaction is lost, and the caller starts over.
         """
         Audio = self.env['connect.audio'].sudo()
         try:
@@ -717,6 +719,7 @@ class Audio(models.Model):
             else:
                 Audio._refresh_reachability()
         except Exception as e:
+            reraise_if_concurrency_retry(e)
             logger.warning('Reachability refresh dispatch failed: %s', e)
 
     def action_refresh_reachability(self):

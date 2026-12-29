@@ -44,6 +44,7 @@ test("retry shows only on a failed outgoing message and sends once", async () =>
     await mountThread([
         message(1, {status: "failed", has_error: true, error_message: "no"}),
         message(2, {status: "undeliverable", has_error: true}),
+        message(4, {status: "failed", has_error: true, contact_refused: true, error_message: "opted out"}),
         message(3, {direction: "incoming", status: "received", has_error: true}),
     ])
     expect(queryAll(".connect_chat_failure button")).toHaveLength(1)

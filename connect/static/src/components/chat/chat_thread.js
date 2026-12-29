@@ -120,6 +120,7 @@ export class ConnectChatThread extends Component {
     canRetry(msg) {
         return (
             msg.has_error &&
+            !msg.contact_refused &&
             msg.direction === "outgoing" &&
             msg.status === "failed" &&
             !this.state.retrying.includes(msg.id)

@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from odoo.addons.connect.system_parameters import set_system_param
+from odoo.addons.connect.tools.contact_contract import KILL_SWITCH_PARAM, get_code
 from odoo import fields
 from odoo.addons.connect.compat import binary_value
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -14,6 +15,8 @@ from odoo.tests import HttpCase, new_test_user, tagged
 from twilio.request_validator import RequestValidator
 from twilio.rest import Client
 
+from ..models.message import CARRIER_OPTOUT_PARAM
+from ..tools.contact_http_client import ContactHttpClient
 from .common import TwilioTestCommon, fixture_number, response
 
 PDF = b'%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n'
@@ -550,6 +553,34 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertFalse(msg.twilio_upload_attempted)
         self.assertEqual(len(msg.twilio_media_ids), 2)
         self.assertFalse(any(msg.twilio_media_ids.mapped('fetch_digest')))
+
+    def _gated(self):
+        """Decide each request at the contact gate, before the local transport."""
+        self.registry_enter_test_mode()
+        self.env['connect.contact.gate']._ensure_install_state(self.env.company)
+        self.client.http_client = ContactHttpClient(self.env, self.client.http_client)
+
+    def assert_files_refused(self, msg, payload, code):
+        msg._twilio_submit_files(payload)
+        self.assertFalse(self.api.requests)
+        self.assertEqual((msg.status, msg.error_code, msg.error_message, msg.contact_refused),
+                         ('failed', code, get_code(code).help, True))
+        self.assertFalse(any(msg.twilio_media_ids.mapped('fetch_digest')))
+
+    def test_files_refused_by_the_kill_switch_name_the_reason(self):
+        self._gated()
+        self.env['ir.config_parameter'].sudo().set_param(KILL_SWITCH_PARAM, '1')
+        _sender, _incoming, whatsapp = self._stage_whatsapp_file()
+        for msg, payload in (self._stage(self._wizard()[0]), whatsapp):
+            self.assert_files_refused(msg, payload, 'kill_switch')
+
+    def test_files_refused_by_an_opt_out_name_the_reason(self):
+        self._gated()
+        self.env['ir.config_parameter'].sudo().set_param(CARRIER_OPTOUT_PARAM, 'on')
+        msg, payload = self._stage(self._wizard()[0])
+        self.env['connect.contact.revocation']._record_intake(
+            self.env.company, 'twilio', key('SM'), CUSTOMER, BUSINESS, 'sms', 'STOP')
+        self.assert_files_refused(msg, payload, 'recipient_opted_out')
 
     def test_phone_exclusion_prevents_reservation(self):
         wizard, files = self._wizard(customer=EXCLUDED_PHONE)

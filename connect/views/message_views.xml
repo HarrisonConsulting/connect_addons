@@ -28,7 +28,7 @@
             <form>
                 <header>
                     <button name="action_retry" type="object" string="Retry"
-                            class="btn-primary" invisible="status != 'failed'"/>
+                            class="btn-primary" invisible="status != 'failed' or contact_refused"/>
                     <field name="direction" widget="badge"/>
                     <field name="status" widget="badge" invisible="not status"
                            decoration-success="status in ('delivered', 'read', 'received')"

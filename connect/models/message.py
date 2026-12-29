@@ -9,6 +9,7 @@ from odoo.exceptions import ValidationError, UserError
 from odoo.fields import Domain
 from odoo.tools import mail
 
+from ..tools.contact_contract import get_code
 from .media_fetch import INLINE_IMAGE_TYPES
 from .media_html import (
     audio_player, download_link, image_link, placeholder, video_player)
@@ -53,6 +54,9 @@ class ConnectMessage(models.Model):
     has_error = fields.Boolean(index=True, help='Set when the carrier reported an error for this message.')
     error_code = fields.Char(help='Error code the carrier reported.')
     error_message = fields.Char(help='Error message the carrier reported.')
+    contact_refused = fields.Boolean(
+        compute='_compute_contact_refused',
+        help='The contact gate refused this message. It is not offered for sending again.')
     res_model = fields.Char(help='Model of the record the message was sent from.')
     res_id = fields.Integer(help='Id of the record the message was sent from.')
     ref = fields.Reference(selection='_reference_models', string="Reference", compute='_compute_ref', store=True,
@@ -291,6 +295,11 @@ class ConnectMessage(models.Model):
             'provider on the Connect user.'))
 
     @api.model
+    @api.depends('error_code')
+    def _compute_contact_refused(self):
+        for message in self:
+            message.contact_refused = bool(message.error_code and get_code(message.error_code))
+
     def _provider_refusal(self, error):
         """A short provider reason a person can read on the send dialog."""
         text = getattr(error, 'msg', None) or str(error)
@@ -315,12 +324,17 @@ class ConnectMessage(models.Model):
             logger.warning('action_retry: send() not implemented in core module. Integration module should override.')
         return True
 
+    @api.model
+    def _refusal_values(self, refusal):
+        """What a message shows once the contact gate refused it."""
+        return {
+            'has_error': True,
+            'error_code': refusal.decision.get('code') or False,
+            'error_message': refusal.decision.get('user_message') or str(refusal),
+        }
+
     def _record_retry_refusal(self, refusal):
         """Record on this message that the contact gate refused its retry."""
         self.ensure_one()
         logger.info('Retry of message %s refused: %s', self.id, refusal.decision.get('code'))
-        self.write({
-            'has_error': True,
-            'error_code': refusal.decision.get('code') or False,
-            'error_message': refusal.decision.get('user_message') or str(refusal),
-        })
+        self.write(self._refusal_values(refusal))

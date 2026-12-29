@@ -6,6 +6,7 @@ from datetime import timedelta
 
 from odoo import SUPERUSER_ID, api, fields, models
 from odoo.exceptions import UserError, ValidationError
+from odoo.addons.connect.tools.contact_contract import ContactRefused
 from twilio.base.exceptions import TwilioRestException
 
 from .message_event import ERRORS, ORDER, TERMINAL, UNSUBSCRIBED
@@ -278,6 +279,9 @@ class MessageDelivery(models.Model):
                 raise ValidationError('Twilio rejected the message (%s). Check the destination and sender.'
                                       % (code if code.isdecimal() else 'API error')) from None
             return unknown
+        except ContactRefused:
+            # Decided here, before anything was sent.
+            raise
         except Exception as exc:
             _logger.warning('Unconfirmed Twilio send (%s)', type(exc).__name__)
             return unknown
@@ -439,6 +443,11 @@ class MessageDelivery(models.Model):
         self.twilio_upload_attempted = True
         try:
             values = self._twilio_submit(client, payload, self.account_sid, route, bool(route))
+        except ContactRefused as refusal:
+            self.write({'status': 'failed', **self._refusal_values(refusal)})
+            self.twilio_media_ids.write({'fetch_digest': False})
+            settings.connect_notify('Files were not sent. ' + self.error_message, title='Twilio',
+                                    notify_uid=self.sender_user.id, warning=True, sticky=True)
         except ValidationError:
             self.write({'has_error': True, 'error_message': 'Send unconfirmed. Check Twilio before resending.'})
         else:

@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
 """A conversation's texts and their replies land in its contact's chatter."""
 
-from types import SimpleNamespace
+import json
 from unittest.mock import patch
 
 from odoo.tests import tagged
+from twilio.http.response import Response
+from twilio.rest import Client
+
 from odoo.addons.connect_twilio.tests.common import TwilioTestCommon
 
 
@@ -33,13 +36,18 @@ class TestSmsChatter(TwilioTestCommon):
         self.assertFalse(
             self.env['res.partner'].get_partner_by_number(self.shared_phone))
         Message = self.env['connect.message']
-        sent = SimpleNamespace(
-            sid='SMchat1', account_sid='AC', messaging_service_sid=None,
-            num_media=0, error_code=None, error_message=None)
+        sid = 'SM' + '4' * 32
+        client = Client(self.account_sid, 'fixture')
+
+        def answer(method, url, data=None, **kwargs):
+            return Response(201, json.dumps({
+                'sid': sid, 'account_sid': self.account_sid, 'status': 'queued', 'num_media': '0',
+                'to': data['To'], 'from': data['From'], 'body': data['Body']}))
+
         with patch.object(type(self.env['connect.settings']), '_get_message_provider',
                           return_value='twilio'), \
-                patch.object(type(Message), 'client_send',
-                             side_effect=[False, sent]):
+                patch.object(type(self.env['connect.settings']), 'get_client', return_value=client), \
+                patch.object(client.http_client, 'request', side_effect=answer):
             self.conversation.send_message('hi from the thread')
         Message.with_user(self.webhook_user).receive({
             'AccountSid': self.account_sid,
@@ -51,7 +59,7 @@ class TestSmsChatter(TwilioTestCommon):
             'NumMedia': '0',
         })
 
-        texts = Message.sudo().search([('message_sid', 'in', ['SMchat1', 'SMchat2'])])
+        texts = Message.sudo().search([('message_sid', 'in', [sid, 'SMchat2'])])
         self.assertEqual(len(texts), 2)
         self.assertEqual(texts.partner, self.ann)
         self.assertEqual(texts.conversation_id, self.conversation)

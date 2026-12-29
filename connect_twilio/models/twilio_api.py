@@ -9,6 +9,8 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 
 from odoo import SUPERUSER_ID
 from odoo.exceptions import AccessError, UserError, ValidationError
+
+from odoo.addons.connect.tools.contact_contract import ContactRefused
 from twilio.base.exceptions import TwilioException, TwilioRestException
 from twilio.http.http_client import TwilioHttpClient
 
@@ -252,7 +254,13 @@ def paid_request(env, operation, scope, payload, submit):
     # Reserve the position even if the SDK times out or returns invalid data.
     # Only callers returning normalized, scalar receipt fields may use this.
     slots.append((signature, None))
-    result = submit()
+    try:
+        result = submit()
+    except ContactRefused:
+        # Nothing was sent, so the position is free again.
+        del slots[index]
+        state['index'] = index
+        raise
     slots[index] = (signature, dict(result))
     return result
 

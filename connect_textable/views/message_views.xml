@@ -21,12 +21,12 @@
             <!-- Core Retry routes through the current user's provider; a
                  Textable message is retried through its own number. -->
             <xpath expr="//header/button[@name='action_retry']" position="attributes">
-                <attribute name="invisible">status != 'failed' or textable_number_id</attribute>
+                <attribute name="invisible">status != 'failed' or contact_refused or textable_number_id</attribute>
             </xpath>
             <xpath expr="//header" position="inside">
                 <button name="action_textable_retry" type="object" string="Retry"
                         class="btn-primary"
-                        invisible="status != 'failed' or not textable_number_id"/>
+                        invisible="status != 'failed' or contact_refused or not textable_number_id"/>
             </xpath>
             <xpath expr="//field[@name='body']/.." position="after">
                 <group string="Textable" name="textable" invisible="not textable_number_id">

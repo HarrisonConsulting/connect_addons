@@ -246,7 +246,7 @@ class ConnectConversation(models.Model):
             fields=[
                 'body', 'direction', 'create_date', 'sender_user',
                 'partner', 'media_widget', 'status', 'status_display',
-                'message_type', 'has_error', 'error_message', 'from_number', 'to_number',
+                'message_type', 'has_error', 'contact_refused', 'error_message', 'from_number', 'to_number',
             ],
             order='create_date ASC',
             limit=limit,

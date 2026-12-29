@@ -235,6 +235,9 @@ class TestMessageMedia(TwilioTestCommon):
             self.registry_files._cron_download()
             get.assert_not_called()
         self.assertFalse(self.api.requests)
+        with patch('odoo.addons.connect.models.media_fetch.requests.get', return_value=Download()) as get:
+            self.assertEqual(msg.media_ids._media_bytes()[0], PDF)
+        self.assertEqual([call.args[0] for call in get.call_args_list], ['https://api.twilio.com/other'])
         msg.action_twilio_list_media()
         self.assertEqual(msg.twilio_media_ids.mapped('state'), ['pending', 'pending'])
 

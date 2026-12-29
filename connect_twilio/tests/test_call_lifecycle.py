@@ -119,8 +119,7 @@ class TestCallCreationAndStatusTracking(OfflineCallCase):
         # Call-level assertions
         self.assertTrue(call.exists())
         self.assertEqual(call.duration, 45)
-        self.assertIn(call.status, ('completed', 'no-answer'),
-                      "Finalized status should be terminal")
+        self.assertEqual(call.status, 'completed')
 
     def test_child_channel_links_to_parent_call(self):
         """A child channel (with ParentCallSid) inherits its call from
@@ -303,8 +302,7 @@ class TestCallErrorHandling(OfflineCallCase):
 
     @mute_logger('odoo.addons.connect.models.call')
     def test_duplicate_webhook_filtered_by_sequence(self):
-        """Exact duplicate webhooks (same CallSid, SequenceNumber, CallStatus)
-        should be idempotent — the channel is not updated twice."""
+        """The same webhook delivered twice is processed once."""
         twilio_call = self._make_test_call()
         params = _make_channel_params(
             account_sid=self.twilio_test_sid,
@@ -315,18 +313,9 @@ class TestCallErrorHandling(OfflineCallCase):
             called='+15005550006',
             sequence_number=1,
         )
-        # First webhook creates the channel
-        self._simulate_webhook(params)
-        channel = self.env['connect.channel'].search([('sid', '=', twilio_call.sid)])
-        self.assertTrue(channel.exists())
-        write_date_1 = channel.write_date
-
-        # Second identical webhook should be filtered
-        self._simulate_webhook(params)
-        channel.invalidate_recordset()
-        # Channel should still exist (not duplicated)
-        channels = self.env['connect.channel'].search([('sid', '=', twilio_call.sid)])
-        self.assertEqual(len(channels), 1, "Duplicate webhook should not create a second channel")
+        self.assertTrue(self._simulate_webhook(params))
+        self.assertIs(self._simulate_webhook(params), False)
+        self.assertEqual(self.env['connect.channel'].search_count([('sid', '=', twilio_call.sid)]), 1)
 
 
 @tagged('post_install', '-at_install')

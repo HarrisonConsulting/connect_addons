@@ -372,7 +372,9 @@ class TestOverflow(OverflowCase):
                 self.assertEqual((offer.state, offer.outcome), ('closed', 'revoked'))
                 self.assertEqual(offer.agent_id.activity_id, self.ready)
 
-    def test_accept_locks_the_task_before_the_agent(self):
+    @contextmanager
+    def advisory_locks(self):
+        """The (namespace, id) of every advisory lock waited for, in order."""
         locks = []
         execute = Cursor.execute
 
@@ -382,9 +384,63 @@ class TestOverflow(OverflowCase):
             return execute(cursor, query, params, log_exceptions=log_exceptions)
 
         with patch.object(Cursor, 'execute', spy):
+            yield locks
+
+    def test_accept_locks_the_task_before_the_agent(self):
+        with self.advisory_locks() as locks:
             self.offers[0]._accept()
         self.assertEqual(locks[:2], [
             (TASK_LOCK_NS, self.task.id), (LOCK_NS, self.offers[0].agent_id.id)])
+
+    def test_agent_who_walks_off_locks_the_task_before_themselves(self):
+        offer = self.offers[0]
+        with self.advisory_locks() as locks:
+            offer.agent_id._apply_transition(
+                self.env.ref('connect.activity_offline').id, allow_no_reason=True)
+        self.assertEqual(locks[:2], [
+            (TASK_LOCK_NS, self.task.id), (LOCK_NS, offer.agent_id.id)])
+        self.assertEqual((offer.state, offer.outcome), ('closed', 'revoked'))
+
+    def test_ready_agent_passes_over_a_call_someone_is_deciding(self):
+        """Neither a call another worker has locked nor one whose hunt has
+        stopped keeps the agent from the next caller."""
+        agent = self.offers[0].agent_id
+        for offer in self.offers:
+            offer._close('revoked')
+        self.assertEqual(self.task.state, 'pending')
+        self.env['connect.agent.queue'].create(
+            {'agent_id': agent.id, 'queue_id': self.queue.id})
+        stopped, following = self.env['connect.task'].create([{
+            'queue_id': self.queue.id, 'caller_sid': 'OVF-%d' % number,
+            'state': 'pending',
+            'entered_at': fields.Datetime.now() - timedelta(seconds=seconds),
+        } for number, seconds in ((1, 90), (2, 10))])
+        stopped.hunt_exhausted_at = fields.Datetime.now()
+        self.env.flush_all()
+        Dispatcher = self.env['connect.dispatcher']
+        offered = []
+        for name, value in (
+                ('_agent_eligible_for_task', lambda *a, **k: True),
+                ('_has_capacity', lambda *a, **k: True),
+                ('_offer_reservation',
+                 lambda _self, task, agent, **k: bool(offered.append(task.id)) or True)):
+            patcher = patch.object(type(Dispatcher), name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+        def pull():
+            # The class attribute is stubbed; the one below it is the engine's.
+            return super(type(Dispatcher), Dispatcher).dispatch_for_agent(agent)
+
+        with self.registry.cursor() as other:
+            other.execute('SELECT pg_advisory_xact_lock(%s, %s)',
+                          (TASK_LOCK_NS, self.task.id))
+            self.assertTrue(pull())
+        self.assertEqual(offered, [following.id])
+        with self.advisory_locks() as locks:
+            self.assertTrue(pull())
+        self.assertEqual(offered, [following.id, self.task.id])
+        self.assertEqual(locks, [(LOCK_NS, agent.id)], 'no task lock is waited for')
 
 
 @tagged('post_install', '-at_install')

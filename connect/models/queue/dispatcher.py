@@ -28,7 +28,7 @@ from odoo import _, api, fields, models
 
 from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 
-from .agent import LOCK_NS
+from .agent import LOCK_NS, TASK_LOCK_NS
 from .log_utils import sanitize_payload
 
 _logger = logging.getLogger(__name__)
@@ -292,12 +292,9 @@ class ConnectDispatcher(models.AbstractModel):
         """Agent-pull entry point. Called from _apply_transition postcommit
         when an agent transitions to Ready.
 
-        S1: claim the chosen task with `FOR UPDATE SKIP LOCKED` so two
-        agents transitioning Ready simultaneously cannot race onto the
-        same task. The advisory lock in `_offer_reservation` only
-        serializes per-agent; the task row itself needs row-level
-        protection. Precedent: the OCA queue_job runner uses the same
-        pattern for job dequeue.
+        S1: `_claim_pending_task` claims the chosen task so two agents
+        transitioning Ready simultaneously cannot race onto the same task.
+        The advisory lock in `_offer_reservation` only serializes per-agent.
         """
         agent.ensure_one()
         # sudo() this read: _dispatch_after_commit (agent.py) opens the
@@ -334,11 +331,10 @@ class ConnectDispatcher(models.AbstractModel):
 
         Task = self.env['connect.task']
         # Walk pending tasks ordered by effective_priority DESC, entered_at
-        # ASC, id ASC — claiming each row exclusively until we find one
-        # this agent is eligible for AND has capacity for. Each iteration
-        # runs `FOR UPDATE SKIP LOCKED` so a parallel transaction can't see
-        # the same row. Within our own transaction, skip already-examined
-        # rows by id-list (SKIP LOCKED ignores locks held by ourselves).
+        # ASC, id ASC until we find one this agent is eligible for AND has
+        # capacity for, and claim that one. A task another transaction is
+        # deciding is passed over, never waited for. One whose hunt has
+        # stopped is offered to nobody, so it must not hide the next.
         seen_ids = []
         for _attempt in range(100):
             params = [list(eligible_queue_ids)]
@@ -348,9 +344,9 @@ class ConnectDispatcher(models.AbstractModel):
                 params.append(seen_ids)
             self.env.cr.execute(
                 "SELECT id FROM connect_task "
-                "WHERE state = 'pending' AND queue_id = ANY(%s)" + extra +
-                " ORDER BY effective_priority DESC, entered_at, id "
-                "LIMIT 1 FOR UPDATE SKIP LOCKED",
+                "WHERE state = 'pending' AND hunt_exhausted_at IS NULL "
+                "AND queue_id = ANY(%s)" + extra +
+                " ORDER BY effective_priority DESC, entered_at, id LIMIT 1",
                 params)
             row = self.env.cr.fetchone()
             if not row:
@@ -384,6 +380,8 @@ class ConnectDispatcher(models.AbstractModel):
                     continue
             if not self._has_capacity(agent, task.task_channel):
                 continue
+            if not self._claim_pending_task(task, agent):
+                continue
             _logger.info(
                 '[dispatcher] event=dispatch task_id=%s queue_id=%s '
                 'path=pull chosen_agent_id=%s reason=offering '
@@ -399,6 +397,25 @@ class ConnectDispatcher(models.AbstractModel):
                 overflow_eligible=is_overflow,
                 overflow_base_queue_ids=base_queue_ids)
         return False
+
+    @api.model
+    def _claim_pending_task(self, task, agent):
+        """Claim a pending task for the agent about to be offered it.
+
+        Locks follow the ordering rule in models/agent.py: the task, the
+        agent, then the row. The task's lock is only tried, so an agent
+        looking for work never waits for a call someone else is deciding.
+        """
+        cr = self.env.cr
+        cr.execute("SELECT pg_try_advisory_xact_lock(%s, %s)",
+                   (TASK_LOCK_NS, task.id))
+        if not cr.fetchone()[0]:
+            return False
+        agent._lock_for_transition()
+        cr.execute(
+            "SELECT id FROM connect_task WHERE id = %s AND state = 'pending' "
+            "FOR UPDATE SKIP LOCKED", (task.id,))
+        return bool(cr.fetchone())
 
     @api.model
     def _eligible_queue_ids_for_agent(self, agent, base_queue_ids):

@@ -274,6 +274,23 @@ class ConnectAgent(models.Model):
             (LOCK_NS, self.id),
         )
 
+    def _lock_open_offers(self):
+        """Lock the tasks of this agent's open offers, in ascending order.
+
+        A transition that closes those offers takes these locks before the
+        agent's, per the ordering rule above.
+        """
+        self.ensure_one()
+        offers = self.env['connect.task.reservation'].search([
+            ('agent_id', '=', self.id),
+            ('state', 'in', ('offered', 'accepted')),
+        ])
+        for task_id in sorted(offers.task_id.ids):
+            self.env.cr.execute(
+                "SELECT pg_advisory_xact_lock(%s, %s)",
+                (TASK_LOCK_NS, task_id),
+            )
+
     def _apply_transition(self, activity_id, reason=None, source='manual',
                           allow_no_reason=False):
         """Atomic transition primitive shared by all entry points.
@@ -296,8 +313,6 @@ class ConnectAgent(models.Model):
         Returns the new connect.agent.activity.log record.
         """
         self.ensure_one()
-        self._lock_for_transition()
-
         activity = self.env['connect.agent.activity'].browse(activity_id)
         if not activity.exists():
             raise ValidationError(_(
@@ -312,6 +327,11 @@ class ConnectAgent(models.Model):
                 "Reason %(rname)s does not belong to activity %(aname)s.",
                 rname=reason.name, aname=activity.name,
             ))
+
+        closes_offers = activity.category not in ('transitory', 'busy')
+        if closes_offers:
+            self._lock_open_offers()
+        self._lock_for_transition()
 
         now = fields.Datetime.now()
         if self.current_log_id:
@@ -443,7 +463,7 @@ class ConnectAgent(models.Model):
         # Skip when transitioning INTO a transitory state (e.g. Reserved
         # or ACW) — those are part of the offer/accept flow and the
         # reservation must stay open across them.
-        if activity.category not in ('transitory', 'busy'):
+        if closes_offers:
             open_reservations = self.env['connect.task.reservation'].search([
                 ('agent_id', '=', self.id),
                 ('state', 'in', ('offered', 'accepted')),

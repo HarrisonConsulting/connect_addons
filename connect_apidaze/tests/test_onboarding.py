@@ -265,6 +265,7 @@ class TestOnboarding(TransactionCase):
         arch = self.env.ref('connect_apidaze.view_apidaze_onboarding_form').arch
         self.assertRegex(arch, r'<button name="action_connect_script"[^>]*string="Connect"[^>]*'
                                r'invisible="not script_read or callback_ready or not confirm_replace"')
+        self.assertIn('invisible="not older_address or not callback_ready"', arch)
         deck.action_continue()
         self.assertEqual(deck.step, '1')
         self.assertTrue(deck.script_read and not deck.callback_ready)

@@ -46,7 +46,7 @@
                         </div>
                         <field name="callback_ready" readonly="1" invisible="not script_read"/>
                         <field name="older_address" invisible="1"/>
-                        <div colspan="2" invisible="not older_address">
+                        <div colspan="2" invisible="not older_address or not callback_ready">
                             Calls still arrive at an older web address. Tick the box and press Connect again to give
                             the phone service the current one.
                         </div>

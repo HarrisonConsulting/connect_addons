@@ -284,14 +284,25 @@ class TestOverflow(OverflowCase):
                 savepoint.rollback()
 
     def test_caller_who_talked_after_an_unanswered_move_gets_no_callback(self):
+        """Their leg can still read as live when the room reports them gone."""
         self.queue.overflow_action = 'callback'
-        self.refuse_moves(outcome=None, leg_state='completed')
-        self.queue.on_hold(PROVIDER, self.task)
-        self.task._on_agent_joined(PROVIDER, 'OVF-leg-0', 'room')
-        self.task.assigned_at -= timedelta(seconds=60)
-        self.assertEqual(self.leave(), 'finished')
-        self.assertEqual(self.task.state, 'completed')
-        self.assertFalse(self.task.callback_pin)
+        for leg_state in (None, 'completed'):
+            with self.subTest(leg_state=leg_state), \
+                    self.env.cr.savepoint() as savepoint:
+                self.calls.clear()
+                self.refuse_moves(outcome=None, leg_state=leg_state)
+                self.queue.on_hold(PROVIDER, self.task)
+                self.task._on_agent_joined(PROVIDER, 'OVF-leg-0', 'room')
+                self.task.assigned_at -= timedelta(seconds=60)
+                self.assertEqual(self.leave(), 'finished')
+                self.assertEqual(self.task.state, 'completed')
+                self.assertEqual(
+                    self.task.assigned_agent_id, self.offers.filtered(
+                        lambda offer: offer.outcome == 'completed').agent_id)
+                self.assertTrue(self.task.assigned_agent_id)
+                self.assertFalse(self.task.callback_pin)
+                self.assertNotIn('originate_callback', self.asked())
+                savepoint.rollback()
 
     def test_caller_who_hangs_up_after_a_failed_move_abandoned(self):
         self.refuse_moves(leg_state='completed')

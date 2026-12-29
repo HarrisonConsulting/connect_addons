@@ -210,7 +210,7 @@ class ConnectTask(models.Model):
                 moved_out = self._caller_moved_out(provider, leg_ref)
                 if self._finish_unconfirmed_overflow(leg_live=moved_out):
                     return self.state
-                if moved_out:
+                if moved_out and not self.overflow_move_failed_at:
                     return False
                 res = self.current_reservation_id
                 if res and res.state == 'accepted':
@@ -350,8 +350,8 @@ class ConnectTask(models.Model):
         True when it did. A live leg is on the overflow program. One that has
         ended may have heard that program out, which only matters to a queue
         that promises a callback in it. An agent who accepted has been alone
-        in the room and is let go, unless they had time to talk to a caller
-        who then hung up.
+        in the room and is let go, unless they had time to talk: that caller
+        was served, even while the carrier still reports their leg as live.
         """
         self.ensure_one()
         now = fields.Datetime.now()
@@ -359,12 +359,11 @@ class ConnectTask(models.Model):
                 or (now - self.caller_redirected_at).total_seconds()
                 >= REDIRECT_GRACE_SECONDS):
             return False
-        if not leg_live:
-            if self.queue_id.overflow_action != 'callback':
-                return False
-            if (self.state == 'assigned' and self.assigned_at
-                    and (now - self.assigned_at).total_seconds() >= NO_TALK_SECONDS):
-                return False
+        if not leg_live and self.queue_id.overflow_action != 'callback':
+            return False
+        if (self.state == 'assigned' and self.assigned_at
+                and (now - self.assigned_at).total_seconds() >= NO_TALK_SECONDS):
+            return False
         if not self._claim_holding() and self.state != 'assigned':
             return False
         self._end_overflowed()

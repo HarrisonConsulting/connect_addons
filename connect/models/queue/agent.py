@@ -408,6 +408,10 @@ class ConnectAgent(models.Model):
         # already waiting. Precedent for the fresh-cursor pattern:
         # /mnt/19/odoo/addons/bus/models/bus.py (postcommit NOTIFY) and
         # /mnt/19/odoo/addons/hr_presence/models/ir_websocket.py.
+        #
+        # The offer is the queue's own work, so it runs as the system: the
+        # webhook user cannot read the activities, and an agent cannot write
+        # a task. The user is kept, as the author of what is written.
         ready_ref = self.env.ref(
             'connect.activity_ready', raise_if_not_found=False)
         if ready_ref and activity_id == ready_ref.id:
@@ -417,7 +421,7 @@ class ConnectAgent(models.Model):
             def _dispatch_after_commit():
                 try:
                     with Registry(db_name).cursor() as new_cr:
-                        new_env = Environment(new_cr, uid, {})
+                        new_env = Environment(new_cr, uid, {}, su=True)
                         new_env['connect.dispatcher'].dispatch_for_agent(
                             new_env['connect.agent'].browse(agent_id))
                 except Exception:

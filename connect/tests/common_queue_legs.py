@@ -13,6 +13,7 @@ from psycopg2.errors import SerializationFailure
 
 from odoo import fields
 from odoo.tests import new_test_user
+from odoo.tests.test_cursor import TestCursor
 
 QUEUE_LOG = 'odoo.addons.connect.models.queue'
 NEVER_CONNECTED = ('busy', 'no-answer', 'failed', 'canceled')
@@ -48,11 +49,33 @@ class QueueLegReports:
             'max_dial_attempts': 2, 'overflow_action': self.OVERFLOW})
         self.tool = self.env['connect.tool'].create({'name': 'Leg reports', 'adapter': self.PROVIDER})
         self.actions = []
+        self.after_commit = []
+        self.startPatcher(patch.object(TestCursor, 'commit', self._commit()))
         self.startPatcher(patch.object(
             type(self.env['connect.carrier']), '_carrier_call', autospec=True, side_effect=self._act))
         # An offer is dialed by a queue job in production; here the test makes the leg.
         self.startPatcher(patch.object(
             type(self.env['connect.dispatcher']), '_dial_agent_for_reservation', return_value=True))
+
+    def _commit(self):
+        """A commit that keeps the work due after it, which a test cursor drops."""
+        commit = TestCursor.commit
+
+        def commit_and_keep(cursor):
+            due = list(cursor.postcommit._funcs)
+            commit(cursor)
+            self.after_commit += due
+        return commit_and_keep
+
+    def _offer_after_commit(self):
+        """Run the offers due since the last commit, and check that none failed."""
+        due = [act for act in self.after_commit if act.__name__ == '_dispatch_after_commit']
+        self.assertTrue(due, 'no offer is due for the agent who is Ready')
+        self.after_commit.clear()
+        with self.assertNoLogs(QUEUE_LOG, 'ERROR'):
+            for act in due:
+                act()
+        self.env.invalidate_all()
 
     def _act(self, _carrier, action, provider, *_args, **_kwargs):
         self.assertEqual(provider, self.PROVIDER)
@@ -75,6 +98,9 @@ class QueueLegReports:
         """A caller offered to the longer idle of the queue's two agents."""
         self.env['connect.agent.queue'].search([('queue_id', '=', self.queue.id)]).unlink()
         self.agents = self._agent('legone', 20) | self._agent('legtwo', 10)
+        return self._caller()
+
+    def _caller(self):
         sid = 'CA' + uuid4().hex
         self.env['connect.channel'].sudo().create({
             'sid': sid, 'status': 'in-progress', 'technical_direction': 'inbound'})
@@ -119,6 +145,29 @@ class QueueLegReports:
                 self.assertEqual([name for name in self.actions if name in (
                     'redirect_leg', 'originate_callback')], self.OVERFLOW_ACTIONS)
                 self.assertEqual(bool(task.callback_pin), self.OVERFLOW == 'callback')
+
+    def test_the_next_caller_rings_the_agent_whose_leg_ended(self):
+        self.queue.max_dial_attempts = 1
+        self.agents = self._agent('legone', 20)
+        task, waiting = self._caller(), self._caller()
+        self.assertEqual(waiting.state, 'pending')
+        self._report(self._ring(task).agent_call_sid, 'busy')
+        self._offer_after_commit()
+        self.assertEqual(self._ring(waiting).agent_id, self.agents)
+
+    def test_a_waiting_caller_rings_an_agent_who_becomes_ready_on_their_screen(self):
+        self.agents = self._agent('legone', 20)
+        self.agents.logout()
+        waiting = self._caller()
+        self.assertEqual(waiting.state, 'pending')
+        login = self.agents.user_id.login
+        self.authenticate(login, login)
+        self.env.flush_all()
+        answer = self.make_jsonrpc_request(
+            '/connect/queue/agent/set_activity', {'activity_id': self.ready.id})
+        self.assertTrue(answer['success'], answer)
+        self._offer_after_commit()
+        self.assertEqual(self._ring(waiting).agent_id, self.agents)
 
     def test_an_agent_who_hangs_up_an_answered_call_wraps_up(self):
         task = self._call()

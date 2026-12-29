@@ -210,5 +210,9 @@ class RaceCase(TransactionCase):
             self.assertFalse(recording.transcription_error)
         self.assertEqual(self.transcriber.audio.transcriptions.create.call_count, times)
         self.assertFalse(self.during, 'the callback never arrived')
+        self.assert_route()
+
+    def assert_route(self):
+        """The transcription went through the other add-ons' overrides, or past them when alone."""
         if self.wrapped:
             self.assertEqual(self.wrapped.called, not self.ALONE)

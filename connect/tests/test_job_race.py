@@ -298,6 +298,7 @@ class TestTranscriptionRace(RaceCase):
 class TestTranscriptionRaceAlone(TestTranscriptionRace):
 
     ALONE = True
+    allow_inherited_tests_method = True
 
 
 @tagged('post_install', '-at_install')

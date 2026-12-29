@@ -129,3 +129,4 @@ class TestTwilioJobRace(RaceCase):
 class TestTwilioJobRaceAlone(TestTwilioJobRace):
 
     ALONE = True
+    allow_inherited_tests_method = True

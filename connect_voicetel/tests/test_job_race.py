@@ -100,3 +100,4 @@ class TestVoiceTelJobRace(RaceCase):
 class TestVoiceTelJobRaceAlone(TestVoiceTelJobRace):
 
     ALONE = True
+    allow_inherited_tests_method = True

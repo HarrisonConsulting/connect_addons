@@ -114,6 +114,7 @@ class TestCallRecordRace(RaceCase):
 class TestCallRecordRaceAlone(TestCallRecordRace):
 
     ALONE = True
+    allow_inherited_tests_method = True
 
 
 @tagged('post_install', '-at_install')
@@ -145,6 +146,7 @@ class TestVoicemailsWritten(RaceCase):
             'odoo_call_direction': 'inbound', 'hangup_cause': 'NORMAL_CLEARING', 'duration': duration}), env)
 
     def _assert_written(self, count):
+        self.assert_route()
         self.assertEqual(len(self.recording_ids), count)
         self.assertEqual(self.transcriber.audio.transcriptions.create.call_count, count)
         with self.committed() as env:
@@ -183,6 +185,7 @@ class TestVoicemailsWritten(RaceCase):
 class TestVoicemailsWrittenAlone(TestVoicemailsWritten):
 
     ALONE = True
+    allow_inherited_tests_method = True
 
 
 @tagged('post_install', '-at_install')

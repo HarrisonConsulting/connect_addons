@@ -272,7 +272,10 @@ class ConnectMessage(models.Model):
                 target = records.create_record_from_message(self, default_values=defaults)
                 if 'company_id' in target and target.company_id and target.company_id != self.twilio_company_id:
                     raise ValidationError('Review the destination company.')
-                self.write({'res_model': model, 'res_id': target.id})
+                values = {'res_model': model, 'res_id': target.id}
+                if model == 'res.partner' and not self.partner:
+                    values['partner'] = target.id
+                self.write(values)
         except Exception:
             self.twilio_unmatched = True
             _logger.warning('Could not route Twilio message %s to %s', self.id, model)

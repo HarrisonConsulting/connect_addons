@@ -128,7 +128,9 @@ class TestWebhookRoutes(HttpCase):
         data.update(OptOutType='START', MessageSid='SM' + uuid4().hex)
         self._post('message', data, signed=False, code=403)
         self.assertEqual(set(records.search(domain).mapped('decision')), {'opt-out'})
-        self._post('message', data)
+        # When each was sent is asked of Twilio, which this class never reaches.
+        with patch.object(type(self.env['connect.message']), '_twilio_start_overtaken', return_value=False):
+            self._post('message', data)
         self.assertEqual(set(records.search(domain).mapped('decision')), {'opt-in'})
 
     def _stream(self):

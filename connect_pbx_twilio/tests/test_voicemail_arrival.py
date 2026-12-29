@@ -121,6 +121,61 @@ class TestVoicemailArrival(ConnectTestCase):
         mail.assert_not_called()
         write.assert_not_called()
 
+    def _deliver_in_order(self, call, params, *reports):
+        """Hand in the reports of one recording and return how often its email was asked for."""
+        handlers = {'voicemail': self.Call.on_vm_recording_status,
+                    'recording': self.env['connect.recording'].on_recording_status}
+        with patch.object(type(self.env['bus.bus']), '_sendone'), \
+                patch(CALL + '._send_voicemail_email') as mail:
+            for report in reports:
+                self.assertTrue(handlers[report](params))
+        call.invalidate_recordset()
+        return mail.call_count
+
+    def _assert_one_voicemail(self, call):
+        self.assertEqual(call.voicemail_url, URL_A)
+        self.assertEqual(call.voicemail_sid, SID_A)
+        self.assertEqual(call.voicemail_duration, 12)
+        self.assertEqual(call.status, 'voicemail')
+        self.assertTrue(call.voicemail_stage_id)
+        recording = self.env['connect.recording'].search([('sid', '=', SID_A)])
+        self.assertEqual(len(recording), 1)
+        self.assertTrue(recording.twilio_voicemail)
+        self.assertEqual(recording.call, call)
+
+    def test_the_general_report_comes_before_the_voicemail_report(self):
+        call, channel = self._fixture()
+        params = self._params(channel)
+        self.assertEqual(self._deliver_in_order(call, params, 'recording'), 0)
+        self.assertFalse(call.voicemail_url)
+        self.assertEqual(self._deliver_in_order(call, params, 'voicemail', 'voicemail', 'recording'), 1)
+        self._assert_one_voicemail(call)
+
+    def test_the_general_report_comes_after_the_voicemail_report(self):
+        call, channel = self._fixture()
+        self.assertEqual(
+            self._deliver_in_order(call, self._params(channel), 'voicemail', 'recording', 'recording'), 1)
+        self._assert_one_voicemail(call)
+
+    def test_the_general_report_completes_a_voicemail_that_was_not_ready(self):
+        call, channel = self._fixture()
+        self.env['connect.settings'].sudo().set_param('twilio_verify_requests', True)
+        params = self._params(channel)
+        self.assertEqual(self._deliver_in_order(
+            call, dict(params, RecordingStatus='absent'), 'voicemail'), 0)
+        self.assertEqual(self._deliver_in_order(call, params, 'recording'), 1)
+        self._assert_one_voicemail(call)
+
+    def test_a_voicemail_report_does_not_turn_a_call_recording_into_a_voicemail(self):
+        call, channel = self._fixture()
+        params = self._params(channel)
+        self._deliver_in_order(call, params, 'recording')
+        recording = self.env['connect.recording'].search([('sid', '=', SID_A)])
+        recording.source = 'DialVerb'
+        self.assertEqual(self._deliver_in_order(call, params, 'voicemail'), 0)
+        self.assertFalse(call.voicemail_url)
+        self.assertFalse(recording.twilio_voicemail)
+
     def test_new_recording_sid_refiles(self):
         call, channel = self._fixture()
         self._deliver(self._params(channel))

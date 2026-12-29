@@ -7,7 +7,7 @@ from urllib.parse import urlparse, urlsplit
 from twilio.base.exceptions import TwilioRestException
 
 from odoo import SUPERUSER_ID, api, fields, models, release
-from odoo.exceptions import AccessError, UserError
+from odoo.exceptions import AccessError, ConcurrencyError, UserError
 from psycopg2.errors import UniqueViolation
 
 from . import s3_utils
@@ -168,8 +168,14 @@ class Recording(models.Model):
         if old:
             linked = old.channel if old.channel and old.channel.sid in self._twilio_audio_legs(channel) else channel
             old._twilio_check_binding(account, linked)
-            if (old.twilio_audio_deleted or status != 'completed'
-                    or old.status == 'completed' and (old.media_url or old.twilio_audio_state)):
+            if old.twilio_audio_deleted or status != 'completed':
+                return True
+            if old.status == 'completed' and (old.media_url or old.twilio_audio_state):
+                if voicemail and not old.twilio_voicemail and old.source == 'RecordVerb':
+                    # The general recording report came first and saved the audio.
+                    old._twilio_save_audio({
+                        'twilio_account_sid': account, 'channel': linked.id, 'call': linked.call.id,
+                        'twilio_voicemail': True})
                 return True
         if status != 'completed':
             # There is no media to fetch. Never accept negative evidence
@@ -187,7 +193,7 @@ class Recording(models.Model):
             if not row.media_url and not row.encryption_details:
                 raise UserError('The Twilio recording has no audio location yet.')
         data = old.prepare_data(row)
-        data['twilio_voicemail'] = voicemail
+        data['twilio_voicemail'] = voicemail or old.twilio_voicemail
         if (params.get('RecordingTrack') in ('inbound', 'outbound', 'both')
                 and self.env['connect.settings'].get_param('twilio_verify_requests')):
             data['twilio_audio_track'] = params['RecordingTrack']
@@ -197,6 +203,10 @@ class Recording(models.Model):
         except UniqueViolation as exc:
             if old or exc.diag.constraint_name != 'connect_recording_twilio_audio':
                 raise
+            if voicemail:
+                # The general report saved the audio at the same moment. Only a
+                # new transaction sees its row and can mark it as a voicemail.
+                raise ConcurrencyError('The recording of this voicemail was saved meanwhile.') from exc
         return True
 
     @api.private

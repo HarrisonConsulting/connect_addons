@@ -7,7 +7,9 @@ from uuid import uuid4
 from psycopg2.errors import SerializationFailure
 
 from odoo import fields
+from odoo.service.model import retrying
 from odoo.tests import tagged
+from odoo.tools import mute_logger
 
 from odoo.addons.connect.tests.common_race import WAV, RaceCase
 from odoo.addons.connect.tools.job import job_transaction
@@ -75,6 +77,38 @@ class TestTwilioJobRace(RaceCase):
         self.assert_transcribed(recording_id)
         with self.committed() as env:
             self.assertEqual(env['connect.recording'].browse(recording_id).call.status, 'completed')
+
+    def test_a_voicemail_reported_twice_at_the_same_moment_is_shown(self):
+        with self.committed() as env:
+            call = env['connect.call'].create(self.call_values())
+            env['connect.channel'].create({
+                'call': call.id, 'sid': self.leg, 'status': 'in-progress', 'technical_direction': 'inbound',
+                'twilio_account_sid': ACCOUNT})
+            call_id = call.id
+        Recording = type(self.env['connect.recording'])
+        prepare = Recording.prepare_data
+        meanwhile = []
+
+        def prepare_data(recording, row, **options):
+            values = prepare(recording, row, **options)
+            if not meanwhile:
+                meanwhile.append(True)
+                with self.committed() as other:
+                    other['connect.recording'].create(
+                        dict(prepare(other['connect.recording'], row), sid=self.audio))
+            return values
+
+        with self.committed() as env, patch.object(Recording, 'prepare_data', prepare_data), \
+                mute_logger('odoo.sql_db', 'odoo.service.model'), \
+                patch('odoo.service.model.time.sleep'), \
+                patch.object(type(env['connect.call']), '_store_voicemail_as_attachment'):
+            retrying(lambda: self._recording_status(env, voicemail=True), env)
+        self.assertTrue(meanwhile)
+        with self.committed() as env:
+            recording = env['connect.recording'].search([('sid', '=', self.audio)])
+            self.assertEqual(len(recording), 1)
+            self.assertTrue(recording.twilio_voicemail)
+            self.assertEqual(env['connect.call'].browse(call_id).voicemail_url, recording.media_url)
 
     def test_a_voicemail_is_sent_once_when_a_call_status_arrives_during_the_work(self):
         with self.committed() as env:

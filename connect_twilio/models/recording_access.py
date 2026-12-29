@@ -152,7 +152,7 @@ class Recording(models.Model):
 
     def _twilio_save_audio(self, values):
         """Never resurrect a removed provider link. A call shows the last voicemail left on it."""
-        new = not self
+        new = not self or values.get('twilio_voicemail') and not self.twilio_voicemail
         if self:
             self._twilio_check_binding(values['twilio_account_sid'],
                                        self.env['connect.channel'].browse(values['channel']))

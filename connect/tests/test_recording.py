@@ -167,7 +167,7 @@ class TestRecordingTranscription(ConnectTestCase):
         self.assertEqual(call_args.kwargs['model'], 'provider/summary-model')
 
     def test_make_summary_sends_the_prompt_and_the_transcript(self):
-        """The prompt and the transcript are two messages, and the prompt is sent as written."""
+        """A prompt that does not place the transcript is followed by it."""
         rec = self._create_recording()
 
         mock_openai = MagicMock()
@@ -189,6 +189,51 @@ class TestRecordingTranscription(ConnectTestCase):
         messages = call_args.kwargs.get('messages', call_args[1].get('messages', []))
         self.assertEqual([message['content'] for message in messages],
                          ['Please summarize the following call.', 'Hello, how are you?'])
+
+    def _summary_request(self, recording, prompt, transcript):
+        """The contents of the messages a summary sends."""
+        client = MagicMock()
+        client.chat.completions.create.return_value = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content='Summary.'))], usage=None)
+        self.assertEqual(recording.make_summary(client, prompt, transcript), {'summary': 'Summary.'})
+        return [message['content'] for message in client.chat.completions.create.call_args.kwargs['messages']]
+
+    def test_a_prompt_that_places_the_transcript_sends_it_once(self):
+        call = self._create_test_call(
+            direction='incoming', partner=self.partner_1.id, caller='+15551234567', called='+15559876543')
+        rec = self._create_recording(
+            call=call.id, caller_number='+15551234567', called_number='+15559876543')
+        sent = self._summary_request(
+            rec, '{number_name} is {number_description}. The {direction} call from {caller_name} '
+                 '({caller_number}) to {called_name} ({called_number}):\n{transcript}',
+            'Please say {caller_name} aloud.')
+        self.assertEqual(sent, [
+            '+15559876543 is our phone number. The incoming call from %s (+15551234567) to +15559876543 '
+            '(+15559876543):\nPlease say {caller_name} aloud.' % self.partner_1.display_name])
+
+    def test_the_contact_of_an_outgoing_call_is_the_one_called(self):
+        call = self._create_test_call(
+            direction='outgoing', partner=self.partner_1.id, caller='+15559876543', called='+15551234567')
+        rec = self._create_recording(call=call.id)
+        sent = self._summary_request(rec, '{number_name}: {caller_name} to {called_name}', 'Hello.')
+        self.assertEqual(sent, ['+15559876543: +15559876543 to %s' % self.partner_1.display_name, 'Hello.'])
+
+    def test_a_placeholder_without_a_value_leaves_no_braces(self):
+        prompt = 'A {direction} call from {caller_name} {foo}{ call.partner }to {called_number} {} {"json": 1} {'
+        self.assertEqual(
+            self._summary_request(self.Recording, prompt, 'Hello.'),
+            ['A unknown call from Unknown Caller to unknown number {} {"json": 1} {', 'Hello.'])
+        self.assertEqual(self._summary_request(self.Recording, False, 'Hello.'), ['', 'Hello.'])
+
+    def test_a_card_number_is_masked_before_it_enters_the_prompt(self):
+        self.env['connect.settings'].sudo().set_param('card_guard', True)
+        said = 'My card number is 4111 1111 1111 1111.'
+        recording = self._create_recording()
+        for prompt in ('Summarize: {transcript}', 'Summarize.'):
+            with self.subTest(prompt=prompt):
+                sent = ' '.join(self._summary_request(recording, prompt, said))
+                self.assertIn('My card number is', sent)
+                self.assertNotIn('4111', sent)
 
     def test_make_summary_needs_no_recording(self):
         """Voicemail summaries may call make_summary() without a recording row."""

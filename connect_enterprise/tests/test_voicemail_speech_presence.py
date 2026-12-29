@@ -12,7 +12,7 @@ import itertools
 import os
 import tempfile
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from odoo.tests import tagged
 from odoo.tools import mute_logger
@@ -348,6 +348,24 @@ class TestVoicemailSpeechPresence(ConnectTestCase):
         with patch.object(type(self.env['connect.recording']), 'make_summary') as make_summary:
             call._summarize_voicemail()
         make_summary.assert_not_called()
+
+    def test_a_voicemail_without_a_recording_fills_the_prompt_from_its_call(self):
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('card_guard', True)
+        settings.set_param('summary_prompt', 'The {direction} call from {caller_name}: {transcript}')
+        call = self.new_call(url=False)
+        self.plant(call, direction='incoming', caller='+15550100001')
+        call.write({'voicemail_transcript': 'My card is 4111 1111 1111 1111.',
+                    'voicemail_transcription_state': 'transcribed'})
+        client = MagicMock()
+        client.chat.completions.create.return_value = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content='Short.'))], usage=None)
+        with patch.object(type(settings), 'get_openai_client', return_value=client):
+            call._summarize_voicemail()
+        [message] = client.chat.completions.create.call_args.kwargs['messages']
+        self.assertIn('The incoming call from +15550100001: My card is', message['content'])
+        self.assertNotIn('4111', message['content'])
+        self.assertIn('Short.', call.summary)
 
     def test_the_auto_path_does_not_summarize(self):
         self.use_client(raw(body('Call me back.', speech=presence())))

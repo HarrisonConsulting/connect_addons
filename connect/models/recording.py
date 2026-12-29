@@ -37,6 +37,8 @@ logger = logging.getLogger(__name__)
 # only answers "the transcript is too short to summarize", which then lands in
 # every linked chatter as noise.
 MIN_SUMMARY_WORDS = 8
+# A name in braces inside a summary prompt, such as {caller_name}.
+SUMMARY_PLACEHOLDER_RE = re.compile(r'\{\s*([A-Za-z_][\w.]*)\s*\}')
 TIMESTAMP_RE = re.compile(r'\b\d{1,2}:\d{2}:\d{2}\b')
 # Wait before the redaction cron tries a failed recording again, by failed
 # attempts so far. The last step repeats.
@@ -1128,6 +1130,50 @@ class Recording(models.Model):
                 'openai_summary_model', 'gpt-5.4-mini')
         )
 
+    def _summary_values(self):
+        """What each placeholder of a summary prompt stands for on this recording.
+
+        The recording can be unsaved, or absent. The contact of the call is on
+        the far side of it: the caller of an incoming call, else the one called.
+        """
+        recording = self.sudo()
+        call = recording.call
+        direction = call.direction or 'unknown'
+        caller_number = recording.caller_number or call.caller or ''
+        called_number = recording.called_number or call.called or ''
+        contact = (call.partner or recording.partner).display_name
+        contact_called = direction == 'outgoing'
+        caller = recording.caller_user.display_name
+        called = recording.called_user.display_name
+        return {
+            'caller_name': (not contact_called and contact) or caller or caller_number or 'Unknown Caller',
+            'called_name': (contact_called and contact) or called or called_number or 'Unknown',
+            'caller_number': caller_number or 'unknown number',
+            'called_number': called_number or 'unknown number',
+            'direction': direction,
+            'number_name': (caller_number if contact_called else called_number) or 'This number',
+            'number_description': 'our phone number',
+        }
+
+    def _summary_messages(self, summary_prompt, transcript):
+        """The messages that ask for a summary of TRANSCRIPT.
+
+        The placeholders of the prompt are filled from the call, and one the
+        call knows nothing about is left out. A prompt that places the
+        transcript itself is the only message; any other is followed by it.
+        """
+        values = dict(self._summary_values(), transcript=transcript or '')
+        placed = set()
+
+        def fill(match):
+            placed.add(match[1])
+            return str(values.get(match[1]) or '')
+
+        contents = [SUMMARY_PLACEHOLDER_RE.sub(fill, summary_prompt or '')]
+        if 'transcript' not in placed:
+            contents.append(transcript)
+        return [{'role': 'user', 'content': content} for content in contents]
+
     def make_summary(self, client, summary_prompt, transcript):
         logger.info('Make summary!')
         try:
@@ -1139,16 +1185,7 @@ class Recording(models.Model):
             max_tokens = int(os.environ.get('OPENAI_COMPLETION_MAX_TOKENS', 4096))
             completion_params = {
                 'model': model,
-                'messages': [
-                    {
-                        'role': 'user',
-                        'content': summary_prompt
-                    },
-                    {
-                        'role': 'user',
-                        'content': transcript,
-                    },
-                ],
+                'messages': self._summary_messages(summary_prompt, transcript),
             }
             if model.startswith('gpt-5'):
                 completion_params['max_completion_tokens'] = max_tokens

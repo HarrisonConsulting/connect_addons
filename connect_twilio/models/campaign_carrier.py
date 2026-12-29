@@ -15,7 +15,10 @@ from odoo import api, fields, models
 
 from odoo.addons.connect.models.callout.callout import PromptMissing
 from odoo.addons.connect.models.settings import strip_number, debug
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 from odoo.addons.connect.tools.contact_contract import ContactRefused
+
+from .twilio_api import RETRY
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +100,8 @@ class CallOut(models.Model):
                 'Callout CallerID number not set / Default CallerID number not set.')
             return False
         api_url = get_param('api_url')
-        status_url = urljoin(api_url, 'twilio/webhook/calloutstatus')
+        # A report that could not be taken is sent again: without it the contact keeps its line.
+        status_url = urljoin(api_url, 'twilio/webhook/calloutstatus') + '#' + RETRY.lstrip('&')
         # Check if it has a test number.
         if self.test_to:
             number = self.test_to
@@ -159,6 +163,7 @@ class CallOut(models.Model):
     @api.private
     @api.model
     def on_callout_status(self, params):
+        placed = 0
         try:
             debug(self, 'On callout status: %s' % json.dumps(params, indent=2))
             contact = self.env['connect.callout_contact'].sudo().search([('call_sid', '=', params.get('CallSid'))])
@@ -199,11 +204,13 @@ class CallOut(models.Model):
             # campaign done.
             if params.get('CallStatus') in ENDED:
                 if callout.status == 'running':
-                    callout._dial_up_to_cap()
+                    placed = callout._dial_up_to_cap()
             self.env['connect.settings'].connect_reload_view('connect.callout')
             return True
-        except Exception:
-            # Not replayed: the next calls may already be placed.
+        except Exception as error:
+            # Not replayed: once a call was placed, starting over would dial it again.
+            if not placed:
+                reraise_if_concurrency_retry(error)
             logger.error(
                 'on_callout_status failed for CallSid=%s\n%s',
                 params.get('CallSid'), traceback.format_exc())

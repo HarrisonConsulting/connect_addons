@@ -87,6 +87,7 @@ from .queue import (
     test_leg_reports,
 )
 from .campaign import (
+    test_callout_race,
     test_callout,
     test_callout_battle,
     test_phone_composition,

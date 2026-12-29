@@ -202,8 +202,13 @@ class CallOut(models.Model):
         campaign; `seen` prevents revisiting the same failing contact in the
         same sweep (its attempt has been bumped and it'll be retried on the
         next status webhook).
+
+        An error raised here means that this sweep placed no call, so the
+        caller may start over. After a call was placed the sweep ends instead:
+        starting over would forget the call and dial the person again.
         """
         self.ensure_one()
+        self._claim_sweep()
         self.contacts.filtered('opt_out_pending')._record_opt_out()
         slots = max(self.max_concurrent_calls - len(self._in_flight_contacts()), 0)
         dialed = 0
@@ -219,10 +224,35 @@ class CallOut(models.Model):
                 # Bail out — next status webhook will dial the next slot.
                 return dialed
             seen.add(contact.id)
-            result = self.originate_call(contact)
+            try:
+                with self.env.cr.savepoint():
+                    # Refused when someone changed the contact meanwhile. Held, it
+                    # keeps the carrier's reference of the call from being refused.
+                    self.env.cr.execute(
+                        'SELECT id FROM connect_callout_contact WHERE id = %s FOR UPDATE', [contact.id])
+                    result = self.originate_call(contact)
+            except Exception as error:
+                # Not replayed once a call was placed.
+                if not dialed:
+                    raise
+                logger.error('Callout %s: the sweep stops after %s calls (%s)',
+                             self.id, dialed, type(error).__name__, exc_info=True)
+                return dialed
             if result is not False:
                 dialed += 1
         return dialed
+
+    def _claim_sweep(self):
+        """Let one transaction at a time choose whom to dial.
+
+        A second one waits here. Because the row is written, not only locked,
+        the database then refuses it: it starts over and sees the calls the
+        first one placed.
+        """
+        self.env.flush_all()
+        self.env.cr.execute(
+            "UPDATE connect_callout SET write_date = now() at time zone 'utc' WHERE id = %s", [self.id])
+        self.invalidate_recordset(['write_date'])
 
     def run(self):
         self.ensure_one()

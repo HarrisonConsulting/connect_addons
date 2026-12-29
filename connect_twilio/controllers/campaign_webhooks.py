@@ -4,6 +4,8 @@ import logging
 
 from odoo.http import request, Controller, route
 
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
+
 logger = logging.getLogger(__name__)
 
 
@@ -25,7 +27,8 @@ class ConnectCalloutController(Controller):
             callout = request.env['connect.callout'].with_user(request.env.ref("connect.user_connect_webhook"))
             res = callout.on_callout_status(kw)
             return f'{res}'
-        except Exception:
+        except Exception as error:
+            reraise_if_concurrency_retry(error)
             logger.exception('callout_status_webhook failed for CallSid=%s', kw.get('CallSid'))
             return '<Response/>'
 

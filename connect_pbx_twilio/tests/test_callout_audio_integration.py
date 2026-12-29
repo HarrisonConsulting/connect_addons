@@ -271,6 +271,25 @@ class TestCalloutAudioIntegration(TransactionCase):
         self.assertEqual((first.status, second.status, second.current_attempt), ('completed', 'queued', 0))
         self.assertEqual(campaign.status, 'paused')
 
+    def test_an_error_after_a_placed_call_keeps_that_call(self):
+        campaign = self._make_campaign(max_concurrent_calls=2)
+        first, second = self._contacts(campaign, 2)
+        Callout = type(campaign)
+        original = Callout.originate_call
+
+        def originate_call(this, contact):
+            if contact == second:
+                this.env.cr.execute('SELECT * FROM connect_callout_no_such_table')
+            return original(this, contact)
+
+        with self._mock_twilio() as client:
+            with patch.object(Callout, 'originate_call', originate_call), \
+                    mute_logger('odoo.sql_db', 'odoo.addons.connect.models.callout.callout'):
+                campaign.run()
+            self.assertTrue(first.in_call and first.call_sid)
+            self._report(first, 'completed')
+            self.assertEqual(self._dialled(client), [first.phone_number, second.phone_number])
+
     def test_an_empty_message_is_not_a_message(self):
         campaign = self._make_campaign()
         contact = self._contacts(campaign, 1)

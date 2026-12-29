@@ -437,6 +437,7 @@ class TestTwilioRecordingControls(TransactionCase):
             rec = records.search([('sid', '=', row['sid'])])
             self.assertEqual(rec.channel, channel)
             self.assertEqual(rec.call, channel.call)
+            self.assertEqual((rec.caller_number, rec.called_number), (channel.call.caller, channel.call.called))
             self.assertEqual(rec.duration, 51)
             self.assertEqual(rec.media_url, row['media_url'])
             self.assertEqual(rec.twilio_account_sid, row['account_sid'])
@@ -446,6 +447,16 @@ class TestTwilioRecordingControls(TransactionCase):
             with self.assertRaises(UserError):
                 rec.sync()
             self.assertEqual(http.call_count, 2)
+
+    def test_a_recording_of_an_unknown_call_is_not_stored(self):
+        client, channel, row, form = self._audio()
+        records = self.env['connect.recording'].with_user(self.env.ref('connect.user_connect_webhook'))
+        with patch.object(type(self.Settings), 'get_client', return_value=client), \
+                patch.object(client.http_client, 'request') as http:
+            with self.assertRaisesRegex(UserError, 'Recover the matching Twilio call'):
+                records.on_recording_status(dict(form, CallSid='CA' + 'd' * 32, ConferenceSid='CF' + 'e' * 32))
+            http.assert_not_called()
+        self.assertFalse(records.sudo().search([('sid', '=', row['sid'])]))
 
     def test_reject_other_audio_before_creating_a_record(self):
         client, channel, row, form = self._audio()

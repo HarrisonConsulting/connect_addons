@@ -8,7 +8,8 @@ import re
 import uuid as uuid_lib
 from urllib.parse import urlsplit, quote
 from markupsafe import escape
-from psycopg2 import IntegrityError
+from psycopg2 import errorcodes
+from psycopg2.errors import SerializationFailure, UniqueViolation
 from odoo import fields, models, api, Command
 from odoo.exceptions import ValidationError
 from odoo.models import Constraint
@@ -17,6 +18,14 @@ from . import audio_ulaw
 from .tts_mixin import DEFAULT_TWILIO_VOICE
 
 logger = logging.getLogger(__name__)
+
+
+class UtteranceConflict(SerializationFailure):
+    """Another transaction stored this utterance first.
+
+    Requests and jobs start over on it, as on any serialization failure.
+    """
+    pgcode = errorcodes.SERIALIZATION_FAILURE
 
 
 SOURCES = [
@@ -1459,27 +1468,32 @@ class Audio(models.Model):
                 f'Unsupported target_params for record derivation: '
                 f'{target_params!r}')
 
+        return self._store_utterance({
+            'audio_id': self.id,
+            'voice_id': False,
+            'rendered_text': '',
+            'text_hash': text_hash,
+            'params': json.dumps(target_params, sort_keys=True),
+            'params_hash': params_hash,
+            'source_used': 'record',
+            'file': derived_b64,
+            'filename': filename,
+            'mimetype': mimetype,
+        })
+
+    def _store_utterance(self, vals):
+        """Create the utterance VALS describes, or raise ``UtteranceConflict``.
+
+        A row committed after this transaction began breaks the unique key
+        and is not visible here, so only a new transaction can find it. The
+        savepoint leaves this one usable for a caller that goes on without it.
+        """
+        self.env.flush_all()
         try:
-            return Utterance.create({
-                'audio_id': self.id,
-                'voice_id': False,
-                'rendered_text': '',
-                'text_hash': text_hash,
-                'params': json.dumps(target_params, sort_keys=True),
-                'params_hash': params_hash,
-                'source_used': 'record',
-                'file': derived_b64,
-                'filename': filename,
-                'mimetype': mimetype,
-            })
-        except IntegrityError:
-            self.env.cr.rollback()
-            return Utterance.search([
-                ('audio_id', '=', self.id),
-                ('voice_id', '=', False),
-                ('text_hash', '=', text_hash),
-                ('params_hash', '=', params_hash),
-            ], limit=1)
+            with self.env.cr.savepoint():
+                return self.env['connect.audio.utterance'].sudo().create(vals)
+        except UniqueViolation as error:
+            raise UtteranceConflict('Another call stored audio %s first.' % self.id) from error
 
     def render(self, record=None):
         """Resolve to a connect.audio.utterance, generating it if needed.
@@ -1551,14 +1565,7 @@ class Audio(models.Model):
             'source_used': self.source,
         }
         vals.update(payload or {})
-        try:
-            return Utterance.create(vals)
-        except IntegrityError:
-            self.env.cr.rollback()
-            cached = self._lookup_utterance(rendered, voice, text_hash, params_hash)
-            if cached:
-                return cached
-            raise
+        return self._store_utterance(vals)
 
     def _lookup_utterance(self, rendered, voice, text_hash, params_hash):
         Utterance = self.env['connect.audio.utterance'].sudo()

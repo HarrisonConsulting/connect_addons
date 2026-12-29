@@ -3,12 +3,16 @@
 lookup behavior that connect.audio.render() depends on.
 """
 
-from psycopg2 import IntegrityError
+from unittest.mock import patch
+
+from psycopg2 import IntegrityError, errorcodes
 
 from odoo.tests import tagged
 from odoo.tools import mute_logger
 
 from odoo.addons.connect.tests.common import ConnectTestCase
+from odoo.addons.connect.tools.concurrency import is_concurrency_error
+from odoo.addons.connect_pbx.models.audio import UtteranceConflict
 
 
 @tagged('post_install', '-at_install')
@@ -69,6 +73,16 @@ class TestAudioUtteranceCache(ConnectTestCase):
         with self.assertRaises(IntegrityError), \
                 mute_logger('odoo.sql_db'), self.cr.savepoint():
             self.Utterance.create(vals)
+
+    def test_a_row_another_transaction_stored_starts_the_request_over(self):
+        stored = self.audio.render()
+        # A row committed after this transaction began is not visible to it.
+        with patch.object(type(self.audio), '_lookup_utterance', return_value=self.Utterance), \
+                mute_logger('odoo.sql_db'), self.assertRaises(UtteranceConflict) as caught:
+            self.audio.render()
+        self.assertTrue(is_concurrency_error(caught.exception))
+        self.assertEqual(caught.exception.pgcode, errorcodes.SERIALIZATION_FAILURE)
+        self.assertEqual(self.audio.render(), stored)
 
     def test_render_returns_cached_utterance_on_second_call(self):
         u1 = self.audio.render()

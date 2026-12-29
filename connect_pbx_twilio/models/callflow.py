@@ -13,6 +13,7 @@ from odoo import api, fields, models
 from twilio.twiml.voice_response import VoiceResponse
 
 from odoo.addons.connect.models.settings import debug
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 from odoo.addons.connect_twilio.models.twilio_api import RETRY
 from odoo.addons.connect_twilio.models.twiml import pretty_xml
 
@@ -132,6 +133,7 @@ class CallFlow(models.Model):
             try:
                 self.sudo().after_hours_audio_id.play_on(response, record=self)
             except Exception as e:
+                reraise_if_concurrency_retry(e)
                 logger.error('After-hours audio render failed for callflow %s: %s', self.id, e)
                 self._say_fallback(response,
                     'Thank you for calling. Our office is currently closed.')
@@ -168,6 +170,7 @@ class CallFlow(models.Model):
                 self.sudo().prompt_audio_id.play_on(response, record=self)
                 return
             except Exception as e:
+                reraise_if_concurrency_retry(e)
                 logger.error('Prompt audio render failed for callflow %s: %s', self.id, e)
         self._say_fallback(response, 'Please make a selection.')
 
@@ -177,6 +180,7 @@ class CallFlow(models.Model):
                 self.sudo().invalid_input_audio_id.play_on(response, record=self)
                 return
             except Exception as e:
+                reraise_if_concurrency_retry(e)
                 logger.error('Invalid input audio render failed for callflow %s: %s', self.id, e)
         self._say_fallback(response, 'We received wrong input. Please try again.')
 
@@ -202,5 +206,6 @@ class CallFlow(models.Model):
                 self.sudo().voicemail_audio_id.play_on(response, record=self)
                 return
             except Exception as e:
+                reraise_if_concurrency_retry(e)
                 logger.error('Voicemail audio render failed for callflow %s: %s', self.id, e)
         self._say_fallback(response, 'Please leave a message after the tone.')

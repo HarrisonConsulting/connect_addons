@@ -60,7 +60,7 @@ class TestCallbackConflicts(TransactionCase):
         files = set(ADDONS.glob('connect*/models/**/*.py'))
         for name in ('connect.call', 'connect.channel', 'connect.recording'):
             files |= {Path(inspect.getfile(cls)) for cls in type(self.env[name])._model_classes__
-                      if cls.__module__ != 'builtins'}
+                      if getattr(cls, '_name', None) == name}
         found = [
             '%s:%s %s' % (path, line, method)
             for path in sorted(files) for line, method in swallowed(path.read_text())]

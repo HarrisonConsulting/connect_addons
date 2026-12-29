@@ -154,6 +154,12 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertEqual(len(msg), 1)
         return msg
 
+    def _receive_listed(self):
+        """A received message whose files an administrator had listed at Twilio."""
+        msg = self._receive()
+        msg.action_twilio_list_media()
+        return msg
+
     def _send(self, customer=CUSTOMER, **kw):
         return self.messages.with_user(self.alice).send(customer, 'Test', outgoing_callerid=BUSINESS, **kw)
 
@@ -161,7 +167,9 @@ class TestMessageMedia(TwilioTestCommon):
         msg = self._receive()
         self.assertEqual(msg.res_id, self.partner.id)
         self.assertEqual(msg.num_media, 2)
-        self.assertFalse(msg.media_url)
+        self.assertEqual(msg.media_ids.mapped('media_sid'), [row['sid'] for row in self.api.files[msg.message_sid]])
+        self.assertFalse(msg.twilio_media_ids)
+        msg.action_twilio_list_media()
         self.assertEqual(len(msg.twilio_media_ids), 2)
         self.assertEqual(msg.with_user(self.alice).twilio_files.count('Pending'), 2)
         chatter = self.env['mail.message'].search([('connect_message', '=', msg.id)])
@@ -182,7 +190,7 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertEqual(msg.twilio_media_ids.mapped('state'), ['ready', 'ready'])
 
     def test_registry_and_document_access(self):
-        msg = self._receive()
+        msg = self._receive_listed()
         with patch('requests.Session.get', return_value=Download()):
             self.registry_files._cron_download()
         alice = msg.with_user(self.alice)
@@ -218,9 +226,11 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertFalse(attachments.exists())
 
     def test_callback_never_controls_download_target(self):
-        msg = self._receive(MediaUrl0='https://other.invalid/private', MediaUrl1='https://api.twilio.com/other')
-        self.assertEqual(msg.twilio_media_ids.mapped('state'), ['blocked', 'blocked'])
-        self.assertFalse(self._receive(verified=False).twilio_media_ids.filtered('sid'))
+        with self.assertLogs('odoo.addons.connect.models.message_media', 'WARNING'):
+            msg = self._receive(MediaUrl0='https://other.invalid/private', MediaUrl1='https://api.twilio.com/other')
+        self.assertEqual(msg.num_media, 2)
+        self.assertEqual(msg.media_ids.mapped('media_url'), ['https://api.twilio.com/other'])
+        self.assertFalse(msg.media_ids.media_sid)
         with patch('requests.Session.get') as get:
             self.registry_files._cron_download()
             get.assert_not_called()
@@ -229,7 +239,7 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertEqual(msg.twilio_media_ids.mapped('state'), ['pending', 'pending'])
 
     def test_reject_other_parent_and_cdn(self):
-        msg = self._receive()
+        msg = self._receive_listed()
         self.api.files[msg.message_sid][0]['parent_sid'] = key('MM')
         with patch('requests.Session.get', return_value=Download(redirect='https://other.invalid/blob')) as get:
             self.registry_files._cron_download()
@@ -238,7 +248,7 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertFalse(msg.twilio_media_ids.filtered('content'))
 
     def test_bounded_download_and_retries(self):
-        msg = self._receive()
+        msg = self._receive_listed()
         first, second = msg.twilio_media_ids
         with patch('requests.Session.get', side_effect=[Download(content=b'not a PDF'), TimeoutError()]):
             self.registry_files._cron_download()
@@ -322,7 +332,7 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertEqual(action['res_id'], self.panel.action_twilio_recover_message()['res_id'])
         self.assertEqual(self.panel.twilio_recover_sid, call_sid)
         msg = self.messages.browse(action['res_id'])
-        self.assertEqual(len(msg.twilio_media_ids), 2)
+        self.assertEqual(len(msg.media_ids), 2)
         self.assertEqual(fields.Datetime.to_string(msg.twilio_received_at), '2024-01-15 14:25:00')
         self.assertEqual(self.env['mail.message'].search_count([('connect_message', '=', msg.id)]), 1)
         self.assertFalse(self.env['connect.twilio.whatsapp.permission'].search([('message_sid', '=', sid)]))
@@ -337,7 +347,7 @@ class TestMessageMedia(TwilioTestCommon):
             sender.send_whatsapp(CUSTOMER, 'late response')
 
     def test_remote_removal_keeps_private_copies(self):
-        msg = self._receive()
+        msg = self._receive_listed()
         with patch('requests.Session.get', return_value=Download()):
             self.registry_files._cron_download()
         item = msg.twilio_media_ids[0]
@@ -552,7 +562,7 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertEqual([r[0] for r in self.api.requests], ['POST', 'POST'])
 
     def test_old_account_suppresses_actions_but_preserves_permitted_files(self):
-        msg = self._receive()
+        msg = self._receive_listed()
         with patch('requests.Session.get', return_value=Download()):
             self.registry_files._cron_download()
         self.settings.set_param('account_sid', key('AC'))
@@ -756,8 +766,11 @@ class TestMediaHTTP(HttpCase):
             self.url_open(url, data=data, headers=headers)
         msg = messages.search([('message_sid', '=', sid)])
         self.assertEqual(len(msg), 1)
-        self.assertEqual(len(msg.twilio_media_ids), 2)
-        msg.twilio_media_ids.write({'content': binary_value(PDF), 'size': len(PDF), 'state': 'ready'})
+        self.assertEqual(len(msg.media_ids), 2)
+        self.env['connect.twilio.message.media'].create([{
+            'message_id': msg.id, 'position': position, 'sid': media.media_sid, 'filename': 'invoice.pdf',
+            'mimetype': 'application/pdf', 'content': binary_value(PDF), 'size': len(PDF), 'state': 'ready',
+        } for position, media in enumerate(msg.media_ids, 1)])
         self.authenticate(user.login, 'local')
         for item in msg.twilio_media_ids:
             route = '/twilio/media/file/%s/%s' % (msg.id, item.id)

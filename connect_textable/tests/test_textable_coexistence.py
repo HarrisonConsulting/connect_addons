@@ -81,7 +81,7 @@ class TestTextableCoexistence(TextableSendCase):
                 source = inspect.getsource(composer[name])
                 self.assertIn('super()', source)
                 self.assertLess(
-                    source.find('super()'), source.find('_get_message_provider'))
+                    source.find('super()'), source.find('_sending_provider'))
 
     def test_shared_method_names_chain_through_super(self):
         clashes = []

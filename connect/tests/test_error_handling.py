@@ -58,6 +58,9 @@ class TestRecordingTranscriptionErrors(ConnectTestCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.Recording = cls.env['connect.recording']
+        # These errors are connect's own; an extension may check its setup first.
+        cls.Core = next(base for base in type(cls.Recording).__mro__
+                        if base.__module__ == 'odoo.addons.connect.models.recording')
 
     def _create_recording(self, **kwargs):
         vals = {
@@ -91,7 +94,7 @@ class TestRecordingTranscriptionErrors(ConnectTestCase):
                     self.env['connect.settings'].__class__,
                     'get_openai_client',
                     return_value=mock_openai):
-            rec.transcribe_recording('fake-key', 'Summarize.')
+            self.Core.transcribe_recording(rec, 'fake-key', 'Summarize.')
 
         self.assertIn('timed out', rec.transcription_error)
         self.assertFalse(rec.transcript)
@@ -165,7 +168,7 @@ class TestRecordingTranscriptionErrors(ConnectTestCase):
             return_value=False,
         ):
             with self.assertRaises(ValidationError) as cm:
-                rec.get_transcript()
+                self.Core.get_transcript(rec)
             self.assertIn('OpenAI key', str(cm.exception))
 
     def test_get_transcript_missing_key_silent(self):
@@ -191,7 +194,7 @@ class TestRecordingTranscriptionErrors(ConnectTestCase):
             side_effect=lambda param, default=False: 'fake-key' if param == 'openai_api_key' else default,
         ):
             with self.assertRaises(ValidationError) as cm:
-                rec.get_transcript()
+                self.Core.get_transcript(rec)
             self.assertIn('not available', str(cm.exception))
 
 
@@ -368,7 +371,10 @@ class TestSettingsErrorHandling(ConnectTestCase):
     def test_get_param_auto_creates_record(self):
         """get_param creates settings record if none exists."""
         # Clear existing settings
-        self.env['connect.settings'].search([]).unlink()
+        Settings = self.env['connect.settings']
+        Settings.search([]).unlink()
+        # A saved parameter answers without the record.
+        self.env['ir.config_parameter'].sudo().search([('key', '=', Settings._icp_key('debug_mode'))]).unlink()
         # get_param should auto-create
         result = self.env['connect.settings'].get_param('debug_mode')
         self.assertIsNotNone(result)

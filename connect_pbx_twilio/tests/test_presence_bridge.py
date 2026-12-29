@@ -5,7 +5,7 @@ Verifies that presence_status and dnd_enabled on connect.user correctly
 derive from the linked agent's current activity.
 """
 
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import TransactionCase, new_test_user, tagged
 
 
 @tagged('post_install', '-at_install')
@@ -20,8 +20,8 @@ class TestPresenceBridge(TransactionCase):
             'friendly_name': 'Presence Bridge Domain',
             'subdomain': 'presencebridge',
         })
-        cls.user = cls.env['connect.user'].create({
-            'username': 'pbuser', 'domain': cls.domain.id,
+        cls.user = cls.env['connect.user'].with_context(no_twilio_create=True).create({
+            'user': new_test_user(cls.env, login='presence-bridge').id, 'username': 'pbuser', 'domain': cls.domain.id,
             'sip_enabled': False, 'client_enabled': True,
         })
         cls.agent = cls.env['connect.agent'].create({

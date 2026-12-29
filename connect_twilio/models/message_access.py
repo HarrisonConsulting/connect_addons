@@ -162,7 +162,7 @@ class MessageAccess(models.Model):
         return addresses, history + [('res_id', '!=', False), ('twilio_unmatched', '=', False)]
 
     @api.model
-    def _twilio_conversation(self, values, domain, quoted, opaque, history=None):
+    def _twilio_conversation(self, values, domain, quoted, opaque, history=None, routed=False):
         """A quoted message identifies a thread. Otherwise require a single target."""
         messages = self.sudo()
         if quoted:
@@ -202,6 +202,9 @@ class MessageAccess(models.Model):
         if not partner and partners._search_partners_by_number(number):
             return False
         if partner.company_id and partner.company_id != self.env.company:
-            return False
+            if routed:
+                return False
+            # Without a messaging service only the contact says whose text this is.
+            values['twilio_company_id'] = partner.company_id.id
         values['partner'] = partner.id
         return True

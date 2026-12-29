@@ -216,7 +216,8 @@ class ConnectMessage(models.Model):
             if previous:
                 previous += scope
         domain.append(('to_number', 'in', list(addresses)))
-        matched = addresses and messages._twilio_conversation(values, domain, original_sid, opaque, previous)
+        matched = addresses and messages._twilio_conversation(
+            values, domain, original_sid, opaque, previous, routed=bool(route))
         if not matched:
             values.update(twilio_unmatched=True, parent_message=False, partner=False)
         if whatsapp:
@@ -267,8 +268,8 @@ class ConnectMessage(models.Model):
                 if not self._twilio_route_safe(model, defaults):
                     self.twilio_unmatched = True
                     return
-                target = self.env[model].with_context(mail_create_nosubscribe=True).create_record_from_message(
-                    self, default_values=defaults)
+                records = self.env[model].with_company(self.twilio_company_id).with_context(mail_create_nosubscribe=True)
+                target = records.create_record_from_message(self, default_values=defaults)
                 if 'company_id' in target and target.company_id and target.company_id != self.twilio_company_id:
                     raise ValidationError('Review the destination company.')
                 self.write({'res_model': model, 'res_id': target.id})

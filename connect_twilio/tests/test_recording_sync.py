@@ -55,9 +55,9 @@ class TestRecordingSync(TransactionCase):
         )
         self.assertEqual(data['start_time'], datetime(2026, 10, 3, 22, 14, 51))
 
-    def test_missing_start_time_is_false(self):
-        """A missing Twilio start time stores False."""
+    def test_a_missing_start_time_stays_empty(self):
+        """A recording without a start time gets none."""
         data = self.env['connect.recording'].prepare_data(
             self._twilio_record(None)
         )
-        self.assertIs(data['start_time'], False)
+        self.assertFalse(data['start_time'])

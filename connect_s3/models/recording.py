@@ -13,6 +13,7 @@ from odoo import _, api, fields, models
 from odoo.addons.connect.models.carrier_copy import redact_urls
 from odoo.addons.connect.models.media_fetch import audio_content_type, sniffed_audio_type
 from odoo.addons.connect.tools.cron import wake_cron
+from odoo.addons.connect.tools.job import job_transaction, run_item, write_result
 from odoo.exceptions import AccessError
 
 logger = logging.getLogger(__name__)
@@ -60,7 +61,7 @@ class Recording(models.Model):
                                  and (rec.media_url or rec.recording_attachment))
             if todo:
                 todo.with_context(connect_storage_write=True).write({'storage_pending': True})
-                wake_cron(self.env, 'connect_s3.cron_store_recordings')
+                wake_cron(self.env, 'connect_s3.cron_store_recordings', todo._settled_at())
 
     def action_retry_storage(self):
         if not self.env.user.has_group('connect.group_admin'):
@@ -78,11 +79,17 @@ class Recording(models.Model):
     def write(self, vals):
         result = super().write(vals)
         if not self.env.context.get('connect_storage_write'):
-            if 'recording_attachment' in vals:
+            if 'recording_attachment' in vals and not self.env.context.get('recording_redaction'):
                 self.filtered('s3_key')._refresh_s3_copy()
             if {'status', 'media_url', 'recording_attachment'}.intersection(vals):
                 self._queue_storage()
+            if vals.get('call') and any(self.mapped('storage_pending')):
+                wake_cron(self.env, 'connect_s3.cron_store_recordings')
         return result
+
+    def _refresh_kept_copies(self):
+        super()._refresh_kept_copies()
+        self.filtered('s3_key')._refresh_s3_copy()
 
     def _refresh_s3_copy(self):
         """Overwrite each S3 object with the attachment now stored on its recording.
@@ -107,13 +114,11 @@ class Recording(models.Model):
                 if client is None:
                     client = settings.get_s3_client()
                 _put_object(client, settings.s3_bucket, rec.s3_key, io.BytesIO(content), len(content))
+                values = {'s3_checksum': digest, 'storage_error': False}
             except (ClientError, BotoCoreError, ValueError) as error:
                 logger.warning('S3 refresh failed for recording %s; refreshing again later', rec.id)
-                rec.with_context(connect_storage_write=True).write({
-                    'storage_pending': True, 'storage_error': type(error).__name__})
-                continue
-            rec.with_context(connect_storage_write=True).write({
-                's3_checksum': digest, 'storage_error': False})
+                values = {'storage_pending': True, 'storage_error': type(error).__name__}
+            write_result(self.env, lambda: rec.with_context(connect_storage_write=True).write(values))
 
     def _fetch_media_to(self, temp_file):
         """All media consumers share NG's provider/storage download seam."""
@@ -157,10 +162,7 @@ class Recording(models.Model):
         """
         self.ensure_one()
         if self.s3_key:
-            self._refresh_s3_copy()
-            if self.recording_attachment and self.s3_checksum != hashlib.sha1(
-                    base64.b64decode(self.recording_attachment)).hexdigest():
-                raise ValueError('The S3 copy is behind the kept copy')
+            self._require_current_s3_copy()
             return
         path = self._download_recording_audio()
         try:
@@ -178,18 +180,36 @@ class Recording(models.Model):
                     _put_object(client, settings.s3_bucket, key, media, size)
             except (ClientError, BotoCoreError, ValueError):
                 with open(path, 'rb') as media:
-                    self.with_context(connect_storage_write=True).write({
-                        'recording_attachment': base64.b64encode(media.read()),
-                        'recording_filename': os.path.basename(path),
-                    })
+                    content = base64.b64encode(media.read())
+
+                def keep():
+                    if not self.recording_attachment:
+                        self.with_context(connect_storage_write=True).write({
+                            'recording_attachment': content,
+                            'recording_filename': os.path.basename(path),
+                        })
+
+                write_result(self.env, keep)
                 raise
+        finally:
+            os.unlink(path)
+
+        def store():
             self.with_context(connect_storage_write=True).write({
                 's3_key': key, 's3_checksum': digest.hexdigest(),
                 'storage_pending': False, 'storage_error': False, 'storage_attempts': 0,
             })
-        finally:
-            os.unlink(path)
-        self._queue_provider_delete()
+            self._queue_provider_delete()
+
+        write_result(self.env, store)
+        # Audio silenced during the upload replaces the bytes just stored.
+        self._require_current_s3_copy()
+
+    def _require_current_s3_copy(self):
+        self._refresh_s3_copy()
+        if self.recording_attachment and self.s3_checksum != hashlib.sha1(
+                base64.b64decode(self.recording_attachment)).hexdigest():
+            raise ValueError('The S3 copy is behind the kept copy')
 
     def _archive_mode(self):
         settings = self.env['connect.settings'].sudo().search([], limit=1)
@@ -218,6 +238,26 @@ class Recording(models.Model):
         if reader.hexdigest() != self.s3_checksum:
             raise ValueError('The S3 copy does not match its checksum')
 
+    def _store_pending(self, settings):
+        self._migrate_to_s3(settings)
+
+        def store():
+            if self.exists() and self.storage_pending:
+                self.storage_pending = False
+
+        write_result(self.env, store)
+
+    def _storage_raised(self, error):
+        logger.error('Recording archival failed for recording %s', self.id, exc_info=error)
+        if not self.exists():
+            return
+        attempts = self.storage_attempts + 1
+        self.write({
+            'storage_attempts': attempts,
+            'storage_pending': attempts < STORAGE_ATTEMPTS,
+            'storage_error': redact_urls(str(error) or type(error).__name__)[:250],
+        })
+
     @api.model
     def _cron_store_recordings(self, limit=20):
         settings = self.env['connect.settings'].sudo().search([], limit=1)
@@ -226,22 +266,12 @@ class Recording(models.Model):
         pending = self.search([('storage_pending', '=', True)],
                               order='storage_attempts, id', limit=limit)
         out_of_time = False
-        for rec in pending:
-            try:
-                rec._migrate_to_s3(settings)
-            except Exception as error:
-                logger.exception('Recording archival failed for recording %s', rec.id)
-                attempts = rec.storage_attempts + 1
-                rec.write({
-                    'storage_attempts': attempts,
-                    'storage_pending': attempts < STORAGE_ATTEMPTS,
-                    'storage_error': redact_urls(str(error) or type(error).__name__)[:250],
-                })
-            else:
-                rec.storage_pending = False
-            if not self.env['ir.cron']._commit_progress(1):
-                out_of_time = True
-                break
+        with job_transaction(self.env):
+            for rec in pending:
+                run_item(self.env, lambda: rec._store_pending(settings), rec._storage_raised)
+                if not self.env['ir.cron']._commit_progress(1):
+                    out_of_time = True
+                    break
         if out_of_time or len(pending) == limit:
             wake_cron(self.env, 'connect_s3.cron_store_recordings',
                       fields.Datetime.now() + timedelta(minutes=1))

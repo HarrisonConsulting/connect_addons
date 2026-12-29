@@ -10,6 +10,7 @@ from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
 from odoo.addons.connect.models.media_fetch import normalize_content_type, safe_content_type
+from odoo.addons.connect.tools.job import write_result
 
 from .recording import _DigestWriter, delete_s3_objects
 
@@ -33,9 +34,9 @@ class MessageMedia(models.Model):
     def _s3_settings(self):
         return self.env['connect.settings'].sudo().search([], limit=1)
 
-    def _s3_object_key(self):
+    def _s3_object_key(self, content_type):
         self.ensure_one()
-        extension = mimetypes.guess_extension(self.content_type or '') or ''
+        extension = mimetypes.guess_extension(content_type or '') or ''
         return '{}/{}/{}{}'.format(S3_MEDIA_KEY_PREFIX, self.env.cr.dbname, self.id, extension)
 
     def _archive_mode(self):
@@ -82,17 +83,17 @@ class MessageMedia(models.Model):
             content, content_type = self._fetch_carrier_bytes()
         content_type = safe_content_type(self.content_type or content_type)
         extension = mimetypes.guess_extension(content_type) or ''
-        self.content_type = content_type
-        key = self._s3_object_key()
+        key = self._s3_object_key(content_type)
         settings = self._s3_settings()
         settings.get_s3_client().upload_fileobj(
             io.BytesIO(content), settings.s3_bucket, key,
             ExtraArgs={'ContentType': content_type or 'application/octet-stream'})
-        self.write({
+        write_result(self.env, lambda: self.write({
+            'content_type': content_type,
             's3_key': key,
             's3_checksum': hashlib.sha1(content).hexdigest(),
             'filename': self.filename or 'media-{}{}'.format(self.id, extension),
-        })
+        }))
         return True
 
     def _verify_archive_copy(self):

@@ -45,11 +45,9 @@ class TestRecording(ConnectTestCase):
         self.assertEqual(rec.duration_human, '00:00')
 
     def test_recording_widget_with_media_url(self):
-        """Test recording_widget generates an <audio> tag when media_url is set.
-
-        proxy_recordings defaults to True, so the widget uses a proxied URL
-        (/connect/recording/<id>) instead of the direct media_url.
-        """
+        """With proxied recordings the widget plays /connect/recording/<id>,
+        never the provider's own address."""
+        self.env['connect.settings'].set_param('proxy_recordings', True)
         rec = self._create_recording(media_url='https://example.com/audio.mp3')
         self.assertIn('<audio', rec.recording_widget)
         self.assertIn('/connect/recording/%s' % rec.id, rec.recording_widget)

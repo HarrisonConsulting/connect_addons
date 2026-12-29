@@ -264,6 +264,7 @@ class TestCatalog(TwilioTestCommon):
     def test_import_reads_every_page_without_writing_to_twilio(self):
         missing = self.numbers.create({'phone_number': fixture_number(4), 'sid': 'PN' + uuid4().hex})
         draft = self.env.ref('connect_twilio.voice_call_request')
+        status = draft.status
         self.settings.sync()
         self.assertIn('Keep local', self.settings.twilio_catalog_preview)
         self.assertNotIn('private template', self.settings.twilio_catalog_preview)
@@ -283,7 +284,7 @@ class TestCatalog(TwilioTestCommon):
         template = self.templates.search([('sid', '=', CONTENT)])
         self.assertEqual(template.body, 'private template body')
         self.assertEqual(template.status, 'approved')
-        self.assertEqual(draft.status, 'unsubmitted')
+        self.assertEqual(draft.status, status)
         self.assertFalse(self.api.changes)
         self.assertFalse(self.settings.twilio_catalog_revision)
         self.settings.action_twilio_review_catalog()

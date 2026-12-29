@@ -42,6 +42,8 @@ class TestArrivalRace(RaceCase):
         with self.committed() as env:
             user = env['res.users'].browse(self.user_id)
             user.connect_user.with_context(no_twilio_create=True, no_voicetel_create=True).unlink()
+            # Every table that names a user is read.
+            env.cr.execute('SET LOCAL statement_timeout = 0')
             user.unlink()
 
     def test_a_voicemail_step_that_loses_is_done_on_the_replay_and_the_email_goes_once(self):

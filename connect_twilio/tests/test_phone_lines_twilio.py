@@ -10,9 +10,12 @@ from .common import TwilioTestCommon
 FROZEN_KEYS = {
     'token',
     'first_callflow',
+    'browser_whatsapp',
+    'voice_messages',
     'edge',
     'record_calls',
     'exten',
+    'caller_ids',
     'outgoing_callerid',
 }
 

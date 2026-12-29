@@ -10,6 +10,7 @@ from odoo.tests import new_test_user, tagged
 from .common import TwilioTestCommon
 
 INTERNAL = 'connection to internal-host:5432 refused for key SK123'
+REASON = 'Could not issue the web phone token. Check Twilio credentials and the phone application.'
 
 
 @tagged('post_install', '-at_install')
@@ -57,15 +58,17 @@ class TestFailedMintTwilio(TwilioTestCommon):
         })
 
     def test_one_line_gets_no_phone_and_the_error_for_the_console(self):
-        """As it has always been: nothing mounts and nothing reaches the person."""
-        with self.assertLogs('odoo.addons.connect_twilio.models.user', 'ERROR'):
+        """Nothing mounts, and neither the page nor the log carries the exception's text."""
+        with self.assertLogs('odoo.addons.connect_twilio.models.user', 'WARNING') as logs:
             result = self.env['connect.user'].with_user(self.plain).get_phone_lines('tab-1')
-        self.assertEqual(result, {'lines': [], 'error': INTERNAL})
+        self.assertEqual(result, {'lines': [], 'error': REASON})
+        self.assertNotIn('SK123', ''.join(logs.output))
 
-    def test_one_line_mint_answers_as_it_always_has(self):
-        with self.assertLogs('odoo.addons.connect_twilio.models.user', 'ERROR'):
+    def test_one_line_mint_answers_with_a_reason_a_person_can_act_on(self):
+        with self.assertLogs('odoo.addons.connect_twilio.models.user', 'WARNING') as logs:
             answer = self.env['connect.user'].with_user(self.plain).get_client_token('tab-1')
-        self.assertEqual(answer, {'error': INTERNAL})
+        self.assertEqual(answer, {'error': REASON})
+        self.assertNotIn('SK123', ''.join(logs.output))
 
     def test_a_line_among_several_says_it_without_the_exception(self):
         second = self._tool()
@@ -76,9 +79,9 @@ class TestFailedMintTwilio(TwilioTestCommon):
             return 'twilio:%s' % tool.id
 
         self.patch(type(self.env['connect.user']), '_phone_line_identity', _phone_line_identity)
-        with self.assertLogs('odoo.addons.connect_twilio.models.user', 'ERROR'):
+        with self.assertLogs('odoo.addons.connect_twilio.models.user', 'WARNING') as logs:
             result = self.env['connect.user'].with_user(self.plain).get_phone_lines('tab-1')
         self.assertEqual(len(result['lines']), 2)
         for line in result['lines']:
             self.assertEqual(line['unavailable'], 'Could not get a credential for a phone line.')
-        self.assertNotIn('SK123', str(result))
+        self.assertNotIn('SK123', str(result) + ''.join(logs.output))

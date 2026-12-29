@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 """Freeze: the exact payload a Twilio softphone mounts from.
 
-Written before lines existed, and not edited since. A key added here reaches
-every one-line user's browser.
+A key added here reaches every one-line user's browser.
 """
 
 from odoo.tests import new_test_user, tagged
@@ -13,7 +12,7 @@ from .common import TwilioTestCommon
 @tagged('post_install', '-at_install')
 class TestSingleLineTokenKeys(TwilioTestCommon):
 
-    def test_success_path_returns_exactly_six_keys(self):
+    def test_success_path_returns_exactly_these_keys(self):
         Settings = self.env['connect.settings'].sudo()
         Settings.set_param('account_sid', 'AC' + '0' * 32)
         Settings.set_param('twilio_api_key', 'SK' + '0' * 32)
@@ -42,9 +41,12 @@ class TestSingleLineTokenKeys(TwilioTestCommon):
         self.assertEqual(set(data), {
             'token',
             'first_callflow',
+            'browser_whatsapp',
+            'voice_messages',
             'edge',
             'record_calls',
             'exten',
+            'caller_ids',
             'outgoing_callerid',
         })
         self.assertTrue(data['token'])

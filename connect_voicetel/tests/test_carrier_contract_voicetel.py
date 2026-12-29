@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""VoiceTel meets the carrier contract the queue and campaign engines rely on."""
+"""VoiceTel meets the carrier contract."""
 
 from types import SimpleNamespace
 
@@ -9,21 +9,12 @@ from werkzeug.wrappers import Request
 from odoo.tests import tagged
 
 from odoo.addons.connect.models.carrier import CARRIER_CAPABILITIES
-from odoo.addons.connect.tests.carrier_contract import CarrierContractCase
+from odoo.addons.connect.tests.carrier_contract import CarrierAnswersCase, CarrierContractCase
+from odoo.addons.connect_voicetel.carrier_answers import ANSWERS
 from odoo.addons.connect_voicetel.models.carrier import PROVING_PARAM, VOICETEL_PROVEN
 
 # What VoiceTel implements and opens once a live proof has passed.
-PROVABLE = frozenset((
-    'park', 'hold_loop', 'offer_leg', 'cancel_leg', 'bridge_winner',
-    'drop_loser', 'supervise_listen', 'supervise_barge', 'unsupervise',
-))
-
-# What VoiceTel does not implement, and so never offers.
-MISSING = frozenset((
-    'supervise_whisper', 'originate_callback', 'campaign_originate',
-    'park_call', 'retrieve_call', 'end_leg',
-    'amd', 'chat', 'campaign_gather',
-))
+PROVABLE = frozenset(CARRIER_CAPABILITIES) - frozenset(ANSWERS) - VOICETEL_PROVEN
 
 
 class VoiceTelContractMixin:
@@ -60,6 +51,11 @@ class VoiceTelContractMixin:
 
 
 @tagged('post_install', '-at_install')
+class TestVoiceTelAnswers(CarrierAnswersCase):
+    PROVIDER = 'voicetel'
+
+
+@tagged('post_install', '-at_install')
 class TestVoiceTelCarrierContract(VoiceTelContractMixin, CarrierContractCase):
     """The contract with only what VoiceTel offers before a live proof."""
 
@@ -67,15 +63,11 @@ class TestVoiceTelCarrierContract(VoiceTelContractMixin, CarrierContractCase):
         caps = self.Carrier.carrier_capabilities('voicetel')
         self.assertEqual({cap for cap, on in caps.items() if on}, VOICETEL_PROVEN)
 
-    def test_missing_capabilities_are_declared(self):
-        self.assertEqual(
-            PROVABLE | MISSING | VOICETEL_PROVEN, frozenset(CARRIER_CAPABILITIES))
+    def test_a_step_voicetel_lacks_stays_off_when_asked_for(self):
         self.env['ir.config_parameter'].sudo().set_param(
-            PROVING_PARAM, ','.join(sorted(PROVABLE | MISSING)))
+            PROVING_PARAM, ','.join(CARRIER_CAPABILITIES))
         caps = self.Carrier.carrier_capabilities('voicetel')
-        self.assertFalse(any(caps[cap] for cap in MISSING),
-                         'a capability VoiceTel lacks must stay off when asked for')
-        self.assertTrue(all(caps[cap] for cap in PROVABLE))
+        self.assertEqual({cap for cap, on in caps.items() if on}, PROVABLE | VOICETEL_PROVEN)
 
     def test_agent_targets_ring_the_sip_address(self):
         user = SimpleNamespace(

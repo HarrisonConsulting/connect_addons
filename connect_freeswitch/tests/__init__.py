@@ -19,3 +19,4 @@ from . import test_webhook_token
 from . import test_xmlrpc_tls
 from . import test_template_durability
 from . import test_routing_regressions
+from . import test_carrier_contract_freeswitch

@@ -95,11 +95,3 @@ class Channel(models.Model):
                 pass
         state = 'off' if not row else ('stopped' if row.stopped else 'on')
         return self._recording_face(row, state, payload)
-
-    @api.model
-    def _softphone_capabilities_narrow(self, provider, caps):
-        """This line offers recording and nothing else: it has no hold, forward, pause or resume."""
-        caps = super()._softphone_capabilities_narrow(provider, caps)
-        if provider != 'apidaze':
-            return caps
-        return {action: bool(offered and action.startswith('recording_')) for action, offered in caps.items()}

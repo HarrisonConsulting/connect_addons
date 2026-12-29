@@ -167,12 +167,12 @@ class TestCarrierNeutralCore(TransactionCase):
 
     ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     NEUTRAL_PATHS = (
-        'models/carrier.py', 'tools/carrier.py',
+        'models/carrier.py', 'tools/carrier.py', 'tools/carrier_contract.py',
         'models/queue', 'models/callout',
         'controllers/queue_agent.py', 'controllers/queue_email.py',
         'controllers/queue_health.py', 'controllers/queue_supervisor.py',
         'controllers/queue_work.py', 'wizard/manage_partner_callout.py',
-        'tests/carrier_contract.py',
+        'tests/carrier_contract.py', 'tests/carrier_source.py',
     )
     CARRIER_WORDS = re.compile(r'twilio|twiml|voiceml|voicetel|apidaze|freeswitch', re.I)
 

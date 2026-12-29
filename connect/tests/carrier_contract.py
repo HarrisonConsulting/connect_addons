@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
-"""What every carrier owes the queue and campaign engines.
+"""What every carrier owes core.
 
-A carrier's own tests subclass CarrierContractCase, name PROVIDER and supply
-the few fixtures only the carrier can build. The base class is not collected
-on its own: it carries no tag and PROVIDER is empty.
+A carrier's own tests subclass CarrierAnswersCase and name PROVIDER: every step
+of the contract is implemented or answered, and never both. A carrier that
+carries queues also subclasses CarrierContractCase and supplies the few
+fixtures only it can build. The base classes are not collected on their own:
+they carry no tag and PROVIDER is empty.
 """
 
 from unittest.mock import patch
@@ -15,6 +17,44 @@ from odoo.addons.connect.models.carrier import (
     CARRIER_ACTIONS, CARRIER_CAPABILITIES, CARRIER_REQUIRED,
 )
 from odoo.addons.connect.tools import carrier as neutral
+from odoo.addons.connect.tools.carrier_contract import method_name
+
+from . import carrier_source
+
+
+class CarrierAnswersCase(TransactionCase):
+    # Each carrier's case runs the contract's tests as its own.
+    allow_inherited_tests_method = True
+    PROVIDER = None
+
+    def setUp(self):
+        super().setUp()
+        if not self.PROVIDER:
+            self.skipTest('the carrier contract runs in a carrier subclass')
+        self.source = carrier_source.read()
+        self.assertIn(self.PROVIDER, self.source.carriers,
+                      '%s has no %s' % (self.PROVIDER, carrier_source.ANSWERS))
+
+    def test_every_step_is_implemented_or_answered(self):
+        self.assertFalse([
+            '%s %s: %s' % (problem.rule, problem.where, problem.text)
+            for problem in self.source.problems() if problem.provider == self.PROVIDER])
+
+    def test_the_registry_takes_what_the_source_takes(self):
+        """Every step the source implements is there to call once the carrier is installed."""
+        carrier = self.source.carriers[self.PROVIDER]
+        Carrier, Channel = self.env['connect.carrier'], self.env['connect.channel']
+        features = Carrier._carrier_features(self.PROVIDER)
+        for step in self.source.steps:
+            if step.kind == 'transport' or (
+                    step.needs != 'connect' and step.entry.rpartition('.')[0] not in self.env):
+                continue
+            if step.kind == 'feature':
+                taken = step.name in features
+            else:
+                taken = hasattr(Channel if step.kind == 'softphone' else Carrier,
+                                method_name(step.name, self.PROVIDER))
+            self.assertEqual(taken, self.source.takes(carrier, step), step.name)
 
 
 class CarrierContractCase(TransactionCase):

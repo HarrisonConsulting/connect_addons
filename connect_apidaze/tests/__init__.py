@@ -33,3 +33,4 @@ from . import test_privacy
 from . import test_log_redaction
 from . import test_display
 from . import test_migration
+from . import test_carrier_contract_apidaze

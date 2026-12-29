@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Twilio meets the carrier contract the queue and campaign engines rely on."""
+"""Twilio meets the carrier contract."""
 
 from types import SimpleNamespace
 
@@ -8,7 +8,12 @@ from werkzeug.wrappers import Request
 
 from odoo.tests import tagged
 
-from odoo.addons.connect.tests.carrier_contract import CarrierContractCase
+from odoo.addons.connect.tests.carrier_contract import CarrierAnswersCase, CarrierContractCase
+
+
+@tagged('post_install', '-at_install')
+class TestTwilioAnswers(CarrierAnswersCase):
+    PROVIDER = 'twilio'
 
 
 @tagged('post_install', '-at_install')

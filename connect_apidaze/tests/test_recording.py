@@ -140,17 +140,6 @@ class TestRecording(RecordingCase):
         self.assertNotIn('cpaas-api', source)
         self.assertNotIn('Location', source)
 
-    def test_pause_and_resume_are_absent(self):
-        channels = self.env['connect.channel']
-        self.assertFalse(hasattr(channels, '_softphone_recording_pause_apidaze'))
-        self.assertFalse(hasattr(channels, '_softphone_recording_resume_apidaze'))
-        self.flag(True)
-        offered = channels.softphone_capabilities('apidaze')
-        self.assertFalse(offered['recording_pause'])
-        self.assertFalse(offered['recording_resume'])
-        self.assertTrue(hasattr(channels, '_softphone_recording_start_apidaze'))
-        self.assertTrue(hasattr(channels, '_softphone_recording_stop_apidaze'))
-
     def test_the_client_can_ask_for_a_recording_and_still_cannot_change_a_number(self):
         verbs = {name for name, _member in inspect.getmembers(Client, inspect.isfunction)
                  if not name.startswith('_')}

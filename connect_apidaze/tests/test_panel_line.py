@@ -6,6 +6,7 @@ from odoo.exceptions import AccessError, UserError
 from odoo.tests import new_test_user, tagged
 from odoo.tools.misc import file_path
 
+from ..carrier_answers import ANSWERS
 from ..tools.dial_policy import EMERGENCY
 from ..tools.parameters import parameter_key
 from .call_case import CallCase
@@ -189,19 +190,11 @@ class TestPanelLine(CallCase):
             [('twilio', {'token': 'loopback'}),
              ('apidaze', {'media': 'bridge', 'label': self.config.name, 'caller_ids': [CALLER]})])
 
-    def test_no_in_call_control_is_offered_and_recording_follows_the_company_flag(self):
-        channels = self.env['connect.channel']
+    def test_the_line_offers_no_step_the_carrier_answers_instead(self):
         capabilities = self.lines()[0]['capabilities']
-        self.assertTrue(capabilities)
-        self.assertFalse(any(value for name, value in capabilities.items() if not name.startswith('recording_')))
-        self.assertFalse(channels.softphone_capabilities('apidaze')['forward'])
-        self.assertFalse(channels.softphone_capabilities('apidaze')['hold'])
-        self.assertFalse(channels.softphone_capabilities('apidaze')['recording_pause'])
-        with patch.object(type(channels), '_softphone_forward_other', create=True):
-            self.assertTrue(channels.softphone_capabilities('other')['forward'])
-        for action in ('forward', 'hold', 'resume', 'attended_start', 'attended_cancel', 'attended_complete',
-                       'add_participant'):
-            self.assertFalse(hasattr(channels, '_softphone_%s_apidaze' % action), action)
+        answered = set(ANSWERS) & set(capabilities)
+        self.assertTrue(answered)
+        self.assertFalse([name for name in answered if capabilities[name]])
 
     def test_rpc_to_this_provider_is_gone(self):
         settings = self.env['connect.settings']

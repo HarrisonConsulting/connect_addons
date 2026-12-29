@@ -125,7 +125,8 @@ class MessageAccess(models.Model):
         target = self.env[model].browse(res_id).exists()
         if not target:
             raise ValidationError('The linked document no longer exists.')
-        target.check_access('write')
+        # Texting a record needs sight of it: an employee who may read a contact may text them.
+        target.check_access('read')
         if 'company_id' in target and target.company_id and target.company_id not in self.env.companies:
             raise AccessError('Use a document in an active company.')
         return target

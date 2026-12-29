@@ -6,7 +6,7 @@ from unittest.mock import patch
 from twilio.http.response import Response
 from twilio.rest import Client
 
-from odoo.tests import tagged
+from odoo.tests import new_test_user, tagged
 
 from .common import TwilioTestCommon
 
@@ -88,6 +88,17 @@ class TestMessagePartner(TwilioTestCommon):
         site = self.env['res.partner'].create({'name': 'Job site'})
         self.assertEqual(self.env['res.partner'].get_partner_by_number(self.shared_phone), self.ann)
         self.assertEqual(self._send_from(site).partner, site)
+
+    def test_an_employee_who_may_only_read_a_contact_texts_them(self):
+        clerk = new_test_user(self.env, login='texting-clerk', groups='base.group_user,connect.group_user')
+        self.assertFalse(self.ann.with_user(clerk).has_access('write'))
+        self.next_sid = 'SM' + '5' * 32
+        self.env['connect.message'].with_user(clerk).send(
+            self.shared_phone, 'hi from us', res_id=self.ann.id, res_model='res.partner',
+            outgoing_callerid=self.line)
+        sent = self.env['connect.message'].sudo().search([('message_sid', '=', self.next_sid)])
+        self.assertEqual((sent.partner, sent.sender_user), (self.ann, clerk))
+        self.assertIn('hi from us', ''.join(str(b) for b in self.ann.message_ids.mapped('body')))
 
     def test_reply_inherits_contact_of_answered_text(self):
         self._send_from(self.ann)

@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Check out repository code
         uses: actions/checkout@master
+      - name: Check that every JavaScript import names a file
+        run: python3 connect/tests/js_imports.py
       - name: Install module requirements
         run: pip3 install twilio elevenlabs openai==1.39.0 typing_extensions==4.10.0 --break-system-packages
       - name: Install odoo modules

@@ -30,6 +30,7 @@ from . import test_ring_policy
 from . import test_neutralize
 from . import test_settings_screen
 from . import test_core_assets
+from . import test_js_imports
 from . import test_presence_base
 from . import test_phone_lines
 from . import test_line_authority

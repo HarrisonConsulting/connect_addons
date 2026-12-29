@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import re
 from zoneinfo import ZoneInfo
 
 from odoo import _, api, fields, models
@@ -78,7 +79,9 @@ class ResCompany(models.Model):
 
     def _connect_ai_disclosure(self):
         self.ensure_one()
-        return (self.connect_ai_disclosure_text or '').replace('{company}', self.name or '').strip()
+        text = (self.connect_ai_disclosure_text or '').replace('{company}', self.name or '')
+        # A control character makes the call markup unreadable, and the call would fail on it.
+        return re.sub(r'\s*[\x00-\x1f]\s*', ' ', text).strip()
 
     def _connect_ai_window_holds(self, now_utc, zone):
         """Whether ``now_utc`` (naive UTC) is inside the calling hours in ``zone``."""

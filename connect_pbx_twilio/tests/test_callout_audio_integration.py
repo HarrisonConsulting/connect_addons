@@ -236,6 +236,37 @@ class TestCalloutAudioIntegration(TransactionCase):
         campaign.pause()
         self.assertEqual((campaign.status, campaign.pause_reason), ('paused', False))
 
+    def test_a_text_the_carrier_cannot_read_holds_the_contact(self):
+        campaign = self._make_campaign()
+        contact = self._contacts(campaign, 1)
+        self.prompt.static_text = 'Press 1\x0b to confirm'
+        with self._mock_twilio() as client:
+            campaign.run()
+        client.calls.create.assert_not_called()
+        self.assertEqual((contact.status, contact.current_attempt, campaign.status), ('queued', 0, 'paused'))
+
+    def test_a_disclosure_is_always_readable_by_the_carrier(self):
+        campaign = self._make_campaign()
+        campaign._ai_company().connect_ai_disclosure_text = '{company} uses\x0b an AI voice.'
+        self.assertIn('uses an AI voice.', campaign._ai_company()._connect_ai_disclosure())
+
+    @mute_logger('odoo.sql_db')
+    def test_a_database_error_while_preparing_the_audio_keeps_the_report(self):
+        campaign = self._make_campaign(max_concurrent_calls=1)
+        first, second = self._contacts(campaign, 2)
+        with self._mock_twilio() as client:
+            campaign.run()
+
+            def broken(this, record=None):
+                this.env.cr.execute('SELECT * FROM connect_audio_no_such_table')
+
+            with patch.object(type(self.env['connect.audio']), 'render', broken), mute_logger(
+                    'odoo.addons.connect_pbx.models.campaign_prompts', 'odoo.addons.connect_pbx_twilio.models.callout'):
+                self._report(first, 'completed')
+            self.assertEqual(self._dialled(client), [first.phone_number])
+        self.assertEqual((first.status, second.status, second.current_attempt), ('completed', 'queued', 0))
+        self.assertEqual(campaign.status, 'paused')
+
     def test_an_empty_message_is_not_a_message(self):
         campaign = self._make_campaign()
         contact = self._contacts(campaign, 1)

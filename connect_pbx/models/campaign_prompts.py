@@ -59,8 +59,10 @@ class CallOut(models.Model):
             audio = self[audio_field]
             if not audio:
                 continue
+            self.env.flush_all()
             try:
-                audio.render(record=self)
+                with self.env.cr.savepoint():
+                    audio.render(record=self)
             except Exception as e:
                 logger.warning(
                     'Pre-cache failed for callout %s %s: %s — fallback to <Say>.',

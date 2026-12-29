@@ -6,6 +6,7 @@ import json
 import logging
 import traceback
 from urllib.parse import urljoin
+from xml.etree import ElementTree
 
 from twilio.base.exceptions import TwilioRestException
 from twilio.twiml.voice_response import Gather, VoiceResponse
@@ -100,8 +101,11 @@ class CallOut(models.Model):
             number = self.test_to
         try:
             twiml = self.render()
+            ElementTree.fromstring(str(twiml))
         except PromptMissing as missing:
             return self._hold_contact(contact, number, str(missing))
+        except ElementTree.ParseError:
+            return self._hold_contact(contact, number, 'A text of the call contains a character that cannot be spoken.')
         gate = self.env['connect.contact.gate']
         try:
             with gate._ai_call_admission(

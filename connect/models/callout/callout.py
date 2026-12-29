@@ -303,7 +303,7 @@ class CallOut(models.Model):
             'Number {} not called: {} The contact stays due.'.format(number, reason))
         if not self._in_flight_contacts():
             self.write({'status': 'paused', 'pause_reason': reason})
-            self.sudo().create_log_message('Campaign paused. Check its audio, then run it again.')
+            self.sudo().create_log_message('Campaign paused. Run it again. If it pauses again, check its audio.')
         return False
 
     @api.model

@@ -2,7 +2,7 @@
 
 {
     'name': 'Connect PBX',
-    'version': '19.0.2.1.3',
+    'version': '19.0.2.1.4',
     'author': 'Oduist, Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
     'license': 'Other proprietary',

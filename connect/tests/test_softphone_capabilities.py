@@ -11,12 +11,10 @@ from uuid import uuid4
 from odoo import api
 from odoo.tests import TransactionCase, new_test_user, tagged
 
+from odoo.addons.connect.tools.carrier_contract import step_names
+
 FAKE = 'capability_fake'
-ACTIONS = {
-    'hold', 'resume', 'attended_start', 'attended_complete', 'attended_cancel',
-    'add_participant', 'forward', 'recording_state', 'recording_start',
-    'recording_pause', 'recording_resume', 'recording_stop',
-}
+ACTIONS = set(step_names('softphone'))
 
 
 @tagged('post_install', '-at_install')

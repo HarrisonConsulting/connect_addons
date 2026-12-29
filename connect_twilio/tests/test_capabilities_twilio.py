@@ -6,13 +6,11 @@ from uuid import uuid4
 from odoo import api
 from odoo.tests import new_test_user, tagged
 
+from odoo.addons.connect.tools.carrier_contract import step_names
+
 from .common import TwilioTestCommon
 
-ACTIONS = {
-    'hold', 'resume', 'attended_start', 'attended_complete', 'attended_cancel',
-    'add_participant', 'forward', 'recording_state', 'recording_start',
-    'recording_pause', 'recording_resume', 'recording_stop',
-}
+ACTIONS = set(step_names('softphone'))
 
 
 @tagged('post_install', '-at_install')
@@ -25,9 +23,8 @@ class TestCapabilitiesTwilio(TwilioTestCommon):
     def test_recording_is_off_until_the_company_turns_it_on(self):
         self.env.company.connect_panel_recording = False
         caps = self.env['connect.channel'].softphone_capabilities('twilio')
-        self.assertEqual({action for action in ACTIONS if not caps[action]}, {
-            'recording_state', 'recording_start', 'recording_pause',
-            'recording_resume', 'recording_stop'})
+        self.assertEqual({action for action in ACTIONS if not caps[action]},
+                         set(step_names('softphone', group='record')))
 
     def test_all_on(self):
         caps = self.env['connect.channel'].softphone_capabilities('twilio')

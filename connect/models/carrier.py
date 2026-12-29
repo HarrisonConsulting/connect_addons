@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """The seam between the queue and campaign engines and a carrier.
 
-Core owns the entry points. A carrier implements them by name:
+Core owns the entry points. `connect.tools.carrier_contract` lists every step
+core asks for, with its signature. A carrier implements a step by name:
 `_carrier_<action>_<provider>` for each action it offers, and the four
 required methods `_carrier_<required>_<provider>` that every carrier has.
 Features are what a carrier's markup and transport can carry rather than
@@ -19,48 +20,12 @@ its own address, but never builds its own copy.
 from odoo import api, models
 from odoo.exceptions import UserError
 
-# Methods core calls on a carrier, as `_carrier_<action>_<provider>`:
-#   hold_loop(task, decision, program, params) -> program
-#       the hold program core built for `decision`, adapted to the carrier
-#   redirect_leg(task, purpose, program) -> bool
-#       moves the caller's leg out of the room onto `program`
-#   park_call(slot, leg_ref)
-#       moves leg `leg_ref` into room slot.conference_name with the slot's
-#       hold program; the softphone ends the parking agent's own leg
-#   retrieve_call(slot, connect_user, caller_id) -> leg_ref
-#       rings `connect_user` into the room of `slot` and returns the new leg's
-#       carrier reference
-#   end_leg(leg_ref)
-#       ends leg `leg_ref`, ringing or answered
-CARRIER_ACTIONS = (
-    'hold_loop', 'offer_leg', 'cancel_leg', 'bridge_winner', 'drop_loser',
-    'redirect_leg', 'leg_state',
-    'supervise_listen', 'supervise_whisper', 'supervise_barge', 'unsupervise',
-    'originate_callback', 'campaign_originate',
-    'park_call', 'retrieve_call', 'end_leg',
-)
+from odoo.addons.connect.tools.carrier_contract import step_names
 
-# What a carrier's programs and transport carry:
-#   park            the Park verb holds a leg in a room
-#   gather          the Gather verb collects digits
-#   voicemail       the Record verb files a message
-#   record_bridge   a bridged call is recorded
-#   amd             an originated leg reports human or machine
-#   chat            chat and SMS conversations reach the queue
-#   campaign_gather a campaign call collects a choice
-CARRIER_FEATURES = (
-    'park', 'gather', 'voicemail', 'record_bridge', 'amd', 'chat',
-    'campaign_gather',
-)
-
+CARRIER_ACTIONS = step_names('action')
+CARRIER_FEATURES = step_names('feature')
 CARRIER_CAPABILITIES = CARRIER_ACTIONS + CARRIER_FEATURES
-
-# Every carrier has these, so they are not capabilities:
-#   verify(httprequest) -> bool, refusing when in doubt
-#   event(params) -> CarrierEvent
-#   render(program) -> (body, mimetype)
-#   agent_targets(connect_user) -> tuple of endpoints the agent answers on
-CARRIER_REQUIRED = ('verify', 'event', 'render', 'agent_targets')
+CARRIER_REQUIRED = step_names('required')
 
 
 class ConnectCarrier(models.AbstractModel):

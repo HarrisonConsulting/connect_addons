@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 from odoo.http import request, Controller, route
+from ..models.carrier import PROVIDER
 from ..tools import canonical_call_params
 
 INVALID = '<Response><Say>Invalid VoiceTel request!</Say></Response>'
@@ -22,8 +23,8 @@ class ConnectVoiceTelController(Controller):
 
     @staticmethod
     def check_signature():
-        return request.env['connect.carrier'].sudo()._carrier_verify_voicetel(
-            request.httprequest)
+        return request.env['connect.carrier'].sudo().carrier_verify(
+            PROVIDER, request.httprequest)
 
     @route('/voicetel/webhook/domain', methods=['POST'], type='http', auth='public', csrf=False)
     def domain_webhook(self, **kw):

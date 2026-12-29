@@ -2,6 +2,7 @@ import logging
 import re
 from odoo import fields, models, api, release
 from odoo.exceptions import AccessError, UserError
+from odoo.addons.connect.tools.carrier_contract import method_name, step_names
 from .settings import debug
 
 logger = logging.getLogger(__name__)
@@ -9,10 +10,7 @@ logger = logging.getLogger(__name__)
 CALL_END_STATUSES = ('completed', 'busy', 'failed', 'no-answer', 'canceled')
 
 
-SOFTPHONE_RECORDING_CAPABILITIES = (
-    'recording_state', 'recording_start', 'recording_pause',
-    'recording_resume', 'recording_stop',
-)
+SOFTPHONE_RECORDING_CAPABILITIES = step_names('softphone', group='record')
 SOFTPHONE_RECORDING_OFF = 'Recording from the phone is turned off for this company.'
 
 
@@ -387,7 +385,12 @@ class Channel(models.Model):
         return bool(self.env.company.sudo().connect_panel_recording)
 
     @api.model
-    def _dispatch_softphone_recording(self, payload, action):
+    def _softphone_step(self, name, provider):
+        """The method by which `provider` takes softphone step `name`, or None."""
+        return getattr(self, method_name(name, provider), None)
+
+    @api.model
+    def _dispatch_softphone_recording(self, payload, step):
         payload = payload or {}
         provider = payload.get('provider')
         if not provider:
@@ -395,16 +398,14 @@ class Channel(models.Model):
         # Pause and stop still pass, so turning the setting off during a call
         # cannot leave a person unable to end a recording.
         if not self._softphone_recording_allowed():
-            if action in ('start', 'resume'):
+            if step in ('recording_start', 'recording_resume'):
                 raise UserError(SOFTPHONE_RECORDING_OFF)
-            if action == 'state':
+            if step == 'recording_state':
                 return dict(
                     self._softphone_recording_unsupported(),
                     state='off', error=SOFTPHONE_RECORDING_OFF)
-        method = '_softphone_recording_{}_{}'.format(action, provider)
-        if not hasattr(self, method):
-            return self._softphone_recording_unsupported()
-        return getattr(self, method)(payload)
+        control = self._softphone_step(step, provider)
+        return control(payload) if control else self._softphone_recording_unsupported()
 
     # ------------------------------------------------------------------
     # Blind transfer
@@ -424,11 +425,11 @@ class Channel(models.Model):
         provider = payload.get('provider')
         if not provider:
             raise UserError('Missing telephony provider.')
-        method = '_softphone_forward_{}'.format(provider)
-        if not hasattr(self, method):
+        forward = self._softphone_step('forward', provider)
+        if not forward:
             raise UserError(
                 'Forwarding a call is not supported by this provider.')
-        return getattr(self, method)(payload)
+        return forward(payload)
 
     # ------------------------------------------------------------------
     # Hold, attended transfer, add participant
@@ -440,25 +441,20 @@ class Channel(models.Model):
 
     # Every key names the method `_softphone_<key>_<provider>`, so a recording
     # resume and a call resume cannot be taken for one another.
-    SOFTPHONE_CAPABILITIES = (
-        'hold', 'resume', 'attended_start', 'attended_complete',
-        'attended_cancel', 'add_participant', 'forward',
-        'recording_state', 'recording_start', 'recording_pause',
-        'recording_resume', 'recording_stop',
-    )
+    SOFTPHONE_CAPABILITIES = step_names('softphone')
 
     @api.model
-    def _dispatch_softphone_call_control(self, payload, action):
+    def _dispatch_softphone_call_control(self, payload, step):
         payload = payload or {}
         provider = payload.get('provider')
         if not provider:
             raise UserError('Missing telephony provider.')
-        method = '_softphone_{}_{}'.format(action, provider)
-        if not hasattr(self, method):
+        control = self._softphone_step(step, provider)
+        if not control:
             raise UserError(
                 'Hold, attended transfer and adding a participant are not '
                 'supported by this provider.')
-        return getattr(self, method)(payload)
+        return control(payload)
 
     @api.model
     def hangup_softphone_call(self, payload):
@@ -471,10 +467,10 @@ class Channel(models.Model):
         provider = payload.get('provider')
         if not provider:
             raise UserError('Missing telephony provider.')
-        method = '_softphone_hangup_{}'.format(provider)
-        if not hasattr(self, method):
+        hangup = self._softphone_step('hangup', provider)
+        if not hangup:
             raise UserError('Hanging up a call is not supported by this provider.')
-        return getattr(self, method)(payload)
+        return hangup(payload)
 
     @api.model
     def softphone_capabilities(self, provider):
@@ -484,8 +480,8 @@ class Channel(models.Model):
         reaches the browser only on each line record from get_phone_lines.
         """
         caps = self._softphone_capabilities_narrow(provider, {
-            action: hasattr(self, '_softphone_{}_{}'.format(action, provider))
-            for action in self.SOFTPHONE_CAPABILITIES
+            step: bool(self._softphone_step(step, provider))
+            for step in self.SOFTPHONE_CAPABILITIES
         })
         if not self._softphone_recording_allowed():
             caps.update(dict.fromkeys(SOFTPHONE_RECORDING_CAPABILITIES, False))
@@ -568,23 +564,23 @@ class Channel(models.Model):
 
     @api.model
     def get_softphone_recording_state(self, payload):
-        return self._dispatch_softphone_recording(payload, 'state')
+        return self._dispatch_softphone_recording(payload, 'recording_state')
 
     @api.model
     def start_softphone_recording(self, payload):
-        return self._dispatch_softphone_recording(payload, 'start')
+        return self._dispatch_softphone_recording(payload, 'recording_start')
 
     @api.model
     def pause_softphone_recording(self, payload):
-        return self._dispatch_softphone_recording(payload, 'pause')
+        return self._dispatch_softphone_recording(payload, 'recording_pause')
 
     @api.model
     def resume_softphone_recording(self, payload):
-        return self._dispatch_softphone_recording(payload, 'resume')
+        return self._dispatch_softphone_recording(payload, 'recording_resume')
 
     @api.model
     def stop_softphone_recording(self, payload):
-        return self._dispatch_softphone_recording(payload, 'stop')
+        return self._dispatch_softphone_recording(payload, 'recording_stop')
 
     @api.depends('duration')
     def _get_duration_human(self):

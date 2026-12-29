@@ -31,8 +31,8 @@ class VoiceTelQueueController(Controller):
 
     @staticmethod
     def _signed():
-        return request.env['connect.carrier'].sudo()._carrier_verify_voicetel(
-            request.httprequest)
+        return request.env['connect.carrier'].sudo().carrier_verify(
+            PROVIDER, request.httprequest)
 
     @staticmethod
     def _render(env, program):

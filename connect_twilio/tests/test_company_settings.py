@@ -4,7 +4,9 @@ import importlib.util
 import logging
 from pathlib import Path
 
+from odoo.modules.module import get_manifest
 from odoo.tests import TransactionCase, tagged
+from odoo.tools import parse_version
 
 VALUES = {'twilio_wa_locations': True, 'twilio_sms_policy': 'caller'}
 
@@ -42,6 +44,8 @@ class TestCompanySettings(TransactionCase):
         self.icp.set_param('connect.twilio_sms_policy', 'fixed')
         kept = [self._values(company) for company in (self.env.company, self.other)]
         [path] = (Path(__file__).parents[1] / 'migrations').glob('*/post-company-settings.py')
+        self.assertLessEqual(parse_version(path.parent.name), parse_version(get_manifest('connect_twilio')['version']),
+                             'an upgrade skips a script numbered above the module')
         spec = importlib.util.spec_from_file_location('company_settings_migration', path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)

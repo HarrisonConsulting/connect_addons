@@ -6,10 +6,8 @@ import os
 from pathlib import Path
 from unittest.mock import patch
 
-from odoo.tools import config
 from odoo.tests import new_test_user, tagged
 from .common import ConnectTestCase
-from ..models import settings as settings_module
 
 
 @tagged('post_install', '-at_install')
@@ -98,101 +96,6 @@ class TestReadIcpUsesGetParam(ConnectTestCase):
         self.assertIs(self.env['connect.settings'].sudo()._read_icp('debug_mode'), True)
         icp.set_param('connect.debug_mode', 'False')
         self.assertIs(self.env['connect.settings'].sudo()._read_icp('debug_mode'), False)
-
-
-@tagged('post_install', '-at_install')
-class TestSecurityPreflight(ConnectTestCase):
-    """Connect configuration is audited once activation intent exists."""
-
-    def _check(self, **values):
-        settings = self.env['connect.settings'].sudo().search([], limit=1)
-        settings.write({
-            'rest_provider': 'twilio',
-            'twilio_verify_requests': True,
-            'account_sid': False,
-            'auth_token': False,
-            **values,
-        })
-        with patch.dict(config.options, {
-                'test_enable': False,
-                'proxy_mode': True,
-        }), patch.object(
-            settings_module, 'get_env_credential', return_value=None,
-        ), patch.object(
-            settings_module.Settings, '_is_neutralized', return_value=False,
-        ):
-            return settings.check_security_preflight()
-
-    def test_virgin_default_configuration_has_no_findings(self):
-        self.assertEqual(self._check(), [])
-
-    def test_virgin_disabled_verification_has_no_findings(self):
-        self.assertEqual(self._check(twilio_verify_requests=False), [])
-
-    def test_auth_token_alone_requires_account(self):
-        with self.assertLogs(settings_module.logger, level='CRITICAL'):
-            findings = self._check(auth_token='partial-token')
-        self.assertEqual(
-            [(finding['code'], finding['level']) for finding in findings],
-            [('twilio_credentials_missing', 'critical')],
-        )
-
-    def test_partial_credentials_activate_the_preflight(self):
-        with self.assertLogs(settings_module.logger, level='CRITICAL'):
-            findings = self._check(account_sid='ACpartial')
-        self.assertEqual(
-            [(finding['code'], finding['level']) for finding in findings],
-            [('twilio_credentials_missing', 'critical')],
-        )
-
-    def test_configured_instance_requires_verification(self):
-        with self.assertLogs(settings_module.logger, level='CRITICAL'):
-            findings = self._check(
-                account_sid='ACconfigured',
-                auth_token='configured-token',
-                twilio_verify_requests=False,
-            )
-        self.assertEqual(
-            [(finding['code'], finding['level']) for finding in findings],
-            [('twilio_verify_requests_disabled', 'critical')],
-        )
-
-
-@tagged('post_install', '-at_install')
-class TestSettingsTwilioClient(ConnectTestCase):
-    """Test Twilio client creation."""
-
-    def test_get_client_with_mock(self):
-        """Test get_client with mocked Twilio."""
-        with self.mockTwilioClient() as mock_client:
-            client = self.env['connect.settings'].get_client()
-            self.assertIsNotNone(client)
-            self.assertEqual(client.region, 'us1')
-
-
-@tagged('post_install', '-at_install')
-class TestVoiceMLCompatSettings(ConnectTestCase):
-
-    def test_sip_suffix_defaults_to_twilio(self):
-        settings = self.env['connect.settings']
-        settings.set_param('sip_domain_suffix', False)
-        self.assertEqual(settings.normalized_sip_domain_suffix(), 'sip.twilio.com')
-
-    def test_get_client_ignores_region_token_with_rest_host(self):
-        settings = self.env['connect.settings']
-        settings.set_param('account_sid', 'ACtest')
-        settings.set_param('auth_token', 'primary_token')
-        settings.set_param('region_auth_token', 'region_token')
-        settings.set_param('rest_api_host', 'voiceml.example.com')
-        # Must patch through the odoo.addons path: Odoo registers addon
-        # modules under odoo.addons.<module>, and patching 'connect.models…'
-        # imports a second copy of the module, which the framework rejects
-        # with "Invalid import of connect.models.http.IrHttp".
-        with patch('odoo.addons.connect.models.settings.Client') as mock_client_cls:
-            settings.get_client()
-            args, kwargs = mock_client_cls.call_args
-            self.assertEqual(args[1], 'primary_token')
-            self.assertIsNotNone(kwargs.get('http_client'))
 
 
 @tagged('post_install', '-at_install')

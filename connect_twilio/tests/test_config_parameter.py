@@ -2,6 +2,7 @@
 """Twilio account credentials stored on ir.config_parameter."""
 from unittest.mock import patch
 
+from odoo.exceptions import ValidationError
 from odoo.tests import TransactionCase, tagged
 
 
@@ -40,6 +41,14 @@ class TestTwilioConfigParameter(TransactionCase):
         client = Client.return_value
         self.assertEqual(client.region, 'ie1')
         self.assertEqual(client.edge, 'dublin')
+
+    def test_a_client_needs_the_account_and_a_way_to_sign_in(self):
+        Settings = type(self.env['connect.settings'])
+        for known in ({}, {'account_sid': 'ACalone'}, {'auth_token': 'alone'}):
+            with patch.object(Settings, '_twilio_param', lambda settings, key, column: known.get(column)), \
+                    patch.object(Settings, 'get_param', return_value=False), \
+                    self.assertRaisesRegex(ValidationError, 'Account SID'):
+                self.env['connect.settings'].get_client()
 
     def test_twilio_param_falls_back_to_the_column(self):
         settings = self.env['connect.settings'].sudo()

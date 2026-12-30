@@ -10,6 +10,7 @@ from twilio.twiml.voice_response import VoiceResponse
 
 from odoo.addons.connect.system_parameters import set_system_param
 from odoo.tests import HttpCase, new_test_user, tagged
+from odoo.tools import mute_logger
 
 from .common import fixture_number, response
 from .test_event_stream import delivery
@@ -178,6 +179,25 @@ class TestWebhookRoutes(HttpCase):
             if path == 'batch_transcription':
                 data = {'accountId': self.account}
             yield path, data
+
+    def test_a_campaign_key_press_is_signed_with_its_attempt(self):
+        campaign = self.env['connect.callout'].create({
+            'name': 'Signed', 'choices': [(0, 0, {'choice_digits': '9', 'opt_out': True})],
+            'contacts': [(0, 0, {'phone_number': self.target, 'status': 'unconfirmed', 'in_call': True,
+                                 'attempt_ref': 'signed', 'current_attempt': 1})]})
+        contact = campaign.contacts
+        path = campaign._twilio_callback_url('calloutaction', 'signed').split('/webhook/')[1].split('#')[0]
+        listed = self.startPatcher(patch.object(
+            type(self.env['connect.contact.revocation']), '_record_do_not_call'))
+        self.assertIn('Invalid', self._post(path, {**self.voice, 'Digits': '9'}, signed=False))
+        self.assertFalse(contact.skip)
+        self._post(path, {**self.voice, 'Digits': '9'})
+        self.assertEqual((contact.call_sid, contact.skip), (self.voice['CallSid'], True))
+        listed.assert_called_once()
+        contact.unlink()
+        listed.side_effect = ValueError('no key')
+        with mute_logger('odoo.addons.connect_twilio.controllers.campaign_webhooks'):
+            self._post(path, {**self.voice, 'CallSid': 'CA' + uuid4().hex, 'Digits': '9'}, code=503)
 
     def test_require_signature_and_account_on_every_route(self):
         # No record lookup, TwiML rendering or network access before authentication.

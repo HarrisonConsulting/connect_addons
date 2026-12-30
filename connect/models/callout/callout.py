@@ -147,8 +147,8 @@ class CalloutContact(models.Model):
     def action_call_again(self):
         """A person has checked that the unconfirmed call was not placed, so the attempt does not count."""
         contacts = self.filtered(lambda contact: contact.status == UNCONFIRMED)
-        if contacts.filtered(lambda contact: contact.in_call and not contact._is_silent()):
-            raise UserError(_('This contact is being called now. Try again in a few minutes.'))
+        if contacts.filtered(lambda contact: not contact._is_silent()):
+            raise UserError(_('This contact may still be on that call. Try again in a few minutes.'))
         for contact in contacts:
             contact.write({
                 'status': 'queued', 'error_message': False, 'waits_for_run': False, 'in_call': False,
@@ -479,7 +479,8 @@ class CallOut(models.Model):
                 logger.warning(
                     'Access denied for chatter log: model=%s id=%s (callout=%s): %s',
                     callout.log_model, callout.log_res_id, callout.id, e)
-            except Exception:
+            except Exception as error:
+                reraise_if_concurrency_retry(error)
                 logger.error(
                     'Unexpected error logging to chatter: model=%s id=%s (callout=%s)\n%s',
                     callout.log_model, callout.log_res_id, callout.id,

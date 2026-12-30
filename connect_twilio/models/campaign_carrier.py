@@ -30,6 +30,10 @@ ENDED = ('busy', 'completed', 'no-answer', 'failed', 'canceled')
 KEPT = ('not-validated', 'blocked')
 
 
+class OptOutNotSaved(Exception):
+    """No record keeps this opt-out, so Twilio has to send it again."""
+
+
 def not_placed(error):
     """Whether ERROR proves that Twilio placed no call: it refused, or was never reached."""
     if isinstance(error, TwilioRestException):
@@ -229,38 +233,66 @@ class CallOut(models.Model):
         return contact
 
     @api.model
-    def _take_unmatched_opt_out(self, params):
-        """Keep the opt-out of a call no contact stands for, by the number called.
+    def _take_unmatched_key(self, params):
+        """Keep the stop or opt-out of a call no contact stands for, an opt-out by the number called.
 
         The request names its campaign. Without that, the choice counts for
-        every campaign that has called the number.
+        every campaign that has called the number. A test number stands for
+        none of the contacts.
         """
         number, digits = strip_number(params.get('To') or ''), params.get('Digits')
         if not number or not digits:
             return
         named = str(params.get('campaign') or '')
         campaign = self.sudo().browse(int(named) if named.isdecimal() else []).exists()
+        campaign._take_stop(digits)
         contacts = self.env['connect.callout_contact'].sudo().search(
             [('callout', '=', campaign.id)] if campaign else [('current_attempt', '>', 0)]
-        ).filtered(lambda contact: strip_number(contact.callout.test_to or contact.phone_number) == number)
+        ).filtered(lambda contact: not contact.callout.test_to and strip_number(contact.phone_number) == number)
         for contact in contacts:
-            self._take_opt_out(contact, digits)
-        if campaign and not contacts and digits in campaign.choices.filtered('opt_out').mapped('choice_digits'):
-            self.env['connect.contact.revocation'].sudo()._record_do_not_call(
-                campaign._ai_company(), params['To'], 'connect_callout')
+            self._take_opt_out(contact, params)
+        if campaign and not contacts and campaign._is_opt_out(digits):
+            campaign._list_called_number(params['To'])
+
+    def _is_opt_out(self, digits):
+        return bool(digits) and digits in self.choices.filtered('opt_out').mapped('choice_digits')
+
+    def _take_stop(self, digits):
+        """Finish the campaign when DIGITS is a stop choice. Returns whether it is."""
+        stops = bool(digits) and digits in self.choices.filtered('stop').mapped('choice_digits')
+        if stops:
+            self.status = 'done'
+        return stops
 
     @api.model
-    def _take_opt_out(self, contact, digits):
-        """Put CONTACT on the do-not-call list when DIGITS is an opt-out choice of its campaign."""
-        if not digits or digits not in contact.callout.choices.filtered('opt_out').mapped('choice_digits'):
+    def _take_opt_out(self, contact, params):
+        """Put CONTACT on the do-not-call list when the key pressed is an opt-out choice of its campaign."""
+        callout = contact.callout
+        if not callout._is_opt_out(params.get('Digits')):
+            return
+        if callout.test_to:
+            # The test number took the call, not the contact.
+            callout._list_called_number(params.get('To') or callout.test_to)
             return
         recorded = contact._record_opt_out()
         contact.skip = True
-        contact.callout.sudo().create_log_message(
+        callout.sudo().create_log_message(
             'Contact number {} opted out and {}'.format(
                 contact.phone_number,
                 'is on the do-not-call list' if recorded
                 else 'could not be put on the do-not-call list yet; it is retried each time the campaign dials'))
+
+    def _list_called_number(self, number):
+        """Put a number no contact keeps on the do-not-call list, or raise OptOutNotSaved."""
+        self.env.flush_all()
+        try:
+            with self.env.cr.savepoint():
+                self.env['connect.contact.revocation'].sudo()._record_do_not_call(
+                    self._ai_company(), number, 'connect_callout')
+        except Exception as error:
+            reraise_if_concurrency_retry(error)
+            raise OptOutNotSaved('An opt-out could not be put on the do-not-call list.') from error
+        self.sudo().create_log_message('Number {} opted out and is on the do-not-call list'.format(number))
 
     @api.private
     @api.model
@@ -320,7 +352,7 @@ class CallOut(models.Model):
         debug(self, 'On callout action: %s' % json.dumps(params, indent=2))
         contact = self._called_contact(params)
         if not contact:
-            self._take_unmatched_opt_out(params)
+            self._take_unmatched_key(params)
             logger.error('Cannot find contact by call sid: %s', params.get('CallSid'))
             response = VoiceResponse()
             self._twilio_system_message(response, 'error.no_contact')
@@ -336,15 +368,13 @@ class CallOut(models.Model):
                 contact.phone_number, params.get('Digits'))
         )
         # Check if this is a stop choice.
-        stop_choices = contact.callout.choices.filtered(lambda x: x.stop == True).mapped('choice_digits')
-        if params.get('Digits') and params.get('Digits') in stop_choices:
+        if contact.callout._take_stop(params.get('Digits')):
             contact.callout.sudo().create_log_message(
                 'Contact number {} made a stop choice'.format(contact.phone_number))
             debug(self, 'Contact choice %s made stop of callout.' % params.get('Digits'))
-            contact.callout.status = 'done'
         # Check if this is an opt-out choice: the number goes on the
         # do-not-call list now.
-        self._take_opt_out(contact, params.get('Digits'))
+        self._take_opt_out(contact, params)
         # Check if this is a skip choice.
         skip_choices = contact.callout.choices.filtered(lambda x: x.skip == True).mapped('choice_digits')
         if params.get('Digits') and params.get('Digits') in skip_choices:

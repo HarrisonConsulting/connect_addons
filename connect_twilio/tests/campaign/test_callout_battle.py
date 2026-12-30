@@ -23,6 +23,8 @@ from odoo.tests import TransactionCase, tagged
 from odoo.exceptions import UserError, ValidationError
 from odoo.tools import mute_logger
 
+from odoo.addons.connect_twilio.models.campaign_carrier import OptOutNotSaved
+
 
 def admit_every_contact(env):
     """Let the contact gate admit every AI call, for tests of the dialer itself."""
@@ -201,6 +203,9 @@ class TestOriginateCall(CalloutBattleBase):
                 callout.run()
                 self._report(second, 'completed')
                 self.assertEqual((self._dialled(client), callout.status), (['15559990001', '15559990002'], 'done'))
+                with self.assertRaisesRegex(UserError, 'may still be on that call'):
+                    contact.action_call_again()
+                self._silence(contact)
                 contact.action_call_again()
                 self.assertEqual((callout.unconfirmed_count, callout.status), (0, 'paused'))
                 callout.run()
@@ -263,6 +268,7 @@ class TestOriginateCall(CalloutBattleBase):
         contact = self._unconfirmed(dial_attempts=5)
         earlier = {'CallSid': 'CA_LATE_2', 'To': contact.phone_number, 'CallStatus': 'completed',
                    'campaign': str(contact.callout.id), 'attempt': contact.attempt_ref}
+        self._silence(contact)
         contact.action_call_again()
         self._place(contact, ReadTimeout('timed out'))
         for report in (earlier, {**earlier, 'attempt': ''}):
@@ -291,6 +297,37 @@ class TestOriginateCall(CalloutBattleBase):
         self.assertFalse(self._opt_out(To=number, campaign=str(campaign.id), attempt='gone', Digits='8'))
         self.assertEqual(len(self._opt_out(To=number, campaign=str(campaign.id), attempt='gone')), 1)
         self.assertFalse(other.skip)
+
+    def _test_campaign(self):
+        """A campaign that calls a test number, with three contacts."""
+        campaign = self._create_campaign(
+            test_to='+15559990777', status='running',
+            choices=[(0, 0, {'choice_digits': '9', 'opt_out': True, 'stop': True})])
+        return campaign, self.env['connect.callout_contact'].union(*(
+            self._create_contact(campaign, phone_number='+1555999050%d' % i) for i in range(3)))
+
+    def _assert_only_the_test_number_opted_out(self, campaign, contacts, **params):
+        with patch.object(type(self.env['connect.contact.revocation']), '_record_do_not_call') as record:
+            self._opt_out(To=campaign.test_to, campaign=str(campaign.id), **params)
+        self.assertEqual([call.args[1] for call in record.call_args_list], [campaign.test_to])
+        self.assertFalse(any(contacts.mapped('skip')) or any(contacts.mapped('opt_out_pending')))
+        self.assertEqual(campaign.status, 'done')
+
+    def test_an_opt_out_from_a_test_number_lists_no_contact(self):
+        campaign, contacts = self._test_campaign()
+        self._assert_only_the_test_number_opted_out(campaign, contacts, attempt='replaced')
+
+    def test_an_opt_out_during_a_test_call_does_not_list_its_contact(self):
+        campaign, contacts = self._test_campaign()
+        contacts[0]._reserve('ref')
+        self._assert_only_the_test_number_opted_out(campaign, contacts, attempt='ref')
+        self.assertEqual(contacts[0].choice_digits, '9')
+
+    def test_an_opt_out_no_record_keeps_is_asked_for_again(self):
+        campaign, _contacts = self._test_campaign()
+        with patch.object(type(self.env['connect.contact.revocation']), '_record_do_not_call',
+                          side_effect=ValueError('no key')), self.assertRaises(OptOutNotSaved):
+            self._opt_out(To=campaign.test_to, campaign=str(campaign.id))
 
     def test_a_late_report_of_the_answer_does_not_reopen_an_ended_call(self):
         callout = self._create_campaign()

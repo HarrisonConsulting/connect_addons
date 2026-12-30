@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Twilio',
-    'version': '19.0.3.1.16',
+    'version': '19.0.3.1.17',
     'author': 'Oduist, Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
     'category': 'Phone',

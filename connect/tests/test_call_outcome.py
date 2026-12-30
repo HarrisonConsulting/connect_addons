@@ -38,6 +38,31 @@ class TestCallOutcome(ConnectTestCommon):
         self.assertEqual(parent.call.status, 'completed')
         self.assertEqual(parent.call.answered_user, self.admin_user)
 
+    def _ring_two(self, first, second):
+        """Ring two people from one call and end their legs with these statuses."""
+        parent = self._create_channel('group-parent', status='completed')
+        legs = [parent]
+        for user, status in ((self.admin_user, first), (self.basic_user, second)):
+            phone = self._create_connect_user('group_' + user.login, user)
+            legs.append(self._create_channel(
+                'group-' + user.login, status=status, parent_channel=parent.id,
+                called_user=user.id, called_pbx_user=phone.id))
+        with self.mock_connect_reload_view():
+            for leg in legs:
+                self.env['connect.call'].process_call_event(leg)
+        return parent.call
+
+    def test_everyone_rung_is_kept_beside_the_one_who_answered(self):
+        call = self._ring_two('canceled', 'completed')
+        self.assertEqual(call.called_users, self.admin_user | self.basic_user)
+        self.assertEqual(call.answered_user, self.basic_user)
+
+    def test_everyone_rung_is_kept_when_nobody_answers(self):
+        call = self._ring_two('no-answer', 'no-answer')
+        self.assertEqual(call.called_users, self.admin_user | self.basic_user)
+        self.assertFalse(call.answered_user)
+        self.assertEqual(call.status, 'no-answer')
+
     def test_live_device_wins_over_a_failed_sibling(self):
         parent = self._create_channel('parallel-parent', status='in-progress')
         phone = self._create_channel('parallel-phone', status='ringing', parent_channel=parent.id)

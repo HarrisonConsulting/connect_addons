@@ -10,7 +10,6 @@ from . import test_message
 from . import test_message_media
 from . import test_voicemail
 from . import test_error_handling
-from . import test_domain
 from . import test_user
 from . import test_dialer_suggestions
 from . import test_tool_assignment

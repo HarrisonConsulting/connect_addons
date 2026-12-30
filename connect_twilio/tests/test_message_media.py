@@ -433,9 +433,11 @@ class TestMessageMedia(TwilioTestCommon):
     def test_a_damaged_copy_does_not_count(self):
         msg = self._removable()
         self._save(msg.media_ids)
-        self.env['ir.attachment'].search([
-            ('res_model', '=', 'connect.message.media'), ('res_id', '=', msg.media_ids[0].id),
-            ('res_field', '=', 'content')]).checksum = 'other'
+        # The model ignores a checksum that is written to it.
+        self.env.cr.execute(
+            "UPDATE ir_attachment SET checksum = 'other' WHERE res_model = 'connect.message.media' "
+            "AND res_field = 'content' AND res_id = %s", [msg.media_ids[0].id])
+        self.env['ir.attachment'].invalidate_model(['checksum'])
         self._refused(msg.action_twilio_delete, 1)
 
     def test_a_file_connect_never_recorded_stops_the_delete(self):

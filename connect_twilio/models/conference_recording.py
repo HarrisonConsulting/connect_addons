@@ -135,6 +135,7 @@ class ConferenceRecording(models.Model):
         resource = records(self.recording_sid)
         if self._check_recording(request('recording lookup', resource.fetch)).status != 'completed':
             raise UserError('Only a confirmed completed recording can be deleted.')
+        local._twilio_require_copy()
         if not request('conference recording removal', resource.delete):
             raise UserError('Twilio did not confirm recording removal.')
         local._twilio_mark_deleted()

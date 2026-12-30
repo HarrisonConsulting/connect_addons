@@ -1,5 +1,6 @@
 """Stateful Twilio SDK transport and multi-user conference scenarios."""
 
+import base64
 from datetime import datetime
 from unittest.mock import patch
 from urllib.parse import urlsplit
@@ -574,12 +575,18 @@ class TestConference(TwilioTestCommon):
         with self.assertRaises(AccessError):
             self.room.action_remove_recording()
         self.settings.set_param('twilio_conference_delete_recordings', True)
+        self.api.sent.clear()
+        with self.assertLogs('odoo.addons.connect_twilio.models.recording_access', 'WARNING'), \
+                self.assertRaisesRegex(UserError, 'no verified copy'):
+            self.room.action_remove_recording()
+        self.assertNotIn('DELETE', [method for method, _path, _body in self.api.sent])
+        records.recording_attachment = base64.b64encode(b'ID3 the audio')
         self.room.action_remove_recording()
         self.assertEqual(self.room.recording_status, 'deleted')
-        self.assertTrue(records.exists())
-        self.assertFalse(records.media_url)
+        self.assertEqual(base64.b64decode(records.recording_attachment), b'ID3 the audio')
+        self.assertTrue(records.twilio_audio_deleted)
         self.assertTrue(self._recording('completed'))
-        self.assertFalse(records.media_url)
+        self.assertEqual(records.status, 'completed')
 
     def test_external_recording_keeps_its_bucket(self):
         self._live()
@@ -590,7 +597,9 @@ class TestConference(TwilioTestCommon):
         self.api.audio.update(status='completed', media_url=url)
         self._recording('completed')
         self.room.action_end()
-        self.room.action_remove_recording()
+        with patch.object(type(self.settings), '_get_s3_client') as client:
+            client.return_value.download_fileobj.side_effect = lambda bucket, name, output: output.write(b'ID3')
+            self.room.action_remove_recording()
         self.assertEqual(self.room.recording_id.media_url, url)
         self.assertEqual(self.room.recording_id.status, 'completed')
 

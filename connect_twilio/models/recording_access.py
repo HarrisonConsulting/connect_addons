@@ -1,14 +1,19 @@
 """Policy for Twilio audio shared by calls, rooms, voicemail and transcription."""
 
+import logging
 import re
 from urllib.parse import urlsplit
 
 from odoo import _, api, fields, models
+from odoo.addons.connect.models.carrier_copy import verify_attachment
 from odoo.addons.connect.models.media_html import placeholder
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .recording import recording_location
 from .twilio_api import account_sid, region, reload_form, require_admin, revision, valid_sid
+
+_logger = logging.getLogger(__name__)
 
 ADMIN = 'connect.group_admin'
 BLOCKED = ('review', 'encrypted', 'unavailable', 'deleted')
@@ -181,6 +186,49 @@ class Recording(models.Model):
         row = self._twilio_fetch_audio(self.twilio_account_sid, self.sid)
         self._twilio_save_audio(self.prepare_data(row, approve=True))
         return reload_form()
+
+    def _twilio_copy_verified(self):
+        """Whether our own copy of the audio reads back intact now."""
+        self.ensure_one()
+        rec = self.sudo()
+        try:
+            if rec._s3_object():
+                return bool(rec._download_recording_bytes())
+            if rec.recording_attachment:
+                verify_attachment(rec, 'recording_attachment')
+            else:
+                rec._verify_archive_copy()
+        except Exception as error:
+            reraise_if_concurrency_retry(error)
+            # A storage error can carry an address or a key.
+            _logger.warning('No verified copy of %s %s (%s)', self._name, self.id, type(error).__name__)
+            return False
+        return True
+
+    def _twilio_require_copy(self):
+        """Raise, with the way forward, unless we hold a verified copy of the audio Twilio is about to delete."""
+        if self._twilio_copy_verified():
+            return
+        rec = self.sudo()
+        waiting, error = rec._archive_progress()
+        if rec._s3_object() or rec._archive_available():
+            way = _('The copy Connect holds cannot be read back intact.')
+        elif rec.twilio_audio_state in BLOCKED:
+            way = _('Connect does not copy this recording while its audio is withheld or unavailable.')
+        elif waiting and error:
+            way = _('The last attempt to copy it failed: %s. Connect tries again by itself.', error)
+        elif waiting:
+            way = _('The copy is on its way. Try again in a few minutes.')
+        elif error:
+            way = _('It could not be copied: %s. Correct that and use the retry button on the recording.', error)
+        elif not rec._archive_mode():
+            way = _('The Connect settings keep recordings at Twilio. Choose another recording storage first.')
+        else:
+            way = _('No copy is on its way. Turn on the deletion of recordings in the Connect privacy settings, which '
+                    'saves a copy first, then use Refresh from Twilio on the recording.')
+        raise UserError(_(
+            'Nothing was deleted. Connect has no verified copy of this recording, and deleting it at Twilio would '
+            'lose it. %s', way))
 
     def _twilio_mark_deleted(self):
         self.ensure_one()

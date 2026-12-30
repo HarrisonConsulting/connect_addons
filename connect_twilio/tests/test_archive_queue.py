@@ -1,15 +1,19 @@
 """Audio removed at Twilio while Connect still has to archive it."""
+import base64
 from unittest.mock import MagicMock, patch
 
 import requests
 
 from odoo.addons.connect.compat import binary_content
+from odoo.exceptions import UserError
 from odoo.tests import tagged
+from odoo.tools import mute_logger
 
 from .audio_common import AudioCommon
 from .common import response
 
 AUDIO = b'ID3 the audio'
+TWILIO_LOG = 'odoo.addons.connect_twilio.models.recording_access'
 CARRIER_LOG = 'odoo.addons.connect.models.carrier_copy'
 
 
@@ -45,10 +49,24 @@ class TestArchiveQueue(AudioCommon):
         return rec
 
     def _remove(self, rec):
-        remote = dict(self.audio, source='RecordVerb') if rec.twilio_voicemail else self.audio
-        self.http.side_effect = [response(remote), response(status=204)]
-        rec.action_twilio_remove_audio()
+        """Twilio's own history reports that the audio was deleted there."""
+        self.http.side_effect = [response({'recordings': [dict(self.audio, status='deleted')]})]
+        self.call.action_twilio_recover_audio()
         self.http.side_effect = []
+
+    def _press(self, rec):
+        """Press Remove from Twilio. Returns the refusal, or None when the audio was deleted there."""
+        self.http.reset_mock()
+        self.http.side_effect = [response(self.audio), response(status=204)]
+        try:
+            rec.action_twilio_remove_audio()
+        except UserError as refusal:
+            self.assertNotIn('DELETE', [call.args[0] for call in self.http.call_args_list])
+            self.assertFalse(rec.twilio_audio_deleted)
+            self.assertIn('Nothing was deleted. Connect has no verified copy', str(refusal))
+            return str(refusal)
+        self.assertEqual(self.http.call_args.args[0], 'DELETE')
+        return None
 
     def _run(self):
         self.records.search([('provider_delete_next_at', '!=', False)]).provider_delete_next_at = False
@@ -66,7 +84,33 @@ class TestArchiveQueue(AudioCommon):
         self.media.assert_not_called()
         self.http.assert_not_called()
 
-    def test_audio_a_person_removed_leaves_the_queue(self):
+    def test_the_button_refuses_until_our_copy_is_verified(self):
+        with mute_logger(TWILIO_LOG):
+            rec = self._queued()
+            self.assertIn('on its way', self._press(rec))
+            self.status = 403
+            with self.assertLogs(CARRIER_LOG, 'WARNING'):
+                self._run()
+            self.assertRegex(self._press(rec), 'last attempt .* answered HTTP 403.* tries again by itself')
+            rec.provider_delete_pending = False
+            self.assertRegex(self._press(rec), 'could not be copied: .* answered HTTP 403.* retry button')
+            rec.provider_delete_error = False
+            self.assertIn('No copy is on its way', self._press(rec))
+            rec.twilio_audio_state = 'review'
+            self.assertIn('withheld', self._press(rec))
+            rec.write({'twilio_audio_state': 'available', 'recording_attachment': base64.b64encode(AUDIO)})
+            self.env.flush_all()
+            self.env.cr.execute(
+                "UPDATE ir_attachment SET checksum = 'other' WHERE res_model = 'connect.recording' AND res_id = %s",
+                [rec.id])
+            self.env['ir.attachment'].invalidate_model(['checksum'])
+            self.assertIn('cannot be read back intact', self._press(rec))
+            rec.recording_attachment = base64.b64encode(AUDIO + b'!')
+        self.assertIsNone(self._press(rec))
+        self.assertTrue(rec.twilio_audio_deleted)
+        self.assertEqual(binary_content(rec.recording_attachment), AUDIO + b'!')
+
+    def test_audio_the_history_reports_deleted_leaves_the_queue(self):
         rec = self._queued()
         self._remove(rec)
         self._assert_removed(rec)

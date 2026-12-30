@@ -1,3 +1,4 @@
+import base64
 from unittest.mock import patch
 
 from odoo.exceptions import AccessError, UserError
@@ -70,13 +71,13 @@ class TestAudioLifecycle(AudioCommon):
         self.http.side_effect = [response(dict(self.audio, call_sid='CA' + 'c' * 32))]
         with self.assertRaises(UserError):
             rec.action_twilio_remove_audio()
+        rec.recording_attachment = base64.b64encode(b'ID3 the audio')
         self.http.side_effect = [response(self.audio), response(status=204)]
         rec.action_twilio_remove_audio()
         self.assertEqual(self.http.call_args.args[0], 'DELETE')
         self.assertTrue(self.http.call_args.args[1].endswith('/Calls/%s/Recordings/%s.json' % (self.leg_sid, self.sid)))
         self.assertTrue(self.webhook.on_recording_status(self.form))
-        self.assertFalse(rec.media_url)
-        self.assertIn('removed at Twilio', rec.recording_widget)
+        self.assertIn('<audio', rec.recording_widget)
         self.assertTrue(rec.twilio_audio_deleted)
         with self.assertRaises(UserError):
             rec.sync()
@@ -87,7 +88,9 @@ class TestAudioLifecycle(AudioCommon):
         location = 'https://audio-example.s3.us-east-1.amazonaws.com/private/audio.mp3'
         rec = self._record(media_url=location)
         self.http.side_effect = [response(self.audio), response(status=204)]
-        rec.action_twilio_remove_audio()
+        with patch.object(type(self.settings), '_get_s3_client') as client:
+            client.return_value.download_fileobj.side_effect = lambda bucket, name, output: output.write(b'ID3')
+            rec.action_twilio_remove_audio()
         self.assertTrue(rec.twilio_audio_deleted)
         self.assertEqual(rec.media_url, location)
         self.assertEqual(rec.status, 'completed')
@@ -171,13 +174,15 @@ class TestAudioLifecycle(AudioCommon):
             rec.action_twilio_release_audio()
         self.assertFalse(rec.media_url or rec._get_media_src(False))
 
-    def test_voicemail_removal_clears_player(self):
+    def test_a_removed_voicemail_plays_from_our_copy(self):
         remote = dict(self.audio, source='RecordVerb')
         rec = self._record(True, source='RecordVerb')
         self.assertEqual(self.call.voicemail_url, self.url)
         self.assertFalse(self.call.recording_widget)
         self.settings.twilio_delete_recordings = True
+        rec.recording_attachment = base64.b64encode(b'ID3 the audio')
         self.http.side_effect = [response(remote), response(status=204)]
         rec.action_twilio_remove_audio()
         self.assertTrue(self.http.call_args.args[1].endswith('/Accounts/%s/Recordings/%s.json' % (self.account, self.sid)))
-        self.assertFalse(self.call.voicemail_url or rec.media_url)
+        self.assertTrue(self.call.voicemail_url and rec.twilio_audio_deleted)
+        self.assertIn('<audio', rec.recording_widget)

@@ -125,6 +125,7 @@ class Recording(models.Model):
                 or row.conference_sid or row.status != 'completed'
                 or self.twilio_voicemail and row.source != 'RecordVerb'):
             raise UserError('Twilio did not confirm this completed recording. Nothing was removed.')
+        self._twilio_require_copy()
         if not request('recording removal', resource.delete):
             raise UserError('Twilio did not confirm recording removal.')
         self._twilio_mark_deleted()

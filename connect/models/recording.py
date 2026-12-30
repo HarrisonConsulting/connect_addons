@@ -1038,6 +1038,11 @@ class Recording(models.Model):
         write_result(self.env, store)
         return True
 
+    def _archive_progress(self):
+        """(whether a copy of ours is on its way, why the last attempt failed) for the copy we do not hold yet."""
+        self.ensure_one()
+        return self.provider_delete_pending, self.provider_delete_error or ''
+
     def _audio_copied(self, address):
         """Our copy of the audio read from ADDRESS was just stored, whatever happened at the carrier meanwhile."""
 

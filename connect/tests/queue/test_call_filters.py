@@ -10,10 +10,8 @@ class TestCallFilters(TransactionCase):
     def setUp(self):
         super().setUp()
         Call = self.env['connect.call']
-        self.parent = Call.create({'sid': 'CAparentfilter01', 'direction': 'inbound'})
-        self.child = Call.create({
-            'sid': 'CAchildfilter001', 'direction': 'outbound',
-            'parent_call': self.parent.id})
+        self.parent = Call.create({'direction': 'incoming'})
+        self.child = Call.create({'direction': 'outgoing', 'parent_call': self.parent.id})
         action = self.env.ref('connect.action_connect_call')
         self.base = Domain(action.domain and eval(action.domain) or [])
 

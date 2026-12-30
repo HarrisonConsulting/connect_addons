@@ -36,7 +36,7 @@ def make_agents(env, tag):
         odoo_user = env['res.users'].with_context(no_reset_password=True).create({
             'name': login, 'login': '%s@example.com' % login})
         connect_user = env['connect.user'].with_context(
-            no_twilio_create=True, no_voicetel_create=True).create(
+            no_twilio_create=True, no_voicetel_create=True, default_client_enabled=False).create(
                 {'user': odoo_user.id})
         agents += agents.create({'connect_user_id': connect_user.id})
     return agents

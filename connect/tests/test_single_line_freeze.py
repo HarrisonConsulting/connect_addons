@@ -59,7 +59,7 @@ class TestSingleLineFreeze(HttpCase):
             'group_ids': [(6, 0, [self.env.ref('base.group_user').id])],
         })
         return self.env['connect.user'].with_context(
-            no_clear_cache=True, no_twilio_create=True,
+            no_clear_cache=True, no_twilio_create=True, default_client_enabled=False,
         ).create({'user': odoo_user.id})
 
     def _row(self, connect_user, tool, **values):

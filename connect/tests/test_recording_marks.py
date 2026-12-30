@@ -216,7 +216,7 @@ class TestRecordingMarks(TransactionCase):
         odoo_user = new_test_user(
             self.env, login='rec_all_user', groups='base.group_user')
         user = self.env['connect.user'].with_context(
-            no_clear_cache=True, no_twilio_create=True).create({
+            no_clear_cache=True, no_twilio_create=True, default_client_enabled=False).create({
                 'user': odoo_user.id,
                 'record_calls': False,
             })

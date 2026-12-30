@@ -296,7 +296,8 @@ class ConnectTestCommon(TransactionCase):
             odoo_user = new_test_user(cls.env, login=username)
         vals = {'user': odoo_user.id}
         vals.update(kwargs)
-        return cls.env['connect.user'].with_context(no_clear_cache=True).create(vals)
+        return cls.env['connect.user'].with_context(
+            no_clear_cache=True, default_client_enabled=False).create(vals)
 
     @classmethod
     def _create_channel(cls, sid, caller='+15551111111', called='+15552222222', **kwargs):

@@ -24,7 +24,8 @@ class TestArrivalRace(RaceCase):
         with self.committed() as env:
             user = env['res.users'].with_context(no_reset_password=True).create({
                 'name': self.tag, 'login': '%s@example.com' % self.tag, 'email': '%s@example.com' % self.tag})
-            env['connect.user'].with_context(no_twilio_create=True, no_voicetel_create=True).create(
+            env['connect.user'].with_context(
+                no_twilio_create=True, no_voicetel_create=True, default_client_enabled=False).create(
                 {'user': user.id, 'voicemail_email_enabled': True})
             call = env['connect.call'].create(dict(
                 self.call_values(), status='no-answer', called_users=[Command.set(user.ids)]))

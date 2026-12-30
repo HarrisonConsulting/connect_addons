@@ -113,7 +113,7 @@ class Test171Smes(TransactionCase):
                 self.env.ref('connect.group_user').id,
             ])],
         })
-        ConnectUser = self.env['connect.user'].sudo()
+        ConnectUser = self.env['connect.user'].sudo().with_context(default_client_enabled=False)
         owner_cuser = ConnectUser.create({'user': owner_user.id})
         other_cuser = ConnectUser.create({'user': other_user.id})
         Agent = self.env['connect.agent'].sudo()

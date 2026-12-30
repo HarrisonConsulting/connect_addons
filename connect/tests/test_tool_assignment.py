@@ -23,7 +23,7 @@ class TestToolAssignment(TransactionCase):
             'group_ids': [(6, 0, [cls.env.ref('base.group_user').id])],
         })
         cls.connect_user = cls.env['connect.user'].with_context(
-            no_clear_cache=True,
+            no_clear_cache=True, default_client_enabled=False,
         ).create({'user': cls.odoo_user.id})
         cls.tool_a = cls.env['connect.tool'].create({
             'name': 'Desk A',

@@ -42,7 +42,7 @@ class TestPhoneLines(TransactionCase):
         login = 'phone-lines-%s' % uuid4().hex
         self.odoo_user = new_test_user(self.env, login=login)
         self.connect_user = self.env['connect.user'].with_context(
-            no_clear_cache=True, no_twilio_create=True,
+            no_clear_cache=True, no_twilio_create=True, default_client_enabled=False,
         ).create({'user': self.odoo_user.id})
         self.mints = []
         # What the mint answers per context tool. Anything else gets a token.
@@ -405,7 +405,7 @@ class TestPhoneLineMintAuthority(TransactionCase):
         self.odoo_user = new_test_user(
             self.env, login='mint-authority-%s' % uuid4().hex, groups='base.group_user,connect.group_user')
         self.connect_user = self.env['connect.user'].with_context(
-            no_clear_cache=True, no_twilio_create=True,
+            no_clear_cache=True, no_twilio_create=True, default_client_enabled=False,
         ).create({'user': self.odoo_user.id})
         self.tool = self.env['connect.tool'].create({'name': 'Mine', 'adapter': 'other_voice'})
         self.foreign = self.env['connect.tool'].create({'name': 'Theirs', 'adapter': 'other_voice'})
@@ -483,7 +483,7 @@ class TestDirectoryPresence(TransactionCase):
             self.env, login='directory-%s' % uuid4().hex, name='Directory Colleague',
             groups='base.group_user,connect.group_user')
         self.colleague = self.env['connect.user'].with_context(
-            no_clear_cache=True, no_twilio_create=True,
+            no_clear_cache=True, no_twilio_create=True, default_client_enabled=False,
         ).create({'user': self.colleague_user.id})
 
     def _entry(self):

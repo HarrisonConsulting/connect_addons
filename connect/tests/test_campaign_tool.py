@@ -46,7 +46,7 @@ class TestCampaignTool(TransactionCase):
                 'group_ids': [(4, self.env.ref('base.group_user').id)],
             })
             connect_user = self.env['connect.user'].with_context(
-                no_clear_cache=True,
+                no_clear_cache=True, default_client_enabled=False,
             ).create({'user': odoo_user.id})
             self.assertFalse(connect_user.originate_provider)
             twilio_tool = self.env['connect.tool'].create({

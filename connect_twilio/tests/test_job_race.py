@@ -110,7 +110,13 @@ class TestTwilioJobRace(RaceCase):
             self.assertTrue(recording.twilio_voicemail)
             self.assertEqual(env['connect.call'].browse(call_id).voicemail_url, recording.media_url)
 
+    def _needs_voicemail_text(self):
+        """Twilio leaves a voicemail out of call transcription; the add-on with this job writes its text."""
+        if not hasattr(type(self.env['connect.call']), '_transcribe_voicemail_job'):
+            self.skipTest('no installed add-on writes the text of a voicemail')
+
     def test_a_voicemail_is_sent_once_when_a_call_status_arrives_during_the_work(self):
+        self._needs_voicemail_text()
         with self.committed() as env:
             call = env['connect.call'].create(self.call_values())
             env['connect.channel'].create({
@@ -130,6 +136,7 @@ class TestTwilioJobRace(RaceCase):
         self.assert_voicemail_sent_once(call_id)
 
     def test_a_repeated_voicemail_report_does_not_send_it_again(self):
+        self._needs_voicemail_text()
         with self.committed() as env:
             call = env['connect.call'].create(self.call_values())
             env['connect.channel'].create({

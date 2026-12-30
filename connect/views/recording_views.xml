@@ -34,6 +34,9 @@
                     <button name="action_retry_provider_delete" type="object"
                             string="Retry carrier delete" groups="connect.group_admin"
                             invisible="provider_deleted_at or not provider_delete_error"/>
+                    <field name="can_save_copy" invisible="1" groups="connect.group_admin"/>
+                    <button name="action_save_copy" type="object" string="Save a copy now"
+                            groups="connect.group_admin" invisible="not can_save_copy"/>
                     <button name="action_redact_now" type="object"
                             string="Silence now" groups="connect.group_admin"
                             invisible="redaction_state not in ('pending', 'failed')"/>
@@ -111,7 +114,7 @@
                                            invisible="redaction_state not in ('pending', 'failed') or not redaction_next_at"/>
                                     <field name="redaction_note" invisible="not redaction_note"/>
                                     <field name="provider_deleted_at" invisible="not provider_deleted_at"/>
-                                    <field name="provider_delete_pending"
+                                    <field name="provider_delete_pending" string="Waiting to be archived"
                                            invisible="not provider_delete_pending"/>
                                 </group>
                                 <group string="Price" groups="connect.group_admin">

@@ -18,7 +18,7 @@ import openai
 import requests
 
 from odoo import _, fields, models, api, SUPERUSER_ID
-from odoo.exceptions import AccessError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 
 from ..compat import binary_content
 from ..tools.concurrency import is_concurrency_error, reraise_if_concurrency_retry
@@ -231,6 +231,9 @@ class Recording(models.Model):
         help='Where card data sits in the audio. No digits are kept.')
     list_view_summary = fields.Html(compute='_get_list_view_summary',
         help='Short summary shown in the recordings list.')
+    can_save_copy = fields.Boolean(
+        compute='_compute_can_save_copy', groups='connect.group_admin',
+        help='Whether the audio is only at the carrier and can be copied into our storage.')
     redaction_note = fields.Char(
         help='What the last silencing attempt did, or why it could not finish. '
              'Display text; the state is redaction_state.',
@@ -1056,6 +1059,30 @@ class Recording(models.Model):
 
         write_result(self.env, store)
         return True
+
+    @api.depends('media_url', 'status', 'recording_attachment', 'provider_delete_pending')
+    def _compute_can_save_copy(self):
+        for rec in self:
+            rec.can_save_copy = bool(
+                rec.status == 'completed' and rec.media_url and rec._archive_mode() and rec._takes_audio()
+                and not rec._archive_available() and not rec._archive_progress()[0])
+
+    def action_save_copy(self):
+        """Copy this recording into the storage the settings name, whether or not all recordings are."""
+        self.ensure_one()
+        if not self.env.user.has_group('connect.group_admin'):
+            raise AccessError(_('Only Connect administrators can save a copy of a recording.'))
+        rec = self.sudo()
+        if not rec.can_save_copy:
+            raise UserError(_('There is nothing to copy now: Connect holds a copy, one is on its way, or the audio is '
+                              'withheld or gone.'))
+        rec._request_archive_copy()
+        return True
+
+    def _request_archive_copy(self):
+        """Queue the copy. The job deletes at the carrier only where the settings delete every archived recording."""
+        self.write({'provider_delete_attempts': 0, 'provider_delete_next_at': False})
+        self._enqueue_carrier_copy()
 
     def _verify_kept_copy(self):
         """Raise unless a copy we hold reads back intact, wherever the settings store new ones."""

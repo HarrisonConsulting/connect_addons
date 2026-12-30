@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 from botocore.exceptions import ClientError
 
 from odoo.addons.connect.models.media_fetch import MediaGoneError
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import TransactionCase, new_test_user, tagged
 
 AUDIO = b'RIFF\x24\x00\x00\x00WAVEfmt s3-archived-audio'
 
@@ -132,6 +132,22 @@ class TestS3CarrierDelete(TransactionCase):
         with self.assertRaisesRegex(ValueError, 'stored size'):
             self._archive_and_delete(rec)
         self.assertFalse(rec.provider_delete_pending)
+        self.assertEqual(self.deleted, [])
+
+    def test_saving_one_copy_goes_to_the_bucket_and_keeps_the_carrier_copy(self):
+        self.env['connect.settings'].sudo().set_param('delete_provider_recording', False)
+        rec = self._recording()
+        rec.with_context(connect_storage_write=True).write({
+            'recording_attachment': False, 'storage_pending': False, 'storage_attempts': 5, 'storage_error': 'away'})
+        self.assertTrue(rec.can_save_copy)
+        rec.with_user(new_test_user(
+            self.env, login='copy_admin', groups='base.group_user,connect.group_admin')).action_save_copy()
+        self.assertTrue(rec.storage_pending)
+        self.assertFalse(rec.can_save_copy or rec.provider_delete_pending)
+        with patch.object(type(rec), '_fetch_media_to', side_effect=lambda output: output.write(AUDIO)):
+            rec._cron_store_recordings()
+        self.assertEqual(self.stored[rec.s3_key], AUDIO)
+        self.assertFalse(rec.can_save_copy or rec.storage_error)
         self.assertEqual(self.deleted, [])
 
     def test_a_copy_in_the_bucket_counts_after_the_storage_setting_changed(self):

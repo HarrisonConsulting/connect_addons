@@ -218,12 +218,11 @@ class Recording(models.Model):
         elif waiting:
             way = _('The copy is on its way. Try again in a few minutes.')
         elif error:
-            way = _('It could not be copied: %s. Correct that and use the retry button on the recording.', error)
+            way = _('It could not be copied: %s. Use Save a copy now on the recording to try again.', error)
         elif not rec._archive_mode():
-            way = _('The Connect settings keep recordings at Twilio. Choose another recording storage first.')
+            way = _('The Connect settings keep recordings at Twilio only, so this one stays there.')
         else:
-            way = _('No copy is on its way. Turn on the deletion of recordings in the Connect privacy settings, which '
-                    'saves a copy first, then use Refresh from Twilio on the recording.')
+            way = _('No copy has been asked for. Use Save a copy now on the recording, then try again.')
         raise UserError(_(
             'Nothing was deleted. Connect has no verified copy of this recording, and deleting it at Twilio would '
             'lose it. %s', way))

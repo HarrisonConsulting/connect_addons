@@ -9,8 +9,8 @@ import requests
 
 from odoo import fields
 from odoo.addons.connect.compat import binary_content
-from odoo.exceptions import UserError
-from odoo.tests import tagged
+from odoo.exceptions import AccessError, UserError
+from odoo.tests import new_test_user, tagged
 from odoo.tools import mute_logger
 
 from .audio_common import AudioCommon
@@ -109,9 +109,9 @@ class TestArchiveQueue(AudioCommon):
                 self._run()
             self.assertRegex(self._press(rec), 'last attempt .* answered HTTP 403.* tries again by itself')
             rec.provider_delete_pending = False
-            self.assertRegex(self._press(rec), 'could not be copied: .* answered HTTP 403.* retry button')
+            self.assertRegex(self._press(rec), 'could not be copied: .* answered HTTP 403.* Save a copy now')
             rec.provider_delete_error = False
-            self.assertIn('No copy is on its way', self._press(rec))
+            self.assertIn('No copy has been asked for. Use Save a copy now', self._press(rec))
             rec.twilio_audio_state = 'review'
             self.assertIn('withheld', self._press(rec))
             rec.write({'twilio_audio_state': 'available', 'recording_attachment': base64.b64encode(AUDIO)})
@@ -125,6 +125,28 @@ class TestArchiveQueue(AudioCommon):
         self.assertIsNone(self._press(rec))
         self.assertTrue(rec.twilio_audio_deleted)
         self.assertEqual(binary_content(rec.recording_attachment), AUDIO + b'!')
+
+    def test_saving_one_copy_deletes_nothing_and_changes_no_setting(self):
+        self.settings.sudo().set_param('delete_provider_recording', False)
+        rec, other = self._record(), self.records.create({
+            'sid': 'RE' + '9' * 32, 'status': 'completed', 'media_url': self.url[:-34] + 'RE' + '9' * 32})
+        self.assertTrue(rec.can_save_copy and other.can_save_copy)
+        with self.assertRaises(AccessError):
+            rec.with_user(self.owner).action_save_copy()
+        self.http.reset_mock()
+        admin = new_test_user(self.env, login='copy_admin', groups='base.group_user,connect.group_admin')
+        rec.with_user(admin).action_save_copy()
+        self.media.assert_not_called()
+        self.assertFalse(rec.can_save_copy)
+        self._run()
+        self.http.assert_not_called()
+        self.assertEqual(binary_content(rec.recording_attachment), AUDIO)
+        self.assertFalse(rec.provider_delete_pending or rec.provider_deleted_at or rec.can_save_copy)
+        self.assertFalse(other.recording_attachment or other.provider_delete_pending)
+        self.assertFalse(self.settings.sudo().get_param('delete_provider_recording'))
+        with self.assertRaises(UserError):
+            rec.with_user(admin).action_save_copy()
+        self.assertIsNone(self._press(rec))
 
     def test_audio_the_history_reports_deleted_leaves_the_queue(self):
         rec = self._queued()

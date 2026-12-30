@@ -263,6 +263,15 @@ class Recording(models.Model):
         if reader.hexdigest() != self.s3_checksum:
             raise ValueError('The S3 copy does not match its checksum')
 
+    @api.depends('s3_key', 'storage_pending')
+    def _compute_can_save_copy(self):
+        super()._compute_can_save_copy()
+
+    def _request_archive_copy(self):
+        if self._archive_mode() != 's3':
+            return super()._request_archive_copy()
+        self.action_retry_storage()
+
     def _archive_progress(self):
         waiting, error = super()._archive_progress()
         return waiting or self.storage_pending, error or self.storage_error or ''

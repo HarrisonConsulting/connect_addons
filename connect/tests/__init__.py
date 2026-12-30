@@ -8,7 +8,6 @@ from . import test_settings
 from . import test_transfer
 from . import test_message
 from . import test_message_media
-from . import test_number_routing
 from . import test_voicemail
 from . import test_error_handling
 from . import test_domain

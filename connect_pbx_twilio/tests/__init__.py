@@ -2,6 +2,7 @@
 from . import test_audio_archive_wizard
 from . import test_audio_prompts
 from . import test_audio_reachability
+from . import test_call_routing
 from . import test_callout_audio_integration
 from . import test_conversation
 from . import test_conversation_lines

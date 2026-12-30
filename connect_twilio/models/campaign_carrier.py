@@ -30,6 +30,13 @@ ENDED = ('busy', 'completed', 'no-answer', 'failed', 'canceled')
 KEPT = ('not-validated', 'blocked')
 
 
+# Refusals that every other call would meet as well: the account is not
+# active, signed in, allowed or within its limits, or the caller ID is not its own.
+ACCOUNT_REFUSALS = (10001, 10002, 10004, 20003, 20005, 20006, 20008, 20403, 20429, 21210, 21212, 21213)
+# Refusals of the one number that was called.
+NUMBER_REFUSALS = (13227, 21203, 21211, 21214, 21215, 21216, 21217, 21219)
+
+
 class OptOutNotSaved(Exception):
     """No record keeps this opt-out, so Twilio has to send it again."""
 
@@ -42,6 +49,12 @@ def not_placed(error):
         return isinstance(error, ConnectTimeout) or isinstance(
             getattr(error.args[0], 'reason', None), NewConnectionError)
     return isinstance(error, (ConnectTimeout, ConnectionRefusedError))
+
+
+def refuses_every_call(error):
+    """Whether Twilio refused the account or its caller ID, not the number that was called."""
+    return isinstance(error, TwilioRestException) and error.code not in NUMBER_REFUSALS and (
+        error.code in ACCOUNT_REFUSALS or error.status in (401, 403, 429))
 
 
 class CallOutChoice(models.Model):
@@ -181,7 +194,13 @@ class CallOut(models.Model):
         except Exception as error:
             # Not replayed: the reservation is saved, and Twilio may have placed the call.
             reason = (getattr(error, 'msg', '') or str(error))[:255]
-            if not_placed(error):
+            if refuses_every_call(error):
+                error_msg = 'Twilio takes no calls from this account: {}'.format(reason)
+                contact._settle(
+                    attempt_ref, in_call=False, status='queued', error_message=reason, waits_for_run=False,
+                    current_attempt=contact.current_attempt - 1,
+                    stop_reason=_('The carrier refuses every call: %s', reason))
+            elif not_placed(error):
                 error_msg = 'Twilio did not place the call to {}: {}'.format(number, reason)
                 contact._settle(attempt_ref, in_call=False, status='failed', error_message=reason)
             else:

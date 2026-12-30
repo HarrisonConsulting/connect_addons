@@ -177,11 +177,35 @@ class TestOriginateCall(CalloutBattleBase):
         callout = self._create_campaign()
         unreachable = MaxRetryError(None, '/', NewConnectionError(None, 'no route'))
         for error in (ConnectTimeout('no route'), RequestsConnectionError(unreachable), ConnectionRefusedError('no route'),
-                      TwilioRestException(status=429, uri='/test', msg='no route')):
+                      TwilioRestException(status=403, uri='/test', msg='no route', code=21215)):
             contact = self._create_contact(callout)
             self._place(contact, error)
             self.assertEqual((contact.status, contact.current_attempt), ('failed', 1), error)
             self.assertIn('no route', contact.error_message)
+
+    def test_a_refused_account_stops_the_campaign_and_costs_nobody_an_attempt(self):
+        """A wrong login or a suspended account refuses everyone, so nobody after the first is tried."""
+        for status, code in ((401, 20003), (403, 20005), (400, 10001), (429, 20429), (400, 21210), (403, None)):
+            with self.subTest(status=status, code=code), self._mock_all() as client:
+                callout = self._create_campaign(max_concurrent_calls=3)
+                contacts = [
+                    self._create_contact(callout, phone_number='+1555999000%d' % i, dial_attempts=1) for i in (1, 2)]
+                answers = client.calls.create.side_effect
+                client.calls.create.side_effect = TwilioRestException(
+                    status=status, uri='/test', msg='Account refused', code=code)
+                with mute_logger('odoo.addons.connect_twilio.models.campaign_carrier'):
+                    callout.run()
+                client.calls.create.assert_called_once()
+                self.assertEqual(callout.status, 'paused')
+                self.assertIn('Account refused', callout.pause_reason)
+                for contact in contacts:
+                    self.assertEqual((contact.status, contact.current_attempt, contact.in_call), ('queued', 0, False))
+                client.calls.create.reset_mock()
+                client.calls.create.side_effect = answers
+                callout.run()
+                for contact in contacts:
+                    self._report(contact, 'completed')
+                self.assertEqual((self._dialled(client), callout.status), (['15559990001', '15559990002'], 'done'))
 
     def test_an_unknown_outcome_stops_the_campaign_until_a_person_decides(self):
         """The call may be up, so nobody is called again by itself, and nobody else is tried."""

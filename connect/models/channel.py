@@ -153,6 +153,10 @@ class Channel(models.Model):
                 'caller': params.get('caller'),
                 'call_type': params.get('call_type', 'phone'),
             }
+            # A report that names no number does not erase the known one.
+            for party in ('caller', 'called'):
+                if not data[party]:
+                    del data[party]
             # Click-to-call stores the real destination on the channel it
             # creates, then the first status event for that same leg reports
             # the transport-level target -- the agent's client:/sip: URI --

@@ -34,3 +34,18 @@ class TestChannelParentLink(ConnectTestCommon):
                 channel.process_channel_event(child)
             leg = channel.process_channel_event(dict(child, parent_sid=data['sid']))
             self.assertEqual(leg.parent_channel, first)
+
+
+@tagged('post_install', '-at_install')
+class TestChannelReport(ConnectTestCommon):
+
+    def test_a_report_without_a_number_keeps_the_known_one(self):
+        Channel = self.env['connect.channel']
+        known = dict(sid='known-numbers', caller='+15551234567', called='+15559876543',
+                     technical_direction='inbound', status='ringing')
+        leg = Channel.process_channel_event(known)
+        for missing in ({'caller': '', 'called': ''}, {'caller': None, 'called': None}):
+            Channel.process_channel_event({**known, **missing, 'status': 'completed'})
+            self.assertEqual((leg.caller, leg.called, leg.status), ('+15551234567', '+15559876543', 'completed'))
+        Channel.process_channel_event({**known, 'caller': '+15551110000'})
+        self.assertEqual(leg.caller, '+15551110000')

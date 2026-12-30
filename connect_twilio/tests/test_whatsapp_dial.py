@@ -72,6 +72,8 @@ class TestWhatsappDial(HttpCase):
                 self.assertEqual(dial.attrib['callerId'], 'whatsapp:' + SENDER)
                 self.assertEqual(dial.find('WhatsApp').text, CUSTOMER)
                 self.assertEqual('record' in dial.attrib, recorded)
+                self.assertIn('/twilio/webhook/callaction', dial.attrib['action'],
+                              'no action ends the employee leg when the customer leg moves')
 
     def test_the_call_is_offered_to_live_media(self):
         offered = []
@@ -87,12 +89,13 @@ class TestWhatsappDial(HttpCase):
 
     def test_an_employee_without_a_browser_phone_cannot_call(self):
         target = self.env['connect.twilio.domain'].with_user(self.person.user).prepare_whatsapp_call(CUSTOMER)
-        for change in ({'client_enabled': False}, {'originate_provider': False}):
-            with self.subTest(change=change), self.env.cr.savepoint() as savepoint:
-                self.person.with_context(no_twilio_create=True).write(change)
-                self.assertIsNone(self._dial(target).find('Dial'))
-                savepoint.rollback()
-                self.env.invalidate_all()
+        with self.env.cr.savepoint() as savepoint:
+            self.person.with_context(no_twilio_create=True).client_enabled = False
+            self.assertIsNone(self._dial(target).find('Dial'))
+            savepoint.rollback()
+            self.env.invalidate_all()
+        with patch.object(type(self.env['connect.settings']), '_get_originate_provider', return_value='another'):
+            self.assertIsNone(self._dial(target).find('Dial'))
         self.assertIsNotNone(self._dial(target).find('Dial'))
 
     def test_a_customer_who_withdrew_permission_is_not_called(self):

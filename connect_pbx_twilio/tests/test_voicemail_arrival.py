@@ -39,11 +39,12 @@ class TestVoicemailArrival(ConnectTestCase):
         super().setUpClass()
         cls.Call = cls.env['connect.call']
         cls.Stage = cls.env['connect.voicemail_stage']
+        cls.env.company.email = 'office@example.com'
         cls.alice = _make_user(cls.env, 'Alice VM', 'alice_vm@example.com')
         cls.bob = _make_user(cls.env, 'Bob VM', 'bob_vm@example.com')
         cls.carol = _make_user(cls.env, 'Carol VM', 'carol_vm@example.com')
         for user, enabled in ((cls.alice, True), (cls.bob, False)):
-            cls.env['connect.user'].create({
+            cls.env['connect.user'].with_context(default_client_enabled=False).create({
                 'user': user.id, 'voicemail_email_enabled': enabled,
             }) if not user.connect_user else user.connect_user.write(
                 {'voicemail_email_enabled': enabled})
@@ -404,7 +405,8 @@ class TestVoicemailBacklog(ConnectTestCase):
         self.assertEqual(self.c.status, 'completed')
 
     def test_backfill_leaves_the_box_and_an_answered_call(self):
-        connect_user = self.user.connect_user or self.env['connect.user'].create({'user': self.user.id})
+        connect_user = self.user.connect_user or self.env['connect.user'].with_context(
+            default_client_enabled=False).create({'user': self.user.id})
         box = connect_user.voicemail_box_id or self.env['connect.voicemail_box'].create({'name': 'Dana'})
         connect_user.voicemail_box_id = box
         self.a.called_pbx_users = connect_user

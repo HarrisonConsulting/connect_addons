@@ -220,9 +220,6 @@ class TestTwilioHoldCall(TransactionCase):
         })
         self.connect_user.with_context(no_twilio_create=True).write({
             'client_enabled': True, 'originate_provider': 'twilio'})
-        self.env['connect.whatsapp_sender'].sudo().create({
-            'number': '+19990002222', 'status': 'ONLINE', 'sid': 'XE' + '2' * 32,
-            'voice_application': self.application.id})
         params = {
             'api_url': 'https://odoo.example.com/',
             'twilio_edge': 'ashburn',
@@ -232,12 +229,7 @@ class TestTwilioHoldCall(TransactionCase):
                           side_effect=lambda p, *a, **k: params.get(p, '')):
             phone = str(self.domain.originate_external_call(
                 '+15559998888', {'Caller': 'client:holdowner@hold'}))
-            whatsapp = str(self.domain.originate_whatsapp_call(
-                '+15559998888', {'Caller': 'client:holdowner@hold'}))
-        for twiml in (phone, whatsapp):
-            self.assertIn(
-                'action="https://odoo.example.com/twilio/webhook/callaction'
-                '#e=ashburn"', twiml)
+        self.assertIn('action="https://odoo.example.com/twilio/webhook/callaction#e=ashburn"', phone)
 
     def test_failed_redirect_clears_the_marker(self):
         """A 21220 must not leave a stored room only one leg can reach."""

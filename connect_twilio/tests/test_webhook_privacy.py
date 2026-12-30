@@ -30,7 +30,7 @@ WEBHOOK_HANDLERS = [
     ('connect.twilio.callflow', 'render'),
     ('connect.twilio.twiml', 'render'),
     ('connect.twilio.outgoing_callerid', 'update_status'),
-    ('connect.whatsapp_sender', 'update_message_status'),
+    ('connect.twilio.message.event', '_ingest'),
     ('connect.user', 'on_call_action'),
     ('connect.user', 'render'),
     ('connect.task', 'on_carrier_event'),

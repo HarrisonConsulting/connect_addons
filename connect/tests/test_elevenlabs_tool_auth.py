@@ -15,6 +15,7 @@ class TestElevenLabsToolAuth(TransactionCase):
 
     def test_only_matching_configured_token_binds_identity(self):
         """Missing, unconfigured and forged tokens never reach the tool controllers."""
+        auth = type(self.env['ir.http'])
         for supplied, expected, allowed in (
             ('', 'configured-secret', False),
             ('configured-secret', False, False),
@@ -33,13 +34,13 @@ class TestElevenLabsToolAuth(TransactionCase):
                 with patch.object(ir_http, 'request', incoming), \
                      patch.object(type(self.env['connect.settings']), 'get_param',
                                   return_value=expected), \
-                     patch.object(ir_http.IrHttp, '_auth_method_public') as bind, \
+                     patch.object(auth, '_auth_method_public') as bind, \
                      logs:
                     if allowed:
-                        ir_http.IrHttp._auth_method_connect_elevenlabs_tool()
+                        auth._auth_method_connect_elevenlabs_tool()
                     else:
                         with self.assertRaises(Unauthorized):
-                            ir_http.IrHttp._auth_method_connect_elevenlabs_tool()
+                            auth._auth_method_connect_elevenlabs_tool()
                 self.assertEqual(bind.call_count, int(allowed))
                 self.assertEqual(incoming.session.can_save, not allowed)
                 self.assertEqual(

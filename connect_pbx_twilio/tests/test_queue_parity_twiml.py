@@ -33,6 +33,8 @@ class TestQueueParityTwiml(TransactionCase):
         cls.env['ir.config_parameter'].set_param('connect.api_url', API_URL)
         cls.env['ir.config_parameter'].set_param(
             'connect.default_hold_music_url', HOLD_MUSIC)
+        cls.env['connect.settings'].sudo().set_param(
+            'default_twilio_voice', cls.env.ref('connect_pbx.voice_twilio_polly_matthew_generative').id)
         cls.Audio = cls.env['connect.audio'].sudo()
         cls.queue = cls.env['connect.queue'].create({
             'name': 'Parity Q', 'task_channel': 'voice',
@@ -194,6 +196,7 @@ class TestQueueParityTwiml(TransactionCase):
     # campaign
     # ------------------------------------------------------------------
     def _callout(self, **vals):
+        self.env.company.name = 'Parity Company'
         return self.env['connect.callout'].sudo().create({
             'name': 'Parity callout',
             'message_audio_id': self._tts('Parity message', 'Hello from parity.').id,

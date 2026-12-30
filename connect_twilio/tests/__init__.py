@@ -5,6 +5,7 @@ from . import test_history_search
 from . import test_channel_exten_number
 from . import test_config_parameter
 from . import test_domain_calls
+from . import test_user
 from . import test_domain_whatsapp_routing
 from . import test_exten
 from . import test_forward_call

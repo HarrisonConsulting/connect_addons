@@ -668,6 +668,10 @@ class TestCatalog(TwilioTestCommon):
         employee = self._create_connect_user('connectcatalog', username='connectcatalog', domain=domain.id,
                                              sip_enabled=True)
         self.api.calls.clear()
+        for weak in ('Short1', 'alllowercase1', 'ALLUPPERCASE1', 'NoDigitsInHere'):
+            with self.subTest(weak=weak), self.assertRaises(ValidationError), self.env.cr.savepoint():
+                employee.password = weak
+        self.assertFalse(self.api.changes)
         password = employee.generate_twilio_password()
         employee.password = password
         self.assertEqual(employee.password, '****')

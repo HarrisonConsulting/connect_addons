@@ -414,6 +414,12 @@ class Call(models.Model):
             recording.invalidate_recordset(['redaction_state'])
         return recording.redaction_state or 'none'
 
+    def _voicemail_removed_at_carrier(self, url):
+        """Whether the last voicemail lost its address, URL, because the carrier removed its audio."""
+        sid = self.voicemail_sid
+        return bool(not self.voicemail_url and sid and sid in url and self.sudo().recording_ids.filtered(
+            lambda recording: recording.sid == sid and recording._takes_audio()))
+
     def _write_voicemail_copy(self, url, values, state):
         """Record the stored copy of the voicemail at URL, and let its carrier copy go.
 
@@ -421,10 +427,15 @@ class Call(models.Model):
         before card data was found is not kept. Returns whether it was.
         """
         def store():
-            if not self.exists() or self.voicemail_url != url:
+            if not self.exists() or self.voicemail_url != url and not self._voicemail_removed_at_carrier(url):
                 return False
+            address = self.voicemail_url
+            if not address:
+                self.voicemail_url = url
             now = self._voicemail_card_state(lock=True)
             if now != state or now in ('pending', 'failed'):
+                if not address:
+                    self.voicemail_url = False
                 return False
             self.write(values() if callable(values) else values)
             self._voicemail_recording()._queue_provider_delete()

@@ -1,0 +1,169 @@
+"""Audio removed at Twilio while Connect still has to archive it."""
+from unittest.mock import MagicMock, patch
+
+import requests
+
+from odoo.addons.connect.compat import binary_content
+from odoo.tests import tagged
+
+from .audio_common import AudioCommon
+from .common import response
+
+AUDIO = b'ID3 the audio'
+CARRIER_LOG = 'odoo.addons.connect.models.carrier_copy'
+
+
+@tagged('post_install', '-at_install')
+class TestArchiveQueue(AudioCommon):
+
+    def setUp(self):
+        super().setUp()
+        self.env['ir.config_parameter'].sudo().set_param('database.is_neutralized', False)
+        for name, value in (('recording_storage', 'odoo_filestore'), ('delete_provider_recording', True)):
+            self.settings.sudo().set_param(name, value)
+        self.settings.twilio_delete_recordings = True
+        self.media = self.startPatcher(patch('requests.get', side_effect=self._answer))
+        self.status = 200
+        self.during = None
+
+    def _answer(self, url, **_options):
+        """What Twilio's media host answers, once anything that happens during the download is done."""
+        status = self.status
+        if self.during:
+            during, self.during = self.during, None
+            during()
+        if status is None:
+            raise requests.ConnectionError('away')
+        answer = MagicMock(headers={}, status_code=status, content=AUDIO)
+        answer.__enter__.return_value = answer
+        answer.iter_content.side_effect = lambda *_args, **_kwargs: iter([AUDIO])
+        return answer
+
+    def _queued(self, voicemail=False):
+        rec = self._record(voicemail, source='RecordVerb') if voicemail else self._record()
+        self.assertTrue(rec.provider_delete_pending)
+        return rec
+
+    def _remove(self, rec):
+        remote = dict(self.audio, source='RecordVerb') if rec.twilio_voicemail else self.audio
+        self.http.side_effect = [response(remote), response(status=204)]
+        rec.action_twilio_remove_audio()
+        self.http.side_effect = []
+
+    def _run(self):
+        self.records.search([('provider_delete_next_at', '!=', False)]).provider_delete_next_at = False
+        self.records._cron_delete_provider_recordings()
+
+    def _assert_removed(self, rec):
+        """REC is out of the queue for good and says why it has no audio."""
+        self.assertTrue(rec.twilio_audio_deleted)
+        self.assertFalse(rec.provider_delete_pending or rec.provider_delete_error or rec.recording_attachment)
+        rec.invalidate_recordset(['recording_widget'])
+        self.assertIn('removed at Twilio', rec.with_user(self.owner).recording_widget)
+        self.media.reset_mock()
+        self.http.reset_mock()
+        self._run()
+        self.media.assert_not_called()
+        self.http.assert_not_called()
+
+    def test_audio_a_person_removed_leaves_the_queue(self):
+        rec = self._queued()
+        self._remove(rec)
+        self._assert_removed(rec)
+
+    def test_audio_removed_at_twilio_itself_leaves_the_queue(self):
+        for answer in (response(status=404), response(dict(self.audio, status='deleted'))):
+            with self.subTest(status=answer.status_code):
+                rec = self._queued()
+                self.status = 404
+                self.http.side_effect = [answer]
+                self._run()
+                self._assert_removed(rec)
+                rec.unlink()
+
+    def test_audio_twilio_still_holds_is_tried_again(self):
+        rec = self._queued()
+        self.status = 404
+        self.http.side_effect = [response(self.audio)]
+        with self.assertLogs(CARRIER_LOG, 'WARNING'):
+            self._run()
+        self.assertTrue(rec.provider_delete_pending)
+        self.assertEqual(rec.provider_delete_attempts, 1)
+        self.assertFalse(rec.twilio_audio_deleted)
+        self.status = 200
+        self.http.side_effect = [response(status=204)]
+        self._run()
+        self.assertEqual(binary_content(rec.recording_attachment), AUDIO)
+        self.assertTrue(rec.provider_deleted_at)
+
+    def test_another_account_or_region_does_not_answer_for_the_audio(self):
+        for field, value in (('twilio_account_sid', 'AC' + '3' * 32), ('twilio_audio_region', 'ie1')):
+            with self.subTest(field=field):
+                rec = self._queued()
+                rec[field] = value
+                self.status = 404
+                self.http.reset_mock()
+                with self.assertLogs(CARRIER_LOG, 'WARNING'):
+                    self._run()
+                self.http.assert_not_called()
+                self.assertTrue(rec.provider_delete_pending)
+                self.assertFalse(rec.twilio_audio_deleted)
+                rec.unlink()
+
+    def test_a_copy_that_finishes_after_the_removal_is_kept(self):
+        for voicemail in (False, True):
+            with self.subTest(voicemail=voicemail):
+                rec = self._queued(voicemail)
+                address = rec.media_url
+                self.during = lambda: self._remove(rec)
+                self.http.side_effect = []
+                self._run()
+                self.assertTrue(rec.twilio_audio_deleted)
+                self.assertEqual(binary_content(rec.recording_attachment), AUDIO)
+                self.assertEqual((rec.status, rec.twilio_audio_state, rec.media_url),
+                                 ('completed', 'available', address))
+                if voicemail:
+                    self.assertEqual(self.call.voicemail_url, address)
+                rec.invalidate_recordset(['recording_widget'])
+                self.assertIn('<audio', rec.with_user(self.owner).recording_widget)
+                if not voicemail:
+                    self.http.side_effect = [response(status=404)]
+                    self._run()
+                    self.assertTrue(rec.provider_deleted_at)
+                    self.assertFalse(rec.provider_delete_pending)
+                rec.unlink()
+
+    def test_a_download_that_fails_after_the_removal_does_not_return_to_the_queue(self):
+        rec = self._queued()
+        self.status = None
+        self.during = lambda: self._remove(rec)
+        with self.assertLogs(CARRIER_LOG, 'WARNING'):
+            self._run()
+        self._assert_removed(rec)
+
+    def test_audio_withheld_and_then_removed_is_not_kept(self):
+        rec = self._queued()
+
+        def withhold_and_remove():
+            rec.write({'twilio_review_required': True, 'twilio_audio_state': 'review'})
+            self._remove(rec)
+        self.during = withhold_and_remove
+        self._run()
+        self._assert_removed(rec)
+
+    def test_a_removal_leaves_the_copy_we_hold(self):
+        rec = self._queued()
+        self.http.side_effect = [response(status=204)]
+        self._run()
+        self.assertTrue(rec.provider_deleted_at)
+        rec.provider_deleted_at = False
+        self._remove(rec)
+        self.assertEqual(binary_content(rec.recording_attachment), AUDIO)
+        self.assertEqual(rec.twilio_audio_state, 'available')
+
+    def test_a_late_report_without_audio_changes_nothing(self):
+        rec = self._queued()
+        for status in ('absent', 'failed', 'deleted'):
+            self.webhook.on_recording_status(dict(self.form, RecordingStatus=status))
+            self.assertTrue(rec.provider_delete_pending)
+            self.assertEqual((rec.status, rec.twilio_audio_deleted), ('completed', False))

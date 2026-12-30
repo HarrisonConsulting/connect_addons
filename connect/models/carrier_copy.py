@@ -7,6 +7,7 @@ from odoo.exceptions import AccessError, UserError
 
 from ..tools.cron import wake_cron
 from ..tools.job import job_transaction, run_item, write_result
+from .media_fetch import MediaGoneError
 
 logger = logging.getLogger(__name__)
 
@@ -185,13 +186,33 @@ class CarrierCopy(models.AbstractModel):
 
     def _work_carrier_copy(self):
         """Archive this copy, verify it, then delete it at the carrier."""
-        self._ingest_archive_copy()
-        if not self.exists():
+        try:
+            self._ingest_archive_copy()
+        except MediaGoneError:
+            if not self._removed_at_carrier():
+                raise
+            write_result(self.env, self._note_removed_at_carrier)
+            return
+        if not self.exists() or not self.provider_delete_pending:
             return
         if self._provider_delete_ready():
             self._delete_at_provider()
         else:
             write_result(self.env, self._await_provider_delete)
+
+    def _removed_at_carrier(self):
+        """Whether the carrier confirms that it removed its copy. Provider modules answer for their own."""
+        self.ensure_one()
+        return False
+
+    def _note_removed_at_carrier(self):
+        """Record that the carrier removed its copy. One we stored meanwhile stays queued and is verified."""
+        if self.exists() and not self._archive_available():
+            self._leave_archive_queue()
+
+    def _leave_archive_queue(self):
+        """Nothing is left to copy: the carrier removed the media before we had it."""
+        self._leave_carrier_queue()
 
     def _await_provider_delete(self):
         """Leave the queue, so the row cannot starve the batch, until its owner queues it again."""
@@ -206,7 +227,8 @@ class CarrierCopy(models.AbstractModel):
     def _carrier_copy_kept(self, error):
         reason = redact_urls(str(error) or type(error).__name__)
         logger.warning('Carrier copy kept for %s %s: %s', self._name, self.id, reason)
-        if not self.exists():
+        if not self.exists() or not self.provider_delete_pending:
+            # What took the copy out of the queue meanwhile has the last word.
             return
         attempts = self.provider_delete_attempts + 1
         retry_at = fields.Datetime.now() + PROVIDER_DELETE_RETRY_WAIT

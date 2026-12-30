@@ -271,7 +271,7 @@ class TestTranscriptionRace(RaceCase):
             self.assertTrue(env['connect.recording'].browse(recording_id).provider_delete_pending)
 
     def test_a_carrier_delete_outlives_a_callback(self):
-        recording_id = self.committed_recording(transcription_pending=False)
+        recording_id = self.committed_recording(transcription_pending=False, provider_delete_pending=True)
         self.during = [self._change(recording_id, duration=41)]
 
         def delete(_recording):

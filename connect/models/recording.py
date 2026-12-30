@@ -608,6 +608,7 @@ class Recording(models.Model):
         self.ensure_one()
         if self._archive_mode() != 'attachment' or self._archive_available():
             return False
+        address = self.media_url
         content = self._download_recording_bytes()
         if not content:
             raise ValueError('The carrier returned an empty recording')
@@ -621,6 +622,7 @@ class Recording(models.Model):
                 'recording_filename': self.recording_filename or '{}{}'.format(
                     self.sid or self.id, extension),
             })
+            self._audio_copied(address)
             return True
 
         return write_result(self.env, store)
@@ -1035,6 +1037,9 @@ class Recording(models.Model):
 
         write_result(self.env, store)
         return True
+
+    def _audio_copied(self, address):
+        """Our copy of the audio read from ADDRESS was just stored, whatever happened at the carrier meanwhile."""
 
     def _takes_audio(self):
         """Whether audio read earlier may still be stored: False once it is withheld or removed."""

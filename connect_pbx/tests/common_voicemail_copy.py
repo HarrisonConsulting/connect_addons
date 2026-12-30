@@ -125,6 +125,31 @@ class VoicemailCopyMixin:
         with open(path, 'rb') as media:
             self.assertEqual(media.read(), audio, 'the transcription')
 
+    def _remove_at_carrier(self):
+        self.call.voicemail_url = False
+        self.call.recording_ids.write({'media_url': False, 'status': 'deleted'})
+
+    def test_a_copy_that_finishes_after_the_carrier_removed_the_audio_is_kept(self):
+        self._report_recording()
+        self.carrier.during = self._remove_at_carrier
+        self._leave_voicemail()
+        self.carrier.audio.clear()
+        self.assertTrue(self._own_copy())
+        self.assertEqual(self.call.voicemail_url, URL)
+        self._assert_everywhere()
+
+    def test_a_removed_voicemail_does_not_take_the_audio_of_the_one_before_it(self):
+        self._report_recording()
+        later = 'RE' + 'b' * 32
+
+        def another_arrives():
+            self._report_recording(later)
+            self.call.voicemail_sid = later
+            self._remove_at_carrier()
+        self.carrier.during = another_arrives
+        self._leave_voicemail()
+        self.assertFalse(self._own_copy() or self.call.voicemail_url)
+
     def _own_copy(self):
         return bool(self.call.voicemail_attachment_id)
 

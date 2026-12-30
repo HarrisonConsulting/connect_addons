@@ -96,6 +96,10 @@ def sniffed_audio_type(data):
     return None
 
 
+class MediaGoneError(ValueError):
+    """The carrier answered that it holds no media at this address."""
+
+
 def fetch_trusted_media(settings, url, max_bytes=MEDIA_MAX_BYTES):
     """Download carrier media. Returns (bytes, announced content type).
 
@@ -125,7 +129,8 @@ def fetch_trusted_media(settings, url, max_bytes=MEDIA_MAX_BYTES):
                     url = urljoin(url, location)
                     continue
                 if response.status_code >= 400:
-                    failure = TransientMediaError if response.status_code >= 500 else ValueError
+                    failure = (TransientMediaError if response.status_code >= 500
+                               else MediaGoneError if response.status_code in (404, 410) else ValueError)
                     raise failure('Carrier host {} answered HTTP {}'.format(
                         host, response.status_code))
                 return _read_body(response, host, max_bytes)

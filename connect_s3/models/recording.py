@@ -11,7 +11,7 @@ from botocore.exceptions import BotoCoreError, ClientError, HTTPClientError
 from botocore.exceptions import ConnectionError as BotoConnectionError
 from odoo import _, api, fields, models
 from odoo.addons.connect.models.carrier_copy import redact_urls
-from odoo.addons.connect.models.media_fetch import audio_content_type, sniffed_audio_type
+from odoo.addons.connect.models.media_fetch import MediaGoneError, audio_content_type, sniffed_audio_type
 from odoo.addons.connect.tools.cron import wake_cron
 from odoo.addons.connect.tools.job import job_transaction, run_item, write_result
 from odoo.exceptions import AccessError
@@ -168,6 +168,7 @@ class Recording(models.Model):
         if self.s3_key:
             self._require_current_s3_copy()
             return
+        address = self.media_url
         path = self._download_recording_audio()
         try:
             size = os.path.getsize(path)
@@ -192,6 +193,7 @@ class Recording(models.Model):
                             'recording_attachment': content,
                             'recording_filename': os.path.basename(path),
                         })
+                        self._audio_copied(address)
 
                 write_result(self.env, keep)
                 raise
@@ -205,6 +207,7 @@ class Recording(models.Model):
                 's3_key': key, 's3_checksum': digest.hexdigest(),
                 'storage_pending': False, 'storage_error': False, 'storage_attempts': 0,
             })
+            self._audio_copied(address)
             self._queue_provider_delete()
             return True
 
@@ -248,8 +251,18 @@ class Recording(models.Model):
         if reader.hexdigest() != self.s3_checksum:
             raise ValueError('The S3 copy does not match its checksum')
 
+    def _leave_archive_queue(self):
+        super()._leave_archive_queue()
+        self.with_context(connect_storage_write=True).write({'storage_pending': False, 'storage_error': False})
+
     def _store_pending(self, settings):
-        self._migrate_to_s3(settings)
+        try:
+            self._migrate_to_s3(settings)
+        except MediaGoneError:
+            if not self._removed_at_carrier():
+                raise
+            write_result(self.env, self._note_removed_at_carrier)
+            return
 
         def store():
             if self.exists() and self.storage_pending:
@@ -259,7 +272,7 @@ class Recording(models.Model):
 
     def _storage_raised(self, error):
         logger.error('Recording archival failed for recording %s', self.id, exc_info=error)
-        if not self.exists():
+        if not self.exists() or not self.storage_pending:
             return
         attempts = self.storage_attempts + 1
         self.write({

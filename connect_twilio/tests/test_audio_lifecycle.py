@@ -75,7 +75,8 @@ class TestAudioLifecycle(AudioCommon):
         self.assertEqual(self.http.call_args.args[0], 'DELETE')
         self.assertTrue(self.http.call_args.args[1].endswith('/Calls/%s/Recordings/%s.json' % (self.leg_sid, self.sid)))
         self.assertTrue(self.webhook.on_recording_status(self.form))
-        self.assertFalse(rec.media_url or rec.recording_widget)
+        self.assertFalse(rec.media_url)
+        self.assertIn('removed at Twilio', rec.recording_widget)
         self.assertTrue(rec.twilio_audio_deleted)
         with self.assertRaises(UserError):
             rec.sync()

@@ -11,7 +11,7 @@ from odoo.exceptions import AccessError, ConcurrencyError, UserError
 from psycopg2.errors import UniqueViolation
 
 from . import s3_utils
-from .twilio_api import account_sid, request, require_admin, valid_sid
+from .twilio_api import account_sid, region, request, require_admin, valid_sid
 
 
 def recording_location(env, url):
@@ -135,6 +135,24 @@ class Recording(models.Model):
                 return True
             raise
         return deleted is True
+
+    def _removed_at_carrier(self):
+        """A 404 for the audio alone can come from another account or region, so the recording is looked up."""
+        self.ensure_one()
+        if (not self._twilio_owns_recording() or not valid_sid(self.sid, 'RE')
+                or self.twilio_account_sid != account_sid(self.env)
+                or self.twilio_audio_region and self.twilio_audio_region != region(self.env)):
+            return super()._removed_at_carrier()
+        try:
+            return self.env['connect.settings'].sudo().get_client().recordings(self.sid).fetch().status == 'deleted'
+        except TwilioRestException as error:
+            if error.status == 404:
+                return True
+            raise
+
+    def _note_removed_at_carrier(self):
+        if self.exists():
+            self._twilio_mark_deleted()
 
     def sync(self):
         require_admin(self)

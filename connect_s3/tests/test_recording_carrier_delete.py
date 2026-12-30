@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 from botocore.exceptions import ClientError
 
+from odoo.addons.connect.models.media_fetch import MediaGoneError
 from odoo.tests import TransactionCase, tagged
 
 AUDIO = b'RIFF\x24\x00\x00\x00WAVEfmt s3-archived-audio'
@@ -98,6 +99,22 @@ class TestS3CarrierDelete(TransactionCase):
         self.assertEqual(self.deleted, [])
         self.assertFalse(rec.provider_deleted_at)
         self.assertTrue(rec.provider_delete_error)
+
+    def test_audio_the_carrier_removed_leaves_the_storage_queue(self):
+        Recording = type(self.env['connect.recording'])
+        for removed in (False, True):
+            rec = self._recording()
+            with patch.object(Recording, '_fetch_media_to', side_effect=MediaGoneError('gone')), \
+                    patch.object(Recording, '_removed_at_carrier', return_value=removed):
+                rec.with_context(connect_storage_write=True).recording_attachment = False
+                if removed:
+                    rec._cron_store_recordings()
+                else:
+                    with self.assertLogs('odoo.addons.connect_s3.models.recording', 'ERROR'):
+                        rec._cron_store_recordings()
+            self.assertEqual(rec.storage_pending, not removed)
+            self.assertEqual(bool(rec.storage_error), not removed)
+            rec.unlink()
 
     def test_failed_upload_never_queues_a_delete(self):
         rec = self._recording()

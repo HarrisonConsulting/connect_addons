@@ -1,7 +1,7 @@
 /** @odoo-module **/
 
-import {useService} from "@web/core/utils/hooks"
-import {Component, useState, useRef, onWillStart} from "@odoo/owl"
+import {useBus, useService} from "@web/core/utils/hooks"
+import {Component, useState, useRef} from "@odoo/owl"
 import {Dropdown} from "@web/core/dropdown/dropdown"
 import {DropdownItem} from "@web/core/dropdown/dropdown_item"
 
@@ -32,9 +32,7 @@ export class Callouts extends Component {
             loading: false,
         })
 
-        onWillStart(async () => {
-            this.bus.addEventListener('busCalloutsGet', () => this.getCallouts())
-        })
+        useBus(this.bus, 'busCalloutsGet', () => this.getCallouts())
     }
 
     // Callouts

@@ -27,7 +27,7 @@ from ..tools.job import in_job, job_transaction, run_item, write_result
 from .card_guard import (DATA_REMOVED, PAD_AFTER_MS, PAD_BEFORE_MS, WITHHELD, Token,
                          mask_chunks, mask_html, mask_text, merge_intervals, merge_spans, place, scan)
 from .carrier_copy import PROVIDER_DELETE_BATCH, redact_urls
-from .media_fetch import (RECORDING_MAX_BYTES, TransientMediaError, audio_content_type, fetch_trusted_media,
+from .media_fetch import (RECORDING_MAX_BYTES, MediaGoneError, TransientMediaError, audio_content_type, fetch_trusted_media,
                           sniffed_audio_type)
 from .media_html import audio_player, placeholder
 
@@ -57,6 +57,7 @@ MAX_TRANSCRIPTION_ATTEMPTS = 8
 # How long a recording with no call yet waits for the callback that links it.
 SETTLE_WAIT = timedelta(seconds=30)
 
+FETCH_FAILED_NOTE = 'Could not fetch audio to redact: {}'
 UNPLACED_NOTE = 'card data found in text but not placed in audio'
 # A recording whose card check failed is tried again no sooner than this.
 CARD_RETRY_WAIT = timedelta(hours=1)
@@ -350,6 +351,11 @@ class Recording(models.Model):
         now = fields.Datetime.now()
         due, again = self.browse(), self.browse()
         for rec in self:
+            if rec._audio_gone():
+                if rec.redaction_state in ('pending', 'failed'):
+                    rec.with_context(recording_redaction=True).write({
+                        'redaction_state': 'none', 'redaction_next_at': False})
+                continue
             has_spans = bool(rec._redaction_spans())
             if not has_spans and rec._has_unplaced_card_data():
                 if rec.redaction_state != 'failed':
@@ -389,6 +395,9 @@ class Recording(models.Model):
     def _redaction_failed(self, note):
         """Record a failed attempt, and when the cron may try again."""
         self.ensure_one()
+        if self._audio_gone():
+            self._mark_redaction_pending()
+            return
         attempts = self.redaction_attempts + 1
         step = REDACTION_BACKOFF[min(attempts - 1, len(REDACTION_BACKOFF) - 1)]
         next_at = fields.Datetime.now() + step
@@ -413,15 +422,22 @@ class Recording(models.Model):
             if not spans:
                 write_result(self.env, rec._nothing_to_silence)
                 continue
-            redacted, note = rec._silenced_audio(spans, fill)
+            address = rec.media_url
+            try:
+                redacted, note = rec._silenced_audio(spans, fill)
+            except MediaGoneError as error:
+                if rec._removed_at_carrier():
+                    write_result(self.env, rec._note_removed_at_carrier)
+                    continue
+                redacted, note = None, FETCH_FAILED_NOTE.format(error)
             if not redacted:
                 write_result(self.env, lambda: rec._redaction_failed(note))
                 continue
-            if write_result(self.env, lambda: rec._store_silenced_audio(redacted, note)):
+            if write_result(self.env, lambda: rec._store_silenced_audio(redacted, note, address)):
                 rec._refresh_kept_copies()
                 write_result(self.env, lambda: rec._audio_silenced(spans))
 
-    def _store_silenced_audio(self, redacted, note):
+    def _store_silenced_audio(self, redacted, note, address):
         """Returns False when the audio went away while it was silenced."""
         if not self.exists():
             return False
@@ -432,6 +448,7 @@ class Recording(models.Model):
             'recording_attachment': base64.b64encode(redacted),
             'redaction_note': note[:200],
         })
+        self._audio_copied(address)
         return True
 
     def _silence_again(self):
@@ -456,8 +473,10 @@ class Recording(models.Model):
             return None, 'No audio to silence yet'
         try:
             payload = self._read_audio_bytes()
+        except MediaGoneError:
+            raise
         except Exception as error:
-            return None, 'Could not fetch audio to redact: {}'.format(redact_urls(str(error)))
+            return None, FETCH_FAILED_NOTE.format(redact_urls(str(error)))
         if not payload:
             return None, 'No audio to silence yet'
         if not payload.startswith(b'RIFF'):
@@ -1042,6 +1061,11 @@ class Recording(models.Model):
         """(whether a copy of ours is on its way, why the last attempt failed) for the copy we do not hold yet."""
         self.ensure_one()
         return self.provider_delete_pending, self.provider_delete_error or ''
+
+    def _audio_gone(self):
+        """Whether the carrier removed the audio and we hold no copy, so no job has anything left to do."""
+        self.ensure_one()
+        return False
 
     def _audio_copied(self, address):
         """Our copy of the audio read from ADDRESS was just stored, whatever happened at the carrier meanwhile."""

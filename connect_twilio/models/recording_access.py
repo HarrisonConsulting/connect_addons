@@ -16,7 +16,8 @@ from .twilio_api import account_sid, region, reload_form, require_admin, revisio
 _logger = logging.getLogger(__name__)
 
 ADMIN = 'connect.group_admin'
-BLOCKED = ('review', 'encrypted', 'unavailable', 'deleted')
+WITHHELD = ('review', 'encrypted', 'unavailable')
+BLOCKED = (*WITHHELD, 'deleted')
 TRACKS = [('both', 'Both sides'), ('inbound', 'Inbound to Twilio'), ('outbound', 'Outbound from Twilio')]
 
 
@@ -234,8 +235,9 @@ class Recording(models.Model):
         self.ensure_one()
         values = {'twilio_audio_deleted': self.twilio_audio_deleted or fields.Datetime.now()}
         if not self._s3_object() and not self._archive_available():
-            values.update(media_url=False, status='deleted', twilio_audio_state='deleted',
-                          transcription_pending=False, transcription_token=False)
+            values.update(media_url=False, status='deleted', transcription_pending=False, transcription_token=False)
+            if self.twilio_audio_state not in WITHHELD:
+                values['twilio_audio_state'] = 'deleted'
             if (self.twilio_voicemail and self.call.twilio_voicemail_sid == self.sid
                     and not self.call._voicemail_audio_kept()):
                 self.call.voicemail_url = False
@@ -245,17 +247,25 @@ class Recording(models.Model):
     def _audio_copied(self, address):
         """A copy that was under way when the audio was removed at Twilio takes its place."""
         super()._audio_copied(address)
-        if self.twilio_audio_state != 'deleted':
+        if not self._audio_gone():
             return
         self.write({'media_url': address, 'status': 'completed',
                     'twilio_audio_state': 'redacted' if self.twilio_reviewed_at else 'available'})
         if self.twilio_voicemail and self.call.twilio_voicemail_sid == self.sid and not self.call.voicemail_url:
             self.call.voicemail_url = address
+        if self._transcription_wanted() and self._auto_transcribe():
+            self.transcription_pending = True
+
+    def _audio_gone(self):
+        return bool(self.sudo().twilio_audio_deleted) and self.status == 'deleted' or super()._audio_gone()
 
     def _unavailable_note(self):
-        if self.twilio_audio_state == 'deleted':
-            return placeholder(_('This recording was removed at Twilio before Connect had saved a copy.'))
-        return super()._unavailable_note()
+        if not self._audio_gone():
+            return super()._unavailable_note()
+        call = self.call.sudo()
+        if self.twilio_voicemail and call.twilio_voicemail_sid == self.sid and call._voicemail_audio_kept():
+            return placeholder(_('This recording was removed at Twilio. The voicemail plays from the call.'))
+        return placeholder(_('This recording was removed at Twilio before Connect had saved a copy.'))
 
     def _auto_transcribe(self):
         if self.twilio_audio_state and self.env['connect.settings'].sudo().get_param('twilio_batch_mode') == 'expect':
@@ -263,12 +273,8 @@ class Recording(models.Model):
         return self.twilio_audio_state not in BLOCKED and not self.twilio_voicemail and super()._auto_transcribe()
 
     def _takes_audio(self):
-        if self.twilio_audio_state == 'deleted':
-            # Removed while it was read. Audio that was withheld before that stays out.
-            shown = not self.sudo().twilio_audio_key and (
-                not self.sudo().twilio_review_required or self.sudo().twilio_reviewed_at)
-            return bool(super()._takes_audio() and shown)
-        return super()._takes_audio() and self.twilio_audio_state not in BLOCKED
+        # Audio removed at Twilio while it was read is still ours to keep.
+        return super()._takes_audio() and self.twilio_audio_state not in WITHHELD
 
     def _get_media_src(self, proxy_recordings):
         if self.twilio_audio_state in BLOCKED:

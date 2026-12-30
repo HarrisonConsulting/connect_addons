@@ -1,9 +1,13 @@
 """Audio removed at Twilio while Connect still has to archive it."""
 import base64
+import io
+import wave
+from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 import requests
 
+from odoo import fields
 from odoo.addons.connect.compat import binary_content
 from odoo.exceptions import UserError
 from odoo.tests import tagged
@@ -17,6 +21,17 @@ TWILIO_LOG = 'odoo.addons.connect_twilio.models.recording_access'
 CARRIER_LOG = 'odoo.addons.connect.models.carrier_copy'
 
 
+def tone(seconds=4):
+    """A short WAV file that is nowhere silent."""
+    media = io.BytesIO()
+    with wave.open(media, 'wb') as writer:
+        writer.setnchannels(1)
+        writer.setsampwidth(2)
+        writer.setframerate(8000)
+        writer.writeframes(b'\x7f\x7f' * 8000 * seconds)
+    return media.getvalue()
+
+
 @tagged('post_install', '-at_install')
 class TestArchiveQueue(AudioCommon):
 
@@ -28,6 +43,7 @@ class TestArchiveQueue(AudioCommon):
         self.settings.twilio_delete_recordings = True
         self.media = self.startPatcher(patch('requests.get', side_effect=self._answer))
         self.status = 200
+        self.content = AUDIO
         self.during = None
 
     def _answer(self, url, **_options):
@@ -38,9 +54,9 @@ class TestArchiveQueue(AudioCommon):
             during()
         if status is None:
             raise requests.ConnectionError('away')
-        answer = MagicMock(headers={}, status_code=status, content=AUDIO)
+        answer = MagicMock(headers={}, status_code=status, content=self.content)
         answer.__enter__.return_value = answer
-        answer.iter_content.side_effect = lambda *_args, **_kwargs: iter([AUDIO])
+        answer.iter_content.side_effect = lambda *_args, **_kwargs: iter([self.content])
         return answer
 
     def _queued(self, voicemail=False):
@@ -194,6 +210,79 @@ class TestArchiveQueue(AudioCommon):
         self.during = withhold_and_remove
         self._run()
         self._assert_removed(rec)
+
+    def _silence_cron(self, rec):
+        rec.redaction_next_at = fields.Datetime.now()
+        self.records._cron_redact_recordings()
+
+    def _marked(self):
+        """A queued recording with a pause to silence."""
+        rec = self._queued()
+        rec.start_time = fields.Datetime.now()
+        for kind, second in (('pause', 1), ('resume', 2)):
+            self.env['connect.recording.mark'].create({
+                'call': self.call.id, 'channel': self.leg.id, 'kind': kind,
+                'occurred_at': rec.start_time + timedelta(seconds=second)})
+        rec._mark_redaction_pending()
+        self.assertEqual(rec.redaction_state, 'pending')
+        return rec
+
+    def _assert_silencing_over(self, rec):
+        self.assertEqual((rec.redaction_state, rec.redaction_next_at), ('none', False))
+        self._assert_removed(rec)
+        for _run in range(2):
+            self.records._cron_redact_recordings()
+        self.media.assert_not_called()
+        self.assertEqual(rec.redaction_state, 'none')
+
+    def test_a_removal_ends_the_silencing(self):
+        rec = self._marked()
+        self._remove(rec)
+        self._assert_silencing_over(rec)
+        self.env['connect.recording.mark'].create({
+            'call': self.call.id, 'kind': 'stop', 'occurred_at': rec.start_time + timedelta(seconds=3)})
+        self.assertEqual(rec.redaction_state, 'none')
+
+    def test_silencing_finds_the_audio_gone_when_nothing_else_asks(self):
+        rec = self._marked()
+        self.settings.sudo().set_param('delete_provider_recording', False)
+        rec.provider_delete_pending = False
+        self.status = 404
+        self.http.side_effect = [response(self.audio)]
+        self._silence_cron(rec)
+        self.assertEqual(rec.redaction_state, 'failed')
+        self.assertFalse(rec.twilio_audio_deleted)
+        self.http.side_effect = [response(status=404)]
+        self._silence_cron(rec)
+        self._assert_silencing_over(rec)
+
+    def test_a_silencing_that_fails_after_the_removal_is_not_due_again(self):
+        rec = self._marked()
+        self.status = None
+        self.during = lambda: self._remove(rec)
+        self._silence_cron(rec)
+        self.assertEqual((rec.redaction_state, rec.redaction_next_at), ('none', False))
+
+    def test_a_silenced_copy_that_finishes_after_the_removal_plays(self):
+        self.content = tone()
+        rec = self._marked()
+        self.during = lambda: self._remove(rec)
+        self._silence_cron(rec)
+        self.assertEqual((rec.redaction_state, rec.status, rec.twilio_audio_state),
+                         ('silenced', 'completed', 'available'))
+        kept = binary_content(rec.recording_attachment)
+        self.assertTrue(kept.startswith(b'RIFF') and kept != self.content)
+        rec.invalidate_recordset(['recording_widget'])
+        self.assertIn('<audio', rec.with_user(self.owner).recording_widget)
+
+    def test_a_late_copy_is_silenced_afterwards(self):
+        self.content = tone()
+        rec = self._marked()
+        self.during = lambda: self._remove(rec)
+        self._run()
+        self.assertEqual((rec.redaction_state, rec.status), ('pending', 'completed'))
+        self._silence_cron(rec)
+        self.assertEqual(rec.redaction_state, 'silenced')
 
     def test_a_removal_leaves_the_copy_we_hold(self):
         rec = self._queued()

@@ -218,6 +218,13 @@ class TestCallCreationAndStatusTracking(OfflineCallCase):
         call = self.env['connect.call'].browse(call_id)
         self.assertEqual(call.duration, 30)
 
+    def test_a_whatsapp_call_is_told_by_its_caller(self):
+        sid = self._make_test_call().sid
+        self._simulate_webhook(_make_channel_params(
+            account_sid=self.twilio_test_sid, call_sid=sid, status='ringing', caller='whatsapp:+15005550009'))
+        leg = self.env['connect.channel'].search([('sid', '=', sid)])
+        self.assertEqual((leg.call_type, leg.caller), ('whatsapp', '+15005550009'))
+
     def test_direction_fields(self):
         """Incoming DID call sets direction='incoming'; outbound-api sets 'outgoing'."""
         # Incoming

@@ -2,7 +2,6 @@
 """Regression tests for dispatch-surface invariants.
 
 Covers:
-  - btree_gist extension is installed (post_init_hook ran).
   - legacy connect_queue_entry / connect_queue_agent tables are absent
     on a fresh install (the model imports were removed so Odoo's
     _auto_init no longer recreates them).
@@ -19,16 +18,6 @@ from odoo.tests import TransactionCase, tagged
 
 @tagged('post_install', '-at_install')
 class Test171Smes(TransactionCase):
-
-    def test_b1_btree_gist_extension_present(self):
-        """Post_init_hook installs btree_gist; without it, the four
-        EXCLUDE constraints fail at registry constraint-creation."""
-        self.env.cr.execute(
-            "SELECT 1 FROM pg_extension WHERE extname='btree_gist'")
-        self.assertTrue(
-            bool(self.env.cr.fetchone()),
-            'btree_gist extension is required by EXCLUDE constraints; '
-            'post_init_hook should have created it.')
 
     def test_b2_legacy_tables_absent_on_fresh_install(self):
         """Legacy tables must not exist after the model imports were

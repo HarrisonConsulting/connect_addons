@@ -2,12 +2,9 @@
 """connect.agent.activity.log — full activity history.
 
 Pivot-viewable for utilization/adherence/ACW-disposition reports.
-The EXCLUDE constraint enforces the invariant that an agent has at
-most one open log row at a time (ended_at IS NULL); this is the DB-side
-guarantee that complements set_activity()'s advisory lock.
-
-The EXCLUDE constraint requires the btree_gist extension (installed by
-post_init_hook + migration 1.4.0).
+A partial unique index allows an agent one open log row at a time
+(ended_at IS NULL); this is the DB-side guarantee that complements
+set_activity()'s advisory lock.
 """
 
 from odoo import _, api, fields, models

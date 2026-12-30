@@ -343,6 +343,16 @@ class TestOriginateCall(CalloutBattleBase):
                           side_effect=ValueError('no key')), self.assertRaises(OptOutNotSaved):
             self._opt_out(To=campaign.test_to, campaign=str(campaign.id))
 
+    def test_a_key_from_an_unreadable_number_still_counts(self):
+        campaign, contacts = self._test_campaign()
+        contacts[0].phone_number = 'unknown'
+        with self.assertRaises(OptOutNotSaved):
+            self._opt_out(To='anonymous', campaign=str(campaign.id))
+        self.assertFalse(any(contacts.mapped('skip')))
+        campaign.choices.filtered('opt_out').write({'opt_out': False, 'stop': True})
+        self._opt_out(To='anonymous', campaign=str(campaign.id))
+        self.assertEqual(campaign.status, 'done')
+
     def test_a_late_report_of_the_answer_does_not_reopen_an_ended_call(self):
         callout = self._create_campaign()
         contact = self._create_contact(callout, dial_attempts=3)

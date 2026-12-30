@@ -240,12 +240,16 @@ class CallOut(models.Model):
         every campaign that has called the number.
         """
         number, digits = normalize_destination(params.get('To')), params.get('Digits')
-        if not number or not digits:
+        if not digits:
             return
         named = str(params.get('campaign') or '')
         campaign = self.sudo().browse(int(named) if named.isdecimal() else []).exists()
         if campaign._take_stop(digits):
-            campaign.create_log_message('Number {} made a stop choice'.format(number))
+            campaign.create_log_message('Number {} made a stop choice'.format(number or params.get('To')))
+        if not number:
+            if campaign._is_opt_out(digits):
+                raise OptOutNotSaved('An opt-out names no number that can be put on the do-not-call list.')
+            return
         contacts = self.env['connect.callout_contact'].sudo().search(
             [('callout', '=', campaign.id)] if campaign else [('current_attempt', '>', 0)]
         ).filtered(lambda contact: normalize_destination(contact.phone_number) == number)

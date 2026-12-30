@@ -7,6 +7,7 @@ import logging
 from odoo import api, fields, models
 from odoo.addons.connect.models.callout.callout import PromptMissing
 from odoo.addons.connect.models.settings import debug
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 
 from .audio_referrer_mixin import SELECTABLE_AUDIO_STATES
 
@@ -87,7 +88,7 @@ class CallOut(models.Model):
                 if not (played.file or played.filename or (played.rendered_text or '').strip()):
                     raise ValueError('nothing to play')
         except Exception as error:
-            # Not replayed: the sweep may have placed calls already.
+            reraise_if_concurrency_retry(error)
             logger.error('Callout %s: the %s cannot be played (%s)', self.id, what, type(error).__name__)
             raise PromptMissing('The %s cannot be played.' % what) from error
 

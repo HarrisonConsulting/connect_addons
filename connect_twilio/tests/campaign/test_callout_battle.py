@@ -12,13 +12,15 @@ Tests critical callout flows:
 
 from contextlib import contextmanager
 from unittest.mock import patch, MagicMock
+from uuid import uuid4
+from xml.etree import ElementTree
 
 from requests.exceptions import ConnectionError as RequestsConnectionError, ConnectTimeout, ReadTimeout
 from twilio.base.exceptions import TwilioRestException
 from urllib3.exceptions import MaxRetryError, NewConnectionError
 
 from odoo.tests import TransactionCase, tagged
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 from odoo.tools import mute_logger
 
 
@@ -27,6 +29,23 @@ def admit_every_contact(env):
     allowed = {'verdict': 'allow', 'code': '', 'decision_id': 0, 'consent_id': False,
                'request': None, 'disclosure': ''}
     return patch.object(type(env['connect.contact.gate']), '_admit_ai_call', return_value=allowed)
+
+
+def save_steps_in_savepoints(test):
+    """Let a sweep save and drop its steps inside the one transaction of TEST."""
+    Callout = type(test.env['connect.callout'])
+
+    def commit(callout):
+        callout.env.cr.flush()
+        callout.env.cr.execute('SAVEPOINT callout_step')
+
+    def rollback(callout):
+        callout.env.cr.clear()
+        callout.env.cr.execute('ROLLBACK TO SAVEPOINT callout_step')
+
+    test.env.cr.execute('SAVEPOINT callout_step')
+    test.startPatcher(patch.object(Callout, '_commit', commit))
+    test.startPatcher(patch.object(Callout, '_rollback', rollback))
 
 
 def _mock_get_param(key, default=None):
@@ -64,6 +83,10 @@ class CalloutBattleBase(TransactionCase):
             'state': 'reviewed',
         })
 
+    def setUp(self):
+        super().setUp()
+        save_steps_in_savepoints(self)
+
     def _create_campaign(self, **kw):
         vals = {
             'name': 'Battle Campaign',
@@ -91,12 +114,7 @@ class CalloutBattleBase(TransactionCase):
     def _mock_client(self):
         """Create mock Twilio client."""
         client = MagicMock()
-        counter = [0]
-
-        def make_call(**kwargs):
-            counter[0] += 1
-            return MagicMock(sid=f'CA_OUT_{counter[0]:03d}')
-        client.calls.create.side_effect = make_call
+        client.calls.create.side_effect = lambda **kwargs: MagicMock(sid='CA_OUT_' + uuid4().hex)
         return client
 
     @contextmanager
@@ -163,22 +181,68 @@ class TestOriginateCall(CalloutBattleBase):
             self.assertEqual((contact.status, contact.current_attempt), ('failed', 1), error)
             self.assertIn('no route', contact.error_message)
 
-    def test_an_unanswered_request_leaves_the_contact_for_a_person(self):
-        """The call may be up, so nobody is called again until a person decides."""
+    def test_an_unknown_outcome_stops_the_campaign_until_a_person_decides(self):
+        """The call may be up, so nobody is called again by itself, and nobody else is tried."""
         for error in (ReadTimeout('timed out'), RequestsConnectionError('Connection aborted'), ValueError('not JSON'),
                       TwilioRestException(status=500, uri='/test', msg='Server error')):
-            callout = self._create_campaign()
-            contact = self._create_contact(callout, dial_attempts=5)
-            self._place(contact, error)
-            self.assertEqual((contact.status, callout.unconfirmed_count), ('unconfirmed', 1), error)
-            with self._mock_all() as client:
+            with self.subTest(error=error), self._mock_all() as client:
+                callout = self._create_campaign(max_concurrent_calls=3)
+                contact, second = [
+                    self._create_contact(callout, phone_number='+1555999000%d' % i, dial_attempts=1) for i in (1, 2)]
+                answers = client.calls.create.side_effect
+                client.calls.create.side_effect = error
+                with mute_logger('odoo.addons.connect_twilio.models.campaign_carrier'):
+                    callout.run()
+                self.assertEqual((contact.status, contact.in_call, callout.unconfirmed_count), ('unconfirmed', False, 1))
+                self.assertEqual((second.status, second.current_attempt), ('queued', 0))
+                self.assertEqual(callout.status, 'paused')
+                self.assertIn('did not say', callout.pause_reason)
+                client.calls.create.side_effect = answers
                 callout.run()
-                client.calls.create.assert_not_called()
-                self.assertEqual(callout.status, 'done')
+                self._report(second, 'completed')
+                self.assertEqual((self._dialled(client), callout.status), (['15559990001', '15559990002'], 'done'))
                 contact.action_call_again()
                 self.assertEqual((callout.unconfirmed_count, callout.status), (0, 'paused'))
                 callout.run()
-                client.calls.create.assert_called_once()
+                self._report(contact, 'completed')
+                self.assertEqual(self._dialled(client), ['15559990001', '15559990002', '15559990001'])
+                self.assertEqual((contact.current_attempt, callout.status), (1, 'done'))
+
+    def _dialled(self, client):
+        return [call.kwargs['to'].lstrip('+') for call in client.calls.create.call_args_list]
+
+    def _report(self, contact, status):
+        self.env['connect.callout'].on_callout_status({'CallSid': contact.call_sid, 'CallStatus': status})
+
+    def _silence(self, contact):
+        self.env.flush_all()
+        self.env.cr.execute("UPDATE connect_callout_contact SET write_date = write_date - interval '1 hour' "
+                            "WHERE id = %s", [contact.id])
+        contact.invalidate_recordset()
+
+    def test_a_contact_being_called_is_not_released(self):
+        callout = self._create_campaign(status='running')
+        contact = self._create_contact(callout)
+        contact._reserve('ref')
+        with self.assertRaises(UserError):
+            contact.action_call_again()
+        self._silence(contact)
+        contact.action_call_again()
+        self.assertEqual((contact.status, contact.current_attempt, contact.in_call), ('queued', 0, False))
+
+    def test_a_call_cut_off_while_it_was_placed_frees_its_line_and_is_for_a_person(self):
+        callout = self._create_campaign(status='running', max_concurrent_calls=1)
+        contact = self._create_contact(callout)
+        contact._reserve('ref')
+        with self._mock_all() as client:
+            callout.run()
+            self.assertTrue(contact.in_call)
+            self._silence(contact)
+            callout.run()
+            self.assertEqual((contact.status, contact.in_call, callout.status), ('unconfirmed', False, 'paused'))
+            self.assertIn('cut off', callout.pause_reason)
+            callout.run()
+            client.calls.create.assert_not_called()
 
     def _unconfirmed(self, **values):
         contact = self._create_contact(self._create_campaign(
@@ -186,30 +250,47 @@ class TestOriginateCall(CalloutBattleBase):
         self._place(contact, ReadTimeout('timed out'))
         return contact
 
-    def test_a_report_confirms_the_one_call_it_can_belong_to(self):
-        contact = self._unconfirmed()
-        report = {'CallSid': 'CA_LATE_1', 'To': contact.phone_number, 'CallStatus': 'completed'}
+    def test_a_report_settles_the_attempt_it_names(self):
+        contact, other = self._unconfirmed(), self._unconfirmed()
+        report = {'CallSid': 'CA_LATE_1', 'To': contact.phone_number, 'CallStatus': 'completed',
+                  'campaign': str(contact.callout.id), 'attempt': contact.attempt_ref}
         with self._mock_all():
             self.env['connect.callout'].on_callout_status(report)
         self.assertEqual((contact.status, contact.call_sid, contact.in_call), ('completed', 'CA_LATE_1', False))
+        self.assertEqual((other.status, other.call_sid), ('unconfirmed', False))
 
-    def test_a_report_that_fits_two_calls_is_left_for_a_person(self):
-        contacts = self._unconfirmed() + self._unconfirmed()
-        report = {'CallSid': 'CA_LATE_2', 'To': contacts[0].phone_number, 'CallStatus': 'completed'}
-        with self._mock_all(), mute_logger('odoo.addons.connect_twilio.models.campaign_carrier'):
-            self.env['connect.callout'].on_callout_status(report)
-        self.assertEqual(contacts.mapped('status'), ['unconfirmed', 'unconfirmed'])
-        self.assertFalse(any(contacts.mapped('call_sid')))
+    def test_a_report_of_an_earlier_attempt_changes_nothing(self):
+        contact = self._unconfirmed(dial_attempts=5)
+        earlier = {'CallSid': 'CA_LATE_2', 'To': contact.phone_number, 'CallStatus': 'completed',
+                   'campaign': str(contact.callout.id), 'attempt': contact.attempt_ref}
+        contact.action_call_again()
+        self._place(contact, ReadTimeout('timed out'))
+        for report in (earlier, {**earlier, 'attempt': ''}):
+            with self._mock_all(), mute_logger('odoo.addons.connect_twilio.models.campaign_carrier'):
+                self.env['connect.callout'].on_callout_status(report)
+            self.assertEqual((contact.status, contact.call_sid, contact.in_call), ('unconfirmed', False, False))
 
-    def test_an_opt_out_from_an_unconfirmed_call_counts_for_every_match(self):
-        contacts = self._unconfirmed() + self._unconfirmed()
+    def _opt_out(self, **params):
+        """The do-not-call rows a pressed 9 adds, on a call no contact stands for."""
         Revocation = self.env['connect.contact.revocation'].sudo()
-        listed = Revocation.search_count([('kind', '=', 'do_not_call')])
+        before = Revocation.search([])
         with self._mock_all(), mute_logger('odoo.addons.connect_twilio.models.campaign_carrier'):
-            self.env['connect.callout'].on_callout_action(
-                {'CallSid': 'CA_LATE_3', 'To': contacts[0].phone_number, 'Digits': '9'})
-        self.assertEqual(contacts.mapped('skip'), [True, True])
-        self.assertEqual(Revocation.search_count([('kind', '=', 'do_not_call')]), listed + 2)
+            self.env['connect.callout'].on_callout_action({'CallSid': 'CA_LATE_3', 'Digits': '9', **params})
+        return (Revocation.search([]) - before).filtered(lambda row: row.kind == 'do_not_call')
+
+    def test_an_opt_out_that_names_no_call_counts_for_every_campaign_that_called(self):
+        contacts = self._unconfirmed() + self._unconfirmed()
+        uncalled = self._create_contact(contacts[0].callout)
+        rows = self._opt_out(To=contacts[0].phone_number)
+        self.assertEqual((contacts.mapped('skip'), uncalled.skip, len(rows)), ([True, True], False, 2))
+
+    def test_an_opt_out_is_kept_when_its_contact_is_gone(self):
+        contact, other = self._unconfirmed(), self._unconfirmed()
+        campaign, number = contact.callout, contact.phone_number
+        contact.unlink()
+        self.assertFalse(self._opt_out(To=number, campaign=str(campaign.id), attempt='gone', Digits='8'))
+        self.assertEqual(len(self._opt_out(To=number, campaign=str(campaign.id), attempt='gone')), 1)
+        self.assertFalse(other.skip)
 
     def test_a_late_report_of_the_answer_does_not_reopen_an_ended_call(self):
         callout = self._create_campaign()
@@ -286,7 +367,9 @@ class TestOriginateCall(CalloutBattleBase):
         with self._mock_all() as client:
             callout.originate_call(contact)
         kwargs = client.calls.create.call_args.kwargs
-        self.assertIn('calloutstatus', kwargs['status_callback'])
+        self.assertIn('calloutstatus?campaign=%s&attempt=%s#' % (callout.id, contact.attempt_ref), kwargs['status_callback'])
+        action = ElementTree.fromstring(str(kwargs['twiml'])).find('Gather').get('action')
+        self.assertIn('calloutaction?campaign=%s&attempt=%s#' % (callout.id, contact.attempt_ref), action)
         self.assertEqual(kwargs['status_callback_method'], 'POST')
 
     def test_dial_timeout_passed_to_twilio(self):
@@ -829,13 +912,13 @@ class TestContactSelection(CalloutBattleBase):
         # A free slot, so the sweep actually reaches the no-contact branch and
         # the in-flight guard is what decides — with a cap of 1 the loop would
         # not run at all and the assertion below would prove nothing.
-        callout = self._create_campaign(max_concurrent_calls=2)
+        callout = self._create_campaign(status='running', max_concurrent_calls=2)
         in_flight = self._create_contact(callout, phone_number='+15559990003')
         in_flight.write({'call_sid': 'CAtest_in_flight', 'status': 'ringing', 'in_call': True})
 
         # Nothing dialable, but a call is still running: not done.
         callout._dial_up_to_cap()
-        self.assertEqual(callout.status, 'draft')
+        self.assertEqual(callout.status, 'running')
 
         # That call resolves and the campaign has nothing left to do.
         in_flight.write({'status': 'completed', 'in_call': False})

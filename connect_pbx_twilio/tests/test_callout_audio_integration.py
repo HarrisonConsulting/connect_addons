@@ -8,13 +8,14 @@ from contextlib import contextmanager
 from itertools import count
 from unittest.mock import patch, MagicMock
 
+from psycopg2.errors import UndefinedTable
 from twilio.twiml.voice_response import VoiceResponse
 
 from odoo.tests import TransactionCase, tagged
 from odoo.tools import file_path, mute_logger
 
 from odoo.addons.connect_pbx.models.audio import UtteranceConflict
-from odoo.addons.connect_twilio.tests.campaign.test_callout_battle import admit_every_contact
+from odoo.addons.connect_twilio.tests.campaign.test_callout_battle import admit_every_contact, save_steps_in_savepoints
 
 SIDS = count(1)
 
@@ -50,6 +51,10 @@ class TestCalloutAudioIntegration(TransactionCase):
             'static_text': 'Thanks',
             'state': 'reviewed',
         })
+
+    def setUp(self):
+        super().setUp()
+        save_steps_in_savepoints(self)
 
     def _make_campaign(self, **kw):
         vals = {
@@ -124,14 +129,14 @@ class TestCalloutAudioIntegration(TransactionCase):
         return ['+' + call.kwargs['to'] for call in client.calls.create.call_args_list]
 
     @contextmanager
-    def _unplayable(self, *audios, after=0):
-        """AUDIOS do not play once they have played AFTER times: another call is storing them."""
+    def _unplayable(self, *audios, after=0, error=ValueError('the file is gone')):
+        """AUDIOS do not play once they have played AFTER times."""
         play, left = type(self.env['connect.audio']).play_on, [after]
 
         def play_on(this, response, **kw):
             if this in audios:
                 if not left[0]:
-                    raise UtteranceConflict('stored meanwhile')
+                    raise error
                 left[0] -= 1
             return play(this, response, **kw)
 
@@ -287,23 +292,33 @@ class TestCalloutAudioIntegration(TransactionCase):
 
         with self._mock_twilio() as client:
             with patch.object(Callout, 'originate_call', originate_call), \
-                    mute_logger('odoo.sql_db', 'odoo.addons.connect.models.callout.callout'):
-                campaign.run()
+                    mute_logger('odoo.sql_db'):
+                try:
+                    campaign.run()
+                except UndefinedTable:
+                    pass
             self.assertTrue(first.in_call and first.call_sid)
+            self.assertEqual((campaign.status, second.current_attempt), ('paused', 0))
+            self.assertIn('could not go on', campaign.pause_reason)
+            campaign.run()
             self._report(first, 'completed')
             self.assertEqual(self._dialled(client), [first.phone_number, second.phone_number])
 
-    def test_a_recording_without_a_text_that_is_being_stored_holds_the_contact(self):
+    def test_a_recording_that_other_calls_keep_storing_pauses_the_campaign(self):
         recorded = self.env['connect.audio'].create({
             'name': 'Recorded', 'source': 'external_url', 'static_url': 'https://media.example.com/a.mp3',
             'state': 'reviewed'})
         self.assertFalse(recorded.static_text)
         campaign = self._make_campaign(message_audio_id=recorded.id)
         contact = self._contacts(campaign, 1)
-        with self._mock_twilio() as client, self._unplayable(recorded):
+        with self._mock_twilio() as client, self._unplayable(recorded, error=UtteranceConflict('stored meanwhile')), \
+                patch('odoo.addons.connect.models.callout.callout.time.sleep') as waited, \
+                mute_logger('odoo.addons.connect.models.callout.callout'):
             campaign.run()
         client.calls.create.assert_not_called()
+        self.assertGreater(waited.call_count, 1)
         self.assertEqual((contact.status, contact.current_attempt, campaign.status), ('queued', 0, 'paused'))
+        self.assertIn('Other work', campaign.pause_reason)
 
     def test_a_call_that_ended_without_a_report_frees_its_line(self):
         campaign = self._make_campaign(max_concurrent_calls=1)

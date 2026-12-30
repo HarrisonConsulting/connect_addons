@@ -3,6 +3,8 @@
 from unittest.mock import patch, MagicMock
 from odoo.tests import TransactionCase, tagged
 
+from .test_callout_battle import save_steps_in_savepoints
+
 
 @tagged('post_install', '-at_install')
 class TestCallout(TransactionCase):
@@ -51,6 +53,10 @@ class TestCallout(TransactionCase):
             'phone_number': '+15559990002',
             'dial_attempts': 1,
         })
+
+    def setUp(self):
+        super().setUp()
+        save_steps_in_savepoints(self)
 
     def test_campaign_creation_defaults(self):
         """Test that a callout campaign is created with correct defaults."""

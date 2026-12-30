@@ -5,8 +5,8 @@ reaches them, and the status and keypress callbacks."""
 import json
 import logging
 import traceback
-from datetime import timedelta
-from urllib.parse import urljoin
+from urllib.parse import urlencode, urljoin
+from uuid import uuid4
 from xml.etree import ElementTree
 
 from requests.exceptions import ConnectionError as RequestsConnectionError, ConnectTimeout
@@ -14,9 +14,9 @@ from twilio.base.exceptions import TwilioRestException
 from twilio.twiml.voice_response import Gather, VoiceResponse
 from urllib3.exceptions import NewConnectionError
 
-from odoo import api, fields, models
+from odoo import _, api, fields, models
 
-from odoo.addons.connect.models.callout.callout import UNCONFIRMED, PromptMissing
+from odoo.addons.connect.models.callout.callout import PromptMissing
 from odoo.addons.connect.models.settings import strip_number, debug
 from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 from odoo.addons.connect.tools.contact_contract import ContactRefused
@@ -28,8 +28,6 @@ logger = logging.getLogger(__name__)
 ENDED = ('busy', 'completed', 'no-answer', 'failed', 'canceled')
 # What the call came to before it ended, kept over how it ended.
 KEPT = ('not-validated', 'blocked')
-# A call without a report for this long is looked up at Twilio.
-SILENCE = timedelta(minutes=5)
 
 
 def not_placed(error):
@@ -93,11 +91,8 @@ class CallOut(models.Model):
         response = VoiceResponse()
         self._twilio_preamble(response)
         if self.gather_input:
-            get_param = self.env['connect.settings'].sudo().get_param
-            gather_action_url = urljoin(
-                get_param('api_url'), 'twilio/webhook/calloutaction')
             gather = Gather(
-                action=gather_action_url,
+                action=self._twilio_callback_url('calloutaction', self.env.context.get('callout_attempt')),
                 method='POST',
                 numDigits=str(self.gather_digits),
                 input=self.gather_input_type,
@@ -113,33 +108,40 @@ class CallOut(models.Model):
             response.hangup()
         return response
 
+    def _twilio_callback_url(self, route, attempt_ref=None):
+        """Where Twilio sends ROUTE's requests for one attempt to call a contact.
+
+        The address names the campaign and the attempt, so a request finds its
+        contact before the call's reference is saved and never finds another
+        attempt's. One that could not be taken is sent again.
+        """
+        url = urljoin(self.env['connect.settings'].sudo().get_param('api_url'), 'twilio/webhook/' + route)
+        if attempt_ref:
+            url += '?' + urlencode({'campaign': self.id, 'attempt': attempt_ref})
+        return url + '#' + RETRY.lstrip('&')
+
     def _twilio_originate_call(self, contact):
         self.ensure_one()
         self._ensure_prompts_cached()
         number = strip_number(contact.phone_number)
         client = self.env['connect.settings'].get_client()
-        get_param = self.env['connect.settings'].sudo().get_param
         callerId = self.outgoing_callerid.number or self.caller_id_number or self.env['connect.twilio.outgoing_callerid'].search(
             [('is_default', '=', True)], limit=1).number
         if not callerId:
-            self.sudo().create_log_message(
-                'Callout CallerID number not set / Default CallerID number not set.')
-            return False
-        api_url = get_param('api_url')
-        # A report that could not be taken is sent again: without it the contact keeps its line.
-        status_url = urljoin(api_url, 'twilio/webhook/calloutstatus') + '#' + RETRY.lstrip('&')
+            return self._hold_contact(
+                contact, number, 'The campaign has no caller ID number, and there is no default one.')
+        attempt_ref = uuid4().hex
         # Check if it has a test number.
         if self.test_to:
             number = self.test_to
         try:
-            twiml = self.render()
+            twiml = self.with_context(callout_attempt=attempt_ref).render()
             ElementTree.fromstring(str(twiml))
         except PromptMissing as missing:
             return self._hold_contact(contact, number, str(missing))
         except ElementTree.ParseError:
             return self._hold_contact(contact, number, 'A text of the call contains a character that cannot be spoken.')
         gate = self.env['connect.contact.gate']
-        asked = False
         try:
             with gate._ai_call_admission(
                     number, partner=contact.partner or None, res_model='connect.callout',
@@ -147,39 +149,52 @@ class CallOut(models.Model):
                     origin_key='connect_callout', raising=False) as decision:
                 if decision['verdict'] != 'allow':
                     return self._block_contact(contact, number, decision)
-                asked = True
-                call = client.calls.create(
+                contact._reserve(attempt_ref)
+                return self._twilio_place_call(
+                    client, contact, attempt_ref,
                     timeout=self.dial_timeout,
                     twiml=twiml,
                     to=number,
                     from_=callerId,
-                    status_callback=status_url,
+                    status_callback=self._twilio_callback_url('calloutstatus', attempt_ref),
                     # record=record, recording_channels='dual',
                     status_callback_event=['answered', 'completed'],
                     status_callback_method='POST'
                 )
         except ContactRefused as refused:
             return self._block_contact(contact, number, refused.decision)
+
+    def _twilio_place_call(self, client, contact, attempt_ref, **call_values):
+        """Ask Twilio for the call of a reserved contact and save what came of it."""
+        number = call_values['to']
+        try:
+            call = client.calls.create(**call_values)
+        except ContactRefused as refused:
+            # The gate stopped the request on its way out, so the attempt does not count.
+            contact._settle(
+                attempt_ref, in_call=False, status='blocked', current_attempt=contact.current_attempt - 1)
+            return self._block_contact(contact, number, refused.decision)
         except Exception as error:
-            # Not replayed once Twilio was asked: starting over could dial the person again.
-            if not asked:
-                raise
+            # Not replayed: the reservation is saved, and Twilio may have placed the call.
             reason = (getattr(error, 'msg', '') or str(error))[:255]
             if not_placed(error):
                 error_msg = 'Twilio did not place the call to {}: {}'.format(number, reason)
-                contact._attempted(status='failed', error_message=reason, call_sid=False)
+                contact._settle(attempt_ref, in_call=False, status='failed', error_message=reason)
             else:
                 error_msg = 'Twilio did not say whether it placed the call to {}: {}'.format(number, reason)
-                contact._attempted(status=UNCONFIRMED, error_message=reason, call_sid=False)
+                contact._settle(
+                    attempt_ref, in_call=False, error_message=reason,
+                    stop_reason=_('The carrier did not say whether it placed a call. '
+                                  'Check the contact marked unconfirmed.'))
             logger.error(error_msg)
             self.sudo().create_log_message(error_msg)
             return False
-        contact._attempted(call_sid=call.sid, in_call=True, status='queued', error_message=False)
+        contact._settle(attempt_ref, call_sid=call.sid, status='queued', error_message=False)
+        return True
 
     def _refresh_lost_calls(self):
         super()._refresh_lost_calls()
-        silent = self._in_flight_contacts().filtered(
-            lambda contact: contact.write_date < fields.Datetime.now() - SILENCE)
+        silent = self._in_flight_contacts().filtered(lambda contact: contact.call_sid and contact._is_silent())
         if not silent or self._carrier_provider() != 'twilio':
             return
         client = self.env['connect.settings'].get_client()
@@ -197,40 +212,42 @@ class CallOut(models.Model):
                 contact._end_call(status)
 
     @api.model
-    def _await_sweeps(self):
-        """Wait for the sweeps that are dialling now.
-
-        Twilio can report a call before the sweep that placed it has committed
-        its reference. The database refuses this once such a sweep commits, and
-        the report starts over and finds the contact.
-        """
-        self.env.cr.execute(
-            "SELECT id FROM connect_callout WHERE status NOT IN ('done', 'cancelled') FOR SHARE")
-
-    @api.model
     def _called_contact(self, params):
-        """The contact of the call Twilio reports on, waiting for the call to be saved.
+        """The contact of the call Twilio reports on.
 
-        A call whose placing was never confirmed has no reference here. When
-        the number called leaves one contact only, the report confirms its call.
+        A request can come before the call's reference is saved, or for a call
+        Twilio never confirmed. It then names the attempt, and settles it.
         """
         Contact = self.env['connect.callout_contact'].sudo()
-        contact = Contact.search([('call_sid', '=', params.get('CallSid'))])
-        if contact or not params.get('CallSid'):
-            return contact
-        self._await_sweeps()
-        contact = self._unconfirmed_contacts(params)
-        if len(contact) != 1:
+        if not params.get('CallSid'):
             return Contact
+        contact = Contact.search([('call_sid', '=', params['CallSid'])])
+        if contact or not params.get('attempt'):
+            return contact
+        contact = Contact.search([('attempt_ref', '=', params['attempt']), ('call_sid', '=', False)])
         contact.write({'call_sid': params['CallSid'], 'in_call': True, 'status': 'queued', 'error_message': False})
         return contact
 
     @api.model
-    def _unconfirmed_contacts(self, params):
-        """Contacts the call Twilio reports on may belong to, by the number called."""
-        called = strip_number(params.get('To') or '')
-        return self.env['connect.callout_contact'].sudo().search([('status', '=', UNCONFIRMED)]).filtered(
-            lambda contact: called and strip_number(contact.callout.test_to or contact.phone_number) == called)
+    def _take_unmatched_opt_out(self, params):
+        """Keep the opt-out of a call no contact stands for, by the number called.
+
+        The request names its campaign. Without that, the choice counts for
+        every campaign that has called the number.
+        """
+        number, digits = strip_number(params.get('To') or ''), params.get('Digits')
+        if not number or not digits:
+            return
+        named = str(params.get('campaign') or '')
+        campaign = self.sudo().browse(int(named) if named.isdecimal() else []).exists()
+        contacts = self.env['connect.callout_contact'].sudo().search(
+            [('callout', '=', campaign.id)] if campaign else [('current_attempt', '>', 0)]
+        ).filtered(lambda contact: strip_number(contact.callout.test_to or contact.phone_number) == number)
+        for contact in contacts:
+            self._take_opt_out(contact, digits)
+        if campaign and not contacts and digits in campaign.choices.filtered('opt_out').mapped('choice_digits'):
+            self.env['connect.contact.revocation'].sudo()._record_do_not_call(
+                campaign._ai_company(), params['To'], 'connect_callout')
 
     @api.model
     def _take_opt_out(self, contact, digits):
@@ -248,7 +265,6 @@ class CallOut(models.Model):
     @api.private
     @api.model
     def on_callout_status(self, params):
-        placed = 0
         try:
             debug(self, 'On callout status: %s' % json.dumps(params, indent=2))
             contact = self._called_contact(params)
@@ -286,19 +302,13 @@ class CallOut(models.Model):
                 'Number: {} CallStatus: {}'.format(
                     contact.phone_number, params.get('CallStatus'))
             )
-            # Check if we have more contacts to dial. A slot just freed up —
-            # refill up to max_concurrent_calls. When this is the last in-flight
-            # call and no queued contacts remain, _dial_up_to_cap marks the
-            # campaign done.
-            if params.get('CallStatus') in ENDED:
-                if callout.status == 'running':
-                    placed = callout._dial_up_to_cap()
+            # A line is free again.
+            if params.get('CallStatus') in ENDED and callout.status == 'running':
+                callout._dial_up_to_cap()
             self.env['connect.settings'].connect_reload_view('connect.callout')
             return True
         except Exception as error:
-            # Not replayed: once a call was placed, starting over would dial it again.
-            if not placed:
-                reraise_if_concurrency_retry(error)
+            reraise_if_concurrency_retry(error)
             logger.error(
                 'on_callout_status failed for CallSid=%s\n%s',
                 params.get('CallSid'), traceback.format_exc())
@@ -310,9 +320,7 @@ class CallOut(models.Model):
         debug(self, 'On callout action: %s' % json.dumps(params, indent=2))
         contact = self._called_contact(params)
         if not contact:
-            # Which contact this is stays open, but an opt-out counts for each of them.
-            for unconfirmed in self._unconfirmed_contacts(params):
-                self._take_opt_out(unconfirmed, params.get('Digits'))
+            self._take_unmatched_opt_out(params)
             logger.error('Cannot find contact by call sid: %s', params.get('CallSid'))
             response = VoiceResponse()
             self._twilio_system_message(response, 'error.no_contact')

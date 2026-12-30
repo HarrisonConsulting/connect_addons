@@ -544,7 +544,8 @@ class Audio(models.Model):
         """Queue a deferred _refresh_references via queue_job. Falls back to
         inline refresh when queue_job is not installed — same outcome, just
         synchronous. Errors are swallowed with a warning so a bookkeeping
-        miss never rolls back a caller's actual save."""
+        miss never rolls back a caller's actual save. A write conflict is
+        raised: the transaction is lost, and the caller starts over."""
         if not self:
             return
         try:
@@ -554,6 +555,7 @@ class Audio(models.Model):
             else:
                 self._refresh_references()
         except Exception as e:
+            reraise_if_concurrency_retry(e)
             logger.warning(
                 'Audio reference refresh dispatch failed for %s: %s',
                 self.ids, e)

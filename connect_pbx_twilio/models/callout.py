@@ -6,6 +6,7 @@ import logging
 from odoo import models
 
 from odoo.addons.connect.models.callout.callout import PromptMissing
+from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +22,7 @@ class CallOut(models.Model):
         try:
             Audio.play_ai_disclosure(response, self._ai_company(), speak=False)
         except Exception as error:
-            # Not replayed: the sweep may have placed calls already.
+            reraise_if_concurrency_retry(error)
             logger.error('Callout %s: the AI disclosure cannot be played (%s)', self.id, type(error).__name__)
             raise PromptMissing('The AI disclosure cannot be played.') from error
         self._play_owed(Audio.resolve_qa_recording_notice(), response, 'recording notice')

@@ -48,7 +48,7 @@
                          invisible="status != 'paused' or not pause_reason">
                         <strong>This campaign paused itself.</strong>
                         <field name="pause_reason" nolabel="1" class="oe_inline ms-1"/>
-                        Select Run to call the contacts still due.
+                        Select Run to call the contacts still due and everyone who has attempts left.
                     </div>
                     <div class="alert alert-warning" role="alert" invisible="not unconfirmed_count">
                         <strong><field name="unconfirmed_count" nolabel="1" class="oe_inline"/> contacts need checking.</strong>
@@ -57,7 +57,7 @@
                     </div>
                     <div class="text-muted" invisible="status != 'running'">
                         If the campaign stops calling, select Pause and then Run. It checks the calls that did not
-                        report their end and goes on.
+                        report their end and goes on. Run also calls again everyone who has attempts left.
                     </div>
                     <div class="oe_title">
                         <h1>

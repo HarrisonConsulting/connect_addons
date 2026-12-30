@@ -1,16 +1,25 @@
 # -*- coding: utf-8 -*-
 
 import logging
+import random
+import time
 import traceback
+from datetime import timedelta
+
+from psycopg2.extensions import TRANSACTION_STATUS_INERROR
+
 from odoo import _, api, fields, models
-from odoo.exceptions import MissingError, AccessError
-from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
+from odoo.exceptions import AccessError, MissingError, UserError
+from odoo.service.model import MAX_TRIES_ON_CONCURRENCY_FAILURE
+from odoo.addons.connect.tools.concurrency import is_concurrency_error, reraise_if_concurrency_retry
 from odoo.addons.connect.tools.contact_contract import CATEGORIES
 
 logger = logging.getLogger(__name__)
 
 # The carrier did not say whether it placed the call; a person decides what comes next.
 UNCONFIRMED = 'unconfirmed'
+# A call without a report for this long is looked up.
+SILENCE = timedelta(minutes=5)
 
 
 class CalloutLog(models.Model):
@@ -55,6 +64,9 @@ class CalloutContact(models.Model):
     phone_number = fields.Char(required=True, help="The E.164-formatted target telephone number for outbound dialing.")
     status = fields.Char(default='queued', required=True, help="The real-time status tracking of the dial progress (e.g., queued, ringing, completed, failed, or blocked when the contact gate refused the call).")
     call_sid = fields.Char(readonly=True, help="The carrier's reference for this call leg.")
+    attempt_ref = fields.Char(
+        readonly=True, copy=False, index='btree_not_null',
+        help="Names the last attempt to call this contact in the carrier's reports of it.")
     in_call = fields.Boolean(
         readonly=True, copy=False,
         help="The carrier has a call to this contact that has not ended. The contact holds a line "
@@ -85,15 +97,62 @@ class CalloutContact(models.Model):
         for rec in self:
             rec.done_status = rec.status in DONE_STATUSES
 
-    def _attempted(self, **values):
-        """Count one attempt to call the contact, with what came of it."""
+    def _is_silent(self):
+        """Whether nothing was heard of the call for so long that it needs looking up."""
         self.ensure_one()
-        self.write({'current_attempt': self.current_attempt + 1, 'waits_for_run': True, **values})
+        return self.write_date < fields.Datetime.now() - SILENCE
+
+    def _reserve(self, attempt_ref):
+        """Save that the contact is being called, before the carrier is asked.
+
+        Whatever happens from here on, the contact is not due again by itself:
+        it stays unconfirmed until the outcome is saved.
+        """
+        self.ensure_one()
+        self.write({
+            'attempt_ref': attempt_ref,
+            'call_sid': False,
+            'in_call': True,
+            'status': UNCONFIRMED,
+            'error_message': _('The outcome of the call was not saved.'),
+            'current_attempt': self.current_attempt + 1,
+            'waits_for_run': True,
+        })
+        self.callout._commit()
+
+    def _settle(self, attempt_ref, stop_reason=None, **values):
+        """Save what came of a reserved call, and pause the campaign when STOP_REASON is given.
+
+        A report of the call may have come first; it knows more and is kept.
+        Never raises: an outcome that cannot be saved leaves the contact unconfirmed.
+        """
+        self.ensure_one()
+
+        def save():
+            self.env.cr.execute('SELECT id FROM connect_callout_contact WHERE id = %s FOR UPDATE', [self.id])
+            self.invalidate_recordset()
+            if self.attempt_ref != attempt_ref or self.call_sid or self.status != UNCONFIRMED:
+                return
+            self.write(values)
+            if stop_reason:
+                self.callout._pause_run(stop_reason)
+
+        try:
+            self.callout._saved(save)
+        except Exception as error:
+            # Not replayed: the carrier was asked, and the reservation is saved.
+            logger.error('Callout %s: the outcome of a call could not be saved (%s)',
+                         self.callout.id, type(error).__name__, exc_info=True)
 
     def action_call_again(self):
-        """A person has checked that the unconfirmed call may be placed again."""
+        """A person has checked that the unconfirmed call was not placed, so the attempt does not count."""
         contacts = self.filtered(lambda contact: contact.status == UNCONFIRMED)
-        contacts.write({'status': 'queued', 'error_message': False, 'waits_for_run': False})
+        if contacts.filtered(lambda contact: contact.in_call and not contact._is_silent()):
+            raise UserError(_('This contact is being called now. Try again in a few minutes.'))
+        for contact in contacts:
+            contact.write({
+                'status': 'queued', 'error_message': False, 'waits_for_run': False, 'in_call': False,
+                'current_attempt': max(contact.current_attempt - 1, 0)})
         # Run is offered on a paused campaign, not on a finished one.
         contacts.callout.filtered(lambda callout: callout.status == 'done').write({
             'status': 'paused', 'pause_reason': _('A contact was released to be called again.')})
@@ -233,54 +292,95 @@ class CallOut(models.Model):
             self.sudo().create_log_message('No more contacts to dial.')
             return self.env['connect.callout_contact']
 
+    def _commit(self):
+        """Save the work so far: what the carrier is asked next cannot be taken back."""
+        self.env.cr.commit()
+
+    def _rollback(self):
+        self.env.cr.rollback()
+
+    def _saved(self, work, *args):
+        """Do WORK and save it, starting it over when another transaction got in its way."""
+        for attempt in range(1, MAX_TRIES_ON_CONCURRENCY_FAILURE + 1):
+            try:
+                if self.env.cr.connection.get_transaction_status() == TRANSACTION_STATUS_INERROR:
+                    self._rollback()
+                result = work(*args)
+                self._commit()
+                return result
+            except Exception as error:
+                self._rollback()
+                if attempt == MAX_TRIES_ON_CONCURRENCY_FAILURE or not is_concurrency_error(error):
+                    raise
+                time.sleep(random.uniform(0.0, 0.1 * 2 ** attempt))
+
     def _dial_up_to_cap(self):
-        """Dial new contacts until we hit max_concurrent_calls or run out.
+        """Dial the contacts that are due until every line is taken or nobody is left.
 
-        Called from run() and from on_callout_status when a slot frees up. A
-        carrier-rejected dial is skipped so a bad number doesn't stall the
-        campaign; `seen` prevents revisiting the same failing contact in the
-        same sweep (its attempt has been bumped and it'll be retried on the
-        next status webhook).
-
-        An error raised here means that this sweep placed no call, so the
-        caller may start over. After a call was placed the sweep ends instead:
-        starting over would forget the call and dial the person again.
+        Called when a person runs the campaign and when a call ends. Every
+        contact is a unit of work of its own, saved before the carrier is
+        asked, so neither a request that starts over nor a worker that is
+        killed makes a person due again. A write conflict is therefore never
+        raised from here: it would start the request over for nothing.
         """
         self.ensure_one()
+        self._commit()
+        tried = set()
+        try:
+            self._saved(self._prepare_sweep)
+            while self._saved(self._dial_next, tried):
+                pass
+        except Exception as error:
+            if is_concurrency_error(error):
+                self._leave_to_others()
+                return
+            self._saved(self._pause_run, _('The campaign could not go on: %s', str(error)[:200]))
+            raise
+
+    def _leave_to_others(self):
+        """Stop a sweep that other work kept getting in the way of.
+
+        A call that is up starts the next sweep when it ends. Without one
+        nothing would, so the campaign pauses.
+        """
+        def pause():
+            self._claim_sweep()
+            if not self._in_flight_contacts():
+                self._pause_run(_('Other work kept getting in the way of the next call. Run the campaign to go on.'))
+
+        logger.warning('Callout %s: a sweep stops, other work kept getting in its way.', self.id)
+        try:
+            self._saved(pause)
+        except Exception as error:
+            if not is_concurrency_error(error):
+                raise
+            logger.error('Callout %s: a sweep stopped and could not say so.', self.id)
+
+    def _prepare_sweep(self):
         self._claim_sweep()
         self.contacts.filtered('opt_out_pending')._record_opt_out()
         self._refresh_lost_calls()
-        slots = max(self.max_concurrent_calls - len(self._in_flight_contacts()), 0)
-        dialed = 0
-        seen = set()
-        while dialed < slots:
-            contact = self.get_next_contact()
-            if not contact:
-                if not self._in_flight_contacts():
-                    self._finish_run()
-                return dialed
-            if contact.id in seen:
-                # We've cycled back to a contact we already tried this sweep.
-                # Bail out — next status webhook will dial the next slot.
-                return dialed
-            seen.add(contact.id)
-            try:
-                with self.env.cr.savepoint():
-                    # Refused when someone changed the contact meanwhile. Held, it
-                    # keeps the carrier's reference of the call from being refused.
-                    self.env.cr.execute(
-                        'SELECT id FROM connect_callout_contact WHERE id = %s FOR UPDATE', [contact.id])
-                    result = self.originate_call(contact)
-            except Exception as error:
-                # Not replayed once a call was placed.
-                if not dialed:
-                    raise
-                logger.error('Callout %s: the sweep stops after %s calls (%s)',
-                             self.id, dialed, type(error).__name__, exc_info=True)
-                return dialed
-            if result is not False:
-                dialed += 1
-        return dialed
+
+    def _dial_next(self, tried):
+        """Dial one contact. Returns whether to go on.
+
+        TRIED holds the contacts this sweep has been through: one that stays
+        due without a call is left for the next sweep.
+        """
+        self._claim_sweep()
+        in_flight = self._in_flight_contacts()
+        if self.status != 'running' or len(in_flight) >= self.max_concurrent_calls:
+            return False
+        contact = self.get_next_contact()
+        if not contact:
+            if not in_flight:
+                self._finish_run()
+            return False
+        if contact.id in tried:
+            return False
+        self.originate_call(contact)
+        tried.add(contact.id)
+        return True
 
     def _finish_run(self):
         """Nobody is due and no call is up."""
@@ -292,15 +392,30 @@ class CallOut(models.Model):
         else:
             self.status = 'done'
 
+    def _pause_run(self, reason):
+        """Stop calling until a person runs the campaign again, and say why."""
+        if self.status == 'running':
+            self.write({'status': 'paused', 'pause_reason': reason})
+            self.sudo().create_log_message('Campaign paused. {}'.format(reason))
+
     def _refresh_lost_calls(self):
-        """Free the lines of calls that ended without a report. A carrier adds its own check."""
+        """Free the lines of calls that ended without a report. A carrier adds its own check.
+
+        A call without the carrier's reference was cut off while it was being
+        placed. Its contact stays unconfirmed.
+        """
+        cut_off = self._in_flight_contacts().filtered(
+            lambda contact: not contact.call_sid and contact._is_silent())
+        if cut_off:
+            cut_off.write({'in_call': False})
+            self._pause_run(_('A call was cut off while it was being placed. Check the contacts marked unconfirmed.'))
 
     def _claim_sweep(self):
         """Let one transaction at a time choose whom to dial.
 
         A second one waits here. Because the row is written, not only locked,
-        the database then refuses it: it starts over and sees the calls the
-        first one placed.
+        the database then refuses it: it starts over and sees the contacts the
+        first one reserved.
         """
         self.env.flush_all()
         self.env.cr.execute(
@@ -390,8 +505,7 @@ class CallOut(models.Model):
         self.sudo().create_log_message(
             'Number {} not called: {} The contact stays due.'.format(number, reason))
         if not self._in_flight_contacts():
-            self.write({'status': 'paused', 'pause_reason': reason})
-            self.sudo().create_log_message('Campaign paused. Run it again. If it pauses again, check its audio.')
+            self._pause_run(reason)
         return False
 
     @api.model
@@ -412,8 +526,8 @@ class CallOut(models.Model):
     def originate_call(self, contact):
         """Place the call to `contact` through the campaign's carrier.
 
-        Returns False when the call was not placed; the contact then carries
-        the reason.
+        The carrier reserves the contact before it asks for the call. Returns
+        False when no call is known to be up; the contact then carries the reason.
         """
         self.ensure_one()
         return self.env['connect.carrier']._carrier_call(

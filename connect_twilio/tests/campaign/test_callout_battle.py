@@ -312,6 +312,7 @@ class TestOriginateCall(CalloutBattleBase):
         self.assertEqual([call.args[1] for call in record.call_args_list], [campaign.test_to])
         self.assertFalse(any(contacts.mapped('skip')) or any(contacts.mapped('opt_out_pending')))
         self.assertEqual(campaign.status, 'done')
+        self.assertTrue(campaign.sudo().logs.filtered(lambda log: 'stop choice' in log.message))
 
     def test_an_opt_out_from_a_test_number_lists_no_contact(self):
         campaign, contacts = self._test_campaign()
@@ -322,6 +323,19 @@ class TestOriginateCall(CalloutBattleBase):
         contacts[0]._reserve('ref')
         self._assert_only_the_test_number_opted_out(campaign, contacts, attempt='ref')
         self.assertEqual(contacts[0].choice_digits, '9')
+
+    def test_an_opt_out_counts_for_the_number_that_took_the_call(self):
+        campaign, contacts = self._test_campaign()
+        test_number = campaign.test_to
+        campaign.test_to = False
+        contacts[0].phone_number = '(555) 999-0500'
+        contacts[0]._reserve('ref')
+        with patch.object(type(self.env['connect.contact.revocation']), '_record_do_not_call') as record:
+            self._opt_out(To=test_number, attempt='ref')
+            self.assertFalse(contacts[0].skip)
+            self._opt_out(To='+15559990500', attempt='ref')
+        self.assertEqual([call.args[1] for call in record.call_args_list], [test_number, '(555) 999-0500'])
+        self.assertEqual(contacts.mapped('skip'), [True, False, False])
 
     def test_an_opt_out_no_record_keeps_is_asked_for_again(self):
         campaign, _contacts = self._test_campaign()

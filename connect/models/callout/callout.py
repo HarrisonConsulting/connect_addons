@@ -236,7 +236,7 @@ class CallOut(models.Model):
     gather_digits = fields.Integer(required=True, default=1, help="Number of DTMF digits to collect.")
     choices = fields.One2many('connect.callout_choice', 'callout', help="Available choices for this callout campaign.")
     contacts = fields.One2many('connect.callout_contact', 'callout', help="Contacts to dial in this callout campaign.")
-    test_to = fields.Char('Test number', help="Override number for testing; all calls route here instead of actual contacts.")
+    test_to = fields.Char('Test number', help="Override number for testing; all calls route here instead of actual contacts. An opt-out pressed during a test puts this number on the do-not-call list.")
     max_concurrent_calls = fields.Integer(required=True, default=1,
         help="The maximum concurrency limit of outbound telephone lines to dial simultaneously (higher numbers increase throughput).")
     active = fields.Boolean(default=True, help="Uncheck to archive this callout campaign.")

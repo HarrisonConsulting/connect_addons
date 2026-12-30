@@ -19,7 +19,7 @@ from odoo import _, api, fields, models
 from odoo.addons.connect.models.callout.callout import PromptMissing
 from odoo.addons.connect.models.settings import strip_number, debug
 from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
-from odoo.addons.connect.tools.contact_contract import ContactRefused
+from odoo.addons.connect.tools.contact_contract import ContactRefused, normalize_destination
 
 from .twilio_api import RETRY
 
@@ -237,22 +237,22 @@ class CallOut(models.Model):
         """Keep the stop or opt-out of a call no contact stands for, an opt-out by the number called.
 
         The request names its campaign. Without that, the choice counts for
-        every campaign that has called the number. A test number stands for
-        none of the contacts.
+        every campaign that has called the number.
         """
-        number, digits = strip_number(params.get('To') or ''), params.get('Digits')
+        number, digits = normalize_destination(params.get('To')), params.get('Digits')
         if not number or not digits:
             return
         named = str(params.get('campaign') or '')
         campaign = self.sudo().browse(int(named) if named.isdecimal() else []).exists()
-        campaign._take_stop(digits)
+        if campaign._take_stop(digits):
+            campaign.create_log_message('Number {} made a stop choice'.format(number))
         contacts = self.env['connect.callout_contact'].sudo().search(
             [('callout', '=', campaign.id)] if campaign else [('current_attempt', '>', 0)]
-        ).filtered(lambda contact: not contact.callout.test_to and strip_number(contact.phone_number) == number)
+        ).filtered(lambda contact: normalize_destination(contact.phone_number) == number)
         for contact in contacts:
             self._take_opt_out(contact, params)
         if campaign and not contacts and campaign._is_opt_out(digits):
-            campaign._list_called_number(params['To'])
+            campaign._list_called_number(number)
 
     def _is_opt_out(self, digits):
         return bool(digits) and digits in self.choices.filtered('opt_out').mapped('choice_digits')
@@ -270,9 +270,10 @@ class CallOut(models.Model):
         callout = contact.callout
         if not callout._is_opt_out(params.get('Digits')):
             return
-        if callout.test_to:
-            # The test number took the call, not the contact.
-            callout._list_called_number(params.get('To') or callout.test_to)
+        called = normalize_destination(params.get('To') or callout.test_to or contact.phone_number)
+        if called != normalize_destination(contact.phone_number):
+            # A test number took the call, not the contact.
+            callout._list_called_number(called)
             return
         recorded = contact._record_opt_out()
         contact.skip = True

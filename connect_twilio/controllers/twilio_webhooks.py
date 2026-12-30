@@ -1,13 +1,21 @@
 # -*- coding: utf-8 -*-
 import json
+import logging
 from odoo.exceptions import AccessError, UserError
 from odoo.http import request, Controller, route
+
+logger = logging.getLogger(__name__)
 
 
 class ConnectTwilioController(Controller):
 
     @staticmethod
-    def check_signature():
+    def check_signature(account_required=True):
+        """Whether Twilio signed this request for the configured account.
+
+        A request that names no account passes only when ACCOUNT_REQUIRED is
+        False. One that names another account never does.
+        """
         settings = request.env['connect.settings'].sudo()
         http = request.httprequest
         form = http.form
@@ -19,9 +27,14 @@ class ConnectTwilioController(Controller):
                 or any(len(form.getlist(key)) != 1 for key in form)):
             return False
         actual = form.get('AccountSid')
-        if not actual or actual != settings._twilio_param('connect_twilio.account_sid', 'account_sid'):
+        if account_required and not actual:
             return False
-        return settings._validate_twilio_request(http, form.to_dict())
+        if actual and actual != settings._twilio_param('connect_twilio.account_sid', 'account_sid'):
+            return False
+        valid = settings._validate_twilio_request(http, form.to_dict())
+        if valid and not actual:
+            logger.info('Accepted a signed Twilio request that names no account: %s', http.path)
+        return valid
 
     @staticmethod
     def _reject():

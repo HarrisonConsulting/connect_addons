@@ -1,5 +1,7 @@
 """Exercise the actual HTTP dispatch and the effects of signed Twilio callbacks."""
 import json
+import logging
+import re
 from unittest.mock import patch
 from uuid import uuid4
 from xml.etree import ElementTree
@@ -9,6 +11,7 @@ from twilio.rest import Client
 from twilio.twiml.voice_response import VoiceResponse
 
 from odoo.addons.connect.system_parameters import set_system_param
+from odoo.addons.connect_twilio.controllers.queue_webhooks import QueueWebhookController
 from odoo.tests import HttpCase, new_test_user, tagged
 from odoo.tools import mute_logger
 
@@ -174,7 +177,8 @@ class TestWebhookRoutes(HttpCase):
                 'outgoing_callerid', 'callflow/1/gather', 'vm_recordingstatus', 'recordingstatus',
                 'connect.user/call_action/1', 'connect.twilio.callflow/call_action/1',
                 'connect.callflow/call_action/1', 'callaction', 'twiml/1', 'message', 'message_status',
-                'queue/1/render_wait_app', 'queue/1/on_action'):
+                'queue/1/render_wait_app', 'queue/1/on_action', 'queue/caller_status', 'queue/request_callback',
+                'queue/task_conference_status', 'calloutstatus', 'calloutaction?campaign=1&attempt=ref'):
             data = {'account_sid': self.account} if path == 'link_event' else self.voice
             if path == 'batch_transcription':
                 data = {'accountId': self.account}
@@ -189,7 +193,7 @@ class TestWebhookRoutes(HttpCase):
         path = campaign._twilio_callback_url('calloutaction', 'signed').split('/webhook/')[1].split('#')[0]
         listed = self.startPatcher(patch.object(
             type(self.env['connect.contact.revocation']), '_record_do_not_call'))
-        self.assertIn('Invalid', self._post(path, {**self.voice, 'Digits': '9'}, signed=False))
+        self.assertIn('Invalid', self._post(path, {**self.voice, 'Digits': '9'}, signed=False, code=403))
         self.assertFalse(contact.skip)
         self._post(path, {**self.voice, 'Digits': '9'})
         self.assertEqual((contact.call_sid, contact.skip), (self.voice['CallSid'], True))
@@ -218,6 +222,48 @@ class TestWebhookRoutes(HttpCase):
             with self.subTest(path=path):
                 self._post(path, data, validator=wrong, code=403)
         self.http.assert_not_called()
+
+    def test_every_queue_route_answers_a_signed_request_that_names_no_account(self):
+        queue = self.env['connect.queue'].create({'name': 'Signed'})
+        task = self.env['connect.task'].create({'queue_id': queue.id, 'caller_sid': self.voice['CallSid']})
+        room = {'FriendlyName': task._ensure_conference_name(), 'ConferenceSid': 'CF' + uuid4().hex,
+                'StatusCallbackEvent': 'conference-start'}
+        cases = {
+            '<int:q_id>/on_action': (queue.id, {'QueueResult': 'redirected'}),
+            '<int:q_id>/render_wait_app': (queue.id, {}),
+            '<int:q_id>/<string:method>': (queue.id, {}),
+            'caller_status': (None, {}),
+            'request_callback': (None, {'CallSid': 'CA' + uuid4().hex, 'Digits': '1'}),
+            'verify_pin': (None, {}),
+            'bridge_wait/<int:entry_id>': (task.id, {}),
+            'bridge_status': (None, room),
+            'bridge_caller_status/<int:entry_id>': (task.id, {}),
+            'outbound_callback_status': (None, {}),
+            'rejoin_after_invalid': (None, {'Digits': '2'}),
+            'outbound_amd_status': (None, {'AnsweredBy': 'unknown'}),
+            'task_conference_status': (None, room),
+            'supervisor_status': (None, {}),
+        }
+        prefix = '/twilio/webhook/queue/'
+        registered = {path for method in vars(QueueWebhookController).values()
+                      for path in getattr(method, 'original_routing', {}).get('routes', ())}
+        self.assertEqual(registered, {prefix + route for route in cases})
+        nameless = {key: value for key, value in self.voice.items() if key != 'AccountSid'}
+        wrong = RequestValidator(uuid4().hex)
+        for route, (record_id, extra) in cases.items():
+            path = 'queue/' + re.sub('<int:[a-z_]+>', str(record_id), route).replace('<string:method>', 'other')
+            form = {**nameless, **extra}
+            with self.subTest(route=route):
+                self._post(path, form, signed=False, code=403)
+                self._post(path, form, validator=wrong, code=403)
+                self._post(path, {**form, 'AccountSid': 'AC' + uuid4().hex}, code=403)
+                self._post(path, {**form, 'AccountSid': self.account})
+                with self.assertLogs('odoo.addons.connect_twilio.controllers.twilio_webhooks', logging.INFO) as logs:
+                    reply = self._post(path, form)
+                self.assertIn('names no account', ''.join(logs.output))
+                if route in ('<int:q_id>/render_wait_app', 'bridge_wait/<int:entry_id>'):
+                    self.assertIn('<Redirect', reply)
+                    self.assertNotIn('<Hangup', reply)
 
     def _app(self):
         return self.env['connect.twilio.twiml'].create({

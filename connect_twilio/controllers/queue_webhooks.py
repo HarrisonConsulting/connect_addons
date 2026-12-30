@@ -4,6 +4,7 @@ import logging
 from odoo.http import request, Controller, route
 from odoo.addons.connect.models.queue.log_utils import sanitize_payload
 from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
+from odoo.addons.connect_twilio.controllers.twilio_webhooks import ConnectTwilioController
 
 logger = logging.getLogger(__name__)
 
@@ -12,10 +13,15 @@ class QueueWebhookController(Controller):
     """Webhook handlers for queue operations"""
 
     @staticmethod
-    def check_signature(data):
-        """Verify Twilio request signature"""
-        settings = request.env['connect.settings'].sudo()
-        return settings._validate_twilio_request(request.httprequest, data)
+    def check_signature():
+        """The shared check, without the demand that the request names its account.
+
+        Twilio documents no parameters for a conference waitUrl, and refusing
+        one cuts off a caller who is waiting.
+        """
+        return ConnectTwilioController.check_signature(account_required=False)
+
+    _reject = staticmethod(ConnectTwilioController._reject)
 
     @staticmethod
     def _event(env, params, kind=None):
@@ -40,8 +46,8 @@ class QueueWebhookController(Controller):
         Called when caller leaves the queue (by Twilio).
         This is where we detect if caller hung up (abandoned).
         """
-        if not self.check_signature(kw):
-            return '<Response><Say>Invalid Twilio request!</Say></Response>'
+        if not self.check_signature():
+            return self._reject()
         try:
             queue = request.env['connect.queue'].with_user(request.env.ref("connect.user_connect_webhook"))
             res = queue.on_action(q_id, kw)
@@ -60,8 +66,8 @@ class QueueWebhookController(Controller):
         """
         Called when caller enters queue or periodically while waiting.
         """
-        if not self.check_signature(kw):
-            return '<Response><Say>Invalid Twilio request!</Say></Response>'
+        if not self.check_signature():
+            return self._reject()
         try:
             queue = request.env['connect.queue'].with_user(request.env.ref("connect.user_connect_webhook"))
             res = queue.render_wait_app(q_id, kw)
@@ -87,8 +93,8 @@ class QueueWebhookController(Controller):
         Status callback for the caller's call.
         This is how we detect when callers hang up.
         """
-        if not self.check_signature(kw):
-            return False
+        if not self.check_signature():
+            return self._reject()
         try:
             logger.info('Caller status update: %s -> %s',
                         kw.get('CallSid'), kw.get('CallStatus'))
@@ -108,8 +114,8 @@ class QueueWebhookController(Controller):
     def queue_request_callback(self, **kw):
         """The callback offer's answer: the queue decides, and its program
         is the reply."""
-        if not self.check_signature(kw):
-            return '<Response><Say>Invalid Twilio request!</Say></Response>'
+        if not self.check_signature():
+            return self._reject()
 
         env = self._webhook_env()
         try:
@@ -150,8 +156,8 @@ class QueueWebhookController(Controller):
         returned to Twilio holds the caller in the conference until an
         agent participant joins (muted) and is unmuted via bridge_status.
         """
-        if not self.check_signature(kw):
-            return '<Response><Say>Invalid Twilio request!</Say></Response>'
+        if not self.check_signature():
+            return self._reject()
 
         pin = kw.get('Digits', '')
         caller_number = kw.get('From')
@@ -192,8 +198,8 @@ class QueueWebhookController(Controller):
         so Twilio asks again. The URL keeps ``entry_id`` for in-flight
         webhook URLs; it is the connect.task id.
         """
-        if not self.check_signature(kw):
-            return '<Response><Say>Invalid Twilio request!</Say></Response>'
+        if not self.check_signature():
+            return self._reject()
         try:
             env = self._webhook_env()
             task = env['connect.task'].sudo().browse(entry_id).exists()
@@ -210,8 +216,8 @@ class QueueWebhookController(Controller):
            type='http', auth='public', csrf=False)
     def bridge_status(self, **kw):
         """Conference statusCallback of a rejoined caller's bridge room."""
-        if not self.check_signature(kw):
-            return ''
+        if not self.check_signature():
+            return self._reject()
         try:
             env = self._webhook_env()
             entry = self._entry_by_conference_name(env, kw.get('FriendlyName'))
@@ -232,8 +238,8 @@ class QueueWebhookController(Controller):
     def bridge_caller_status(self, entry_id, **kw):
         """Dial action of a rejoined caller's leg: a caller gone while
         still holding has abandoned."""
-        if not self.check_signature(kw):
-            return ''
+        if not self.check_signature():
+            return self._reject()
         try:
             env = self._webhook_env()
             task = env['connect.task'].sudo().browse(entry_id).exists()
@@ -251,8 +257,8 @@ class QueueWebhookController(Controller):
            type='http', auth='public', csrf=False)
     def outbound_callback_status(self, **kw):
         """statusCallback for direct_connect outbound legs."""
-        if not self.check_signature(kw):
-            return ''
+        if not self.check_signature():
+            return self._reject()
         try:
             env = self._webhook_env()
             env['connect.task'].on_carrier_event(
@@ -276,8 +282,8 @@ class QueueWebhookController(Controller):
 
         Invalid PIN must offer rejoin via DTMF, not just cut the caller off.
         """
-        if not self.check_signature(kw):
-            return '<Response><Say>Invalid Twilio request!</Say></Response>'
+        if not self.check_signature():
+            return self._reject()
         try:
             digits = (kw.get('Digits') or '').strip()
             if digits != '1':
@@ -312,8 +318,8 @@ class QueueWebhookController(Controller):
     def outbound_amd_status(self, **kw):
         """AsyncAmdStatusCallback: Twilio's answerer, which the queue reads
         as a person (connect) or a machine (a failed attempt)."""
-        if not self.check_signature(kw):
-            return ''
+        if not self.check_signature():
+            return self._reject()
         try:
             env = self._webhook_env()
             env['connect.task'].on_carrier_event(
@@ -509,8 +515,8 @@ class QueueWebhookController(Controller):
         (supervisor listen, whisper and barge need it), decides the winning
         agent and the caller's abandonment. The task is the one whose
         conference_name is the FriendlyName."""
-        if not self.check_signature(kw):
-            return ''
+        if not self.check_signature():
+            return self._reject()
         try:
             if not kw.get('FriendlyName') or not kw.get('ConferenceSid'):
                 return ''
@@ -530,8 +536,8 @@ class QueueWebhookController(Controller):
     def supervisor_status(self, **kw):
         """Supervisor leg statusCallback: closes the open
         connect.supervisor.audit row when the supervisor's leg ends."""
-        if not self.check_signature(kw):
-            return ''
+        if not self.check_signature():
+            return self._reject()
         try:
             env = self._webhook_env()
             env['connect.task'].on_carrier_event(
@@ -551,8 +557,8 @@ class QueueWebhookController(Controller):
         Generic webhook endpoint that calls queue methods dynamically.
         Legacy endpoint for backward compatibility.
         """
-        if not self.check_signature(kw):
-            return '<Response><Say>Invalid Twilio request!</Say></Response>'
+        if not self.check_signature():
+            return self._reject()
         if method not in self.ALLOWED_QUEUE_METHODS:
             logger.error('queue_webhook_generic: rejected disallowed method %s for queue %s', method, q_id)
             return '<Response><Hangup/></Response>'

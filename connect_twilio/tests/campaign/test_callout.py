@@ -68,30 +68,6 @@ class TestCallout(TransactionCase):
         self.assertEqual(callout.gather_timeout, 5)
         self.assertTrue(callout.active)
 
-    def test_webhook_signature_uses_shared_fail_closed_validator(self):
-        """Callout delegates signature checking to connect.settings, the one
-        place a Twilio webhook is validated."""
-        from odoo.addons.connect_twilio.controllers.campaign_webhooks import (
-            ConnectCalloutController,
-        )
-
-        payload = {'CallSid': 'CA_test'}
-        fake_request = MagicMock()
-        fake_request.httprequest.form.to_dict.return_value = payload
-        settings = fake_request.env.__getitem__.return_value.sudo.return_value
-
-        with patch(
-            'odoo.addons.connect_twilio.controllers.campaign_webhooks.request',
-            fake_request,
-        ):
-            settings._validate_twilio_request.return_value = True
-            self.assertTrue(ConnectCalloutController.check_signature(dict(payload, callout='7')))
-
-        settings._validate_twilio_request.assert_called_once_with(
-            fake_request.httprequest,
-            payload,
-        )
-
     def test_run_sets_running_status(self):
         """Test that run() transitions status to 'running' and originates a call."""
         with patch.object(type(self.callout), 'originate_call') as mock_originate:

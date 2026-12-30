@@ -5,6 +5,7 @@ import logging
 from odoo.http import request, Controller, route
 
 from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
+from odoo.addons.connect_twilio.controllers.twilio_webhooks import ConnectTwilioController
 from odoo.addons.connect_twilio.models.campaign_carrier import OptOutNotSaved
 
 logger = logging.getLogger(__name__)
@@ -12,18 +13,13 @@ logger = logging.getLogger(__name__)
 
 class ConnectCalloutController(Controller):
 
-    @staticmethod
-    def check_signature(kw):
-        settings = request.env['connect.settings'].sudo()
-        # Twilio signs the URL (query string included) plus the POST body;
-        # the merged route kwargs would count query parameters twice.
-        return settings._validate_twilio_request(
-            request.httprequest, request.httprequest.form.to_dict())
+    check_signature = staticmethod(ConnectTwilioController.check_signature)
+    _reject = staticmethod(ConnectTwilioController._reject)
 
     @route('/twilio/webhook/calloutstatus', methods=['POST'], type='http', auth='public', csrf=False)
     def callout_status_webhook(self, **kw):
-        if not self.check_signature(kw):
-            return False
+        if not self.check_signature():
+            return self._reject()
         try:
             callout = request.env['connect.callout'].with_user(request.env.ref("connect.user_connect_webhook"))
             res = callout.on_callout_status(kw)
@@ -35,8 +31,8 @@ class ConnectCalloutController(Controller):
 
     @route('/twilio/webhook/calloutaction', methods=['POST'], type='http', auth='public', csrf=False)
     def callout_action_webhook(self, **kw):
-        if not self.check_signature(kw):
-            return '<Response><Say>Invalid Twilio request!</Say></Response>'
+        if not self.check_signature():
+            return self._reject()
         try:
             callout = request.env['connect.callout'].with_user(request.env.ref("connect.user_connect_webhook"))
             res = callout.on_callout_action(kw)

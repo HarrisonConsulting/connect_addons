@@ -241,6 +241,18 @@ class Recording(models.Model):
         self.ensure_one()
         if self._archive_mode() != 's3':
             return super()._verify_archive_copy()
+        self._verify_s3_copy()
+
+    def _verify_kept_copy(self):
+        if self.s3_key:
+            try:
+                return self._verify_s3_copy()
+            except (ClientError, BotoCoreError, ValueError):
+                if not self.recording_attachment:
+                    raise
+        return super()._verify_kept_copy()
+
+    def _verify_s3_copy(self):
         if not (self.s3_key and self.s3_checksum):
             raise ValueError('The S3 copy has no checksum to verify against')
         settings = self.env['connect.settings'].sudo().search([], limit=1)

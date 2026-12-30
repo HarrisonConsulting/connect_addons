@@ -5,7 +5,6 @@ import re
 from urllib.parse import urlsplit
 
 from odoo import _, api, fields, models
-from odoo.addons.connect.models.carrier_copy import verify_attachment
 from odoo.addons.connect.models.media_html import placeholder
 from odoo.addons.connect.tools.concurrency import reraise_if_concurrency_retry
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -195,10 +194,7 @@ class Recording(models.Model):
         try:
             if rec._s3_object():
                 return bool(rec._download_recording_bytes())
-            if rec.recording_attachment:
-                verify_attachment(rec, 'recording_attachment')
-            else:
-                rec._verify_archive_copy()
+            rec._verify_kept_copy()
         except Exception as error:
             reraise_if_concurrency_retry(error)
             # A storage error can carry an address or a key.
@@ -213,7 +209,8 @@ class Recording(models.Model):
         rec = self.sudo()
         waiting, error = rec._archive_progress()
         if rec._s3_object() or rec._archive_available():
-            way = _('The copy Connect holds cannot be read back intact.')
+            way = _('The copy Connect holds cannot be read back intact. Check the recording storage in the Connect '
+                    'settings and try again. If it still fails, have that file restored from a backup first.')
         elif rec.twilio_audio_state in BLOCKED:
             way = _('Connect does not copy this recording while its audio is withheld or unavailable.')
         elif waiting and error:

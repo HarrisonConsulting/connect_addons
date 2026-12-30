@@ -349,6 +349,10 @@ class MessageApi(models.Model):
                 raise UserError('Twilio did not confirm text redaction.')
             msg.twilio_redacted = True
         else:
+            if row.body and not msg.body:
+                raise UserError(_(
+                    'Nothing was deleted. Twilio holds the text of this message and Connect does not. Keep the message '
+                    'at Twilio, or use Clear text in Twilio first when nobody needs the text.'))
             msg._twilio_require_copies(*msg._twilio_message_sids(ref, row))
             if not request('message deletion', ref.delete):
                 raise UserError('Twilio did not confirm deletion.')

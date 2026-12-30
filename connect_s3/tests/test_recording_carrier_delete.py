@@ -134,6 +134,16 @@ class TestS3CarrierDelete(TransactionCase):
         self.assertFalse(rec.provider_delete_pending)
         self.assertEqual(self.deleted, [])
 
+    def test_a_copy_in_the_bucket_counts_after_the_storage_setting_changed(self):
+        rec = self._recording()
+        rec._migrate_to_s3(self.settings)
+        rec.with_context(connect_storage_write=True).recording_attachment = False
+        self.settings.recording_storage = 'odoo_filestore'
+        rec._verify_kept_copy()
+        self.stored[rec.s3_key] = AUDIO[:-1] + b'X'
+        with self.assertRaisesRegex(ValueError, 'checksum'):
+            rec._verify_kept_copy()
+
     def test_legacy_object_without_checksum_is_not_deleted(self):
         rec = self._recording()
         rec._migrate_to_s3(self.settings)

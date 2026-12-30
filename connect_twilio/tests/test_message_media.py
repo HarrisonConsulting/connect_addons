@@ -395,6 +395,17 @@ class TestMessageMedia(TwilioTestCommon):
         with self.assertRaises(ValidationError):
             msg.action_twilio_refresh()
 
+    def test_a_message_is_not_deleted_while_twilio_has_the_only_copy_of_its_text(self):
+        msg = self._removable()
+        self._save(msg.media_ids)
+        msg.body = False
+        with self.assertRaisesRegex(UserError, 'Twilio holds the text'):
+            msg.action_twilio_delete()
+        self.assertIn(msg.message_sid, self.api.rows)
+        msg.action_twilio_redact()
+        msg.action_twilio_delete()
+        self.assertNotIn(msg.message_sid, self.api.rows)
+
     def test_a_message_is_not_deleted_while_twilio_has_the_only_copy_of_a_file(self):
         msg = self._removable()
         self._refused(msg.action_twilio_delete, 2)

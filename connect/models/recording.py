@@ -26,7 +26,7 @@ from ..tools.cron import wake_cron
 from ..tools.job import in_job, job_transaction, run_item, write_result
 from .card_guard import (DATA_REMOVED, PAD_AFTER_MS, PAD_BEFORE_MS, WITHHELD, Token,
                          mask_chunks, mask_html, mask_text, merge_intervals, merge_spans, place, scan)
-from .carrier_copy import PROVIDER_DELETE_BATCH, redact_urls
+from .carrier_copy import PROVIDER_DELETE_BATCH, redact_urls, verify_attachment
 from .media_fetch import (RECORDING_MAX_BYTES, MediaGoneError, TransientMediaError, audio_content_type, fetch_trusted_media,
                           sniffed_audio_type)
 from .media_html import audio_player, placeholder
@@ -1056,6 +1056,11 @@ class Recording(models.Model):
 
         write_result(self.env, store)
         return True
+
+    def _verify_kept_copy(self):
+        """Raise unless a copy we hold reads back intact, wherever the settings store new ones."""
+        self.ensure_one()
+        verify_attachment(self, 'recording_attachment')
 
     def _archive_progress(self):
         """(whether a copy of ours is on its way, why the last attempt failed) for the copy we do not hold yet."""

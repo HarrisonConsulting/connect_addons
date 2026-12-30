@@ -105,3 +105,12 @@ class TestLogPrivacy(TwilioTestCommon):
             route.render_python({'SpeechResult': marker})
         self.assertNotIn(marker, str(caught.exception))
         self.assertNotIn(marker, '\n'.join(logs.output))
+
+    def test_the_log_context_names_the_account_and_never_the_token(self):
+        settings = self.env['connect.settings']
+        with patch.object(type(settings), '_get_client_credentials',
+                          return_value=('AC4df298' + '0' * 26, 'not-a-real-token')):
+            context = settings._provider_log_context()
+        self.assertIn('account=AC4df298…', context)
+        self.assertNotIn('0' * 26, context)
+        self.assertNotIn('not-a-real-token', context)

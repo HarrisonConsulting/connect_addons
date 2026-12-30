@@ -319,6 +319,21 @@ class TestCatalog(TwilioTestCommon):
         self.assertEqual(ignored.friendly_name, 'My label')
         self.assertFalse(self.api.changes)
 
+    def test_a_caller_id_returned_with_another_rows_number_changes_neither(self):
+        rows = [('PN' + 'b' * 32, self.api.caller['phone_number']), (CALLER, fixture_number(5)),
+                ('PN' + 'c' * 32, fixture_number(6))]
+        records = self.callers
+        for sid, number in rows:
+            records |= self.callers.with_context(skip_twilio_sync=True).create({
+                'friendly_name': number, 'number': number, 'sid': sid, 'twilio_account_sid': ACCOUNT,
+                'callerid_type': 'outgoing_callerid'})
+        self.callers.sync()
+        self.assertIn('Conflict', self.settings.twilio_catalog_preview)
+        self.assertIn('Keep local', self.settings.twilio_catalog_preview)
+        self.assertFalse(self.settings.twilio_catalog_revision)
+        self.assertEqual([(rec.sid, rec.number) for rec in records], rows)
+        self.assertFalse(self.api.changes)
+
     def test_failed_local_change_rolls_back_all_rows(self):
         self.settings.action_twilio_review_catalog()
         with patch.object(type(self.senders), 'create', side_effect=ValidationError('Test rejection')):

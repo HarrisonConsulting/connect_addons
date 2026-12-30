@@ -63,7 +63,11 @@ class ConnectUser(models.Model):
 
     @api.model
     def _can_issue_client_token(self):
-        """Also a portal agent whose agent and telephony records are in use."""
+        """Also an active portal agent whose telephony record is not archived.
+
+        A provider that checks the Connect groups itself, as VoiceTel does before
+        it answers with a line's SIP password, gives a portal agent no phone.
+        """
         user = self.env.user
         return super()._can_issue_client_token() or bool(
             user.active and user.has_group('connect_portal.group_connect_portal_agent')

@@ -2,6 +2,7 @@
 """connect.agent unit tests — state machine, activity writes, and index coverage."""
 
 from datetime import timedelta
+from unittest.mock import patch
 
 from odoo import fields
 from odoo.exceptions import UserError, ValidationError
@@ -375,23 +376,15 @@ class TestPhase1Agent(TransactionCase):
 
     # -- Identity-key dedup ------------------------------------------
 
-    def test_identity_key_dedups_across_transitions(self):
-        """Two rapid transitions to the same auto-transition'd activity
-        produce only one pending queue.job for that agent. queue_job's
-        identity_key contract REJECTS subsequent enqueues while a job
-        with the same key is pending — this test captures that contract,
-        not a 'replace pending' semantic."""
-        self.agent.set_activity(
-            self.act_acw.id, reason=self.reason_resolved)
-        self.agent.set_activity(
-            self.act_acw.id, reason=self.reason_other)
-        self.env.cr.flush()
-        jobs = self.env['queue.job'].search([
-            ('identity_key', '=',
-             f'connect.agent.{self.agent.id}.autotx'),
-            ('state', 'in', ('pending', 'enqueued')),
-        ])
-        self.assertLessEqual(len(jobs), 1)
+    def test_auto_transitions_of_one_agent_share_one_job_key(self):
+        """The job queue refuses a second pending job with the same key, so
+        rapid transitions leave one timer for the agent."""
+        with patch.object(type(self.agent), 'with_delay', create=True) as with_delay:
+            self.agent.set_activity(self.act_acw.id, reason=self.reason_resolved)
+            self.agent.set_activity(self.act_lunch.id)
+            self.agent.set_activity(self.act_acw.id, reason=self.reason_other)
+        keys = [call.kwargs['identity_key'] for call in with_delay.call_args_list]
+        self.assertEqual(keys, ['connect.agent.%s.autotx' % self.agent.id] * 2)
 
     # -- Advisory lock proofs -----------------------------------
 

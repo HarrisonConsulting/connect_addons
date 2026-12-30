@@ -6,6 +6,8 @@ from unittest.mock import patch, MagicMock
 from odoo.tests import tagged
 from odoo.exceptions import ValidationError
 
+from odoo.addons.connect.models.recording import MAX_TRANSCRIPTION_ATTEMPTS
+
 from .common import ConnectTestCase, mute_extensions
 
 
@@ -32,27 +34,11 @@ class TestRecordingTranscriptionErrors(ConnectTestCase):
     @mute_extensions('connect', 'connect.recording', 'transcribe_recording',
                      also=('odoo.addons.connect.models.recording',))
     def test_transcription_api_timeout(self):
-        """Transcription handles API timeout gracefully -- error captured, not raised."""
-        rec = self._create_recording(
-            sid='RE_timeout_' + 't' * 22,
-            media_url='https://example.com/audio.mp3',
-        )
-
-        mock_openai = MagicMock()
-        mock_openai.audio.transcriptions.create.side_effect = TimeoutError(
-            'Connection timed out')
-
-        with patch.object(
-            rec.__class__, '_download_recording_audio',
-            return_value='/tmp/fake_timeout.mp3',
-        ), patch('os.path.getsize', return_value=1000), \
-                patch('os.path.exists', return_value=True), \
-                patch('os.remove'), \
-                patch('builtins.open', MagicMock()), \
-                patch.object(
-                    self.env['connect.settings'].__class__,
-                    'get_openai_client',
-                    return_value=mock_openai):
+        """A service that still times out on the last attempt leaves its reason on the recording."""
+        rec = self._create_recording(sid='RE_timeout_' + 't' * 22)
+        rec.transcription_attempts = MAX_TRANSCRIPTION_ATTEMPTS - 1
+        with patch.object(type(self.env['connect.settings']), 'get_openai_client', return_value=MagicMock()), \
+                patch.object(type(rec), '_request_transcription', side_effect=TimeoutError('Connection timed out')):
             self.Core.transcribe_recording(rec, 'fake-key', 'Summarize.')
 
         self.assertIn('timed out', rec.transcription_error)

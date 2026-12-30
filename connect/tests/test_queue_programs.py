@@ -70,9 +70,10 @@ class TestQueuePrograms(TransactionCase):
         self.env['ir.config_parameter'].sudo().set_param(
             'connect.default_hold_music_url', '')
         task = self._task('PRG_silent', entered_at=fields.Datetime.now())
-        self.assertEqual(
-            self.queue._hold_program(task, 'hold')[-2:],
-            (neutral.Pause(20), neutral.Redirect()))
+        # A carrier module may bring music of its own for its calls.
+        with patch.object(type(task), '_carrier_provider', return_value='silent_carrier'):
+            program = self.queue._hold_program(task, 'hold')
+        self.assertEqual(program[-2:], (neutral.Pause(20), neutral.Redirect()))
 
     def test_hold_bridge(self):
         task = self._task('PRG_bridge', is_bridge=True)

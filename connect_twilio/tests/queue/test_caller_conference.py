@@ -119,6 +119,7 @@ class TestCallerConference(TransactionCase):
         self.assertNotIn('<Pause', wait)
 
     def test_wait_app_plays_inline_and_every_poll_asks_the_queue(self):
+        self.env['connect.settings'].sudo().set_param('api_url', 'https://calls.example.org/')
         app = self.env['connect.twilio.twiml'].sudo().with_context(
             twilio_local_draft=True).create({
                 'name': 'CC Wait App',

@@ -36,8 +36,7 @@ class TestTwilioHoldCall(TransactionCase):
             })
         cls.domain = cls.env['connect.twilio.domain'].with_context(
             no_twilio_create=True).create({
-                'sid': 'SD' + '8' * 32, 'subdomain': 'hold',
-                'domain_name': 'hold.sip.twilio.com', 'friendly_name': 'Hold',
+                'subdomain': 'hold', 'friendly_name': 'Hold',
                 'application': cls.application.id,
             })
         cls.connect_user = cls.env['connect.user'].with_context(

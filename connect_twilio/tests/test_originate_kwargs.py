@@ -20,6 +20,7 @@ class TestOriginateKwargs(TransactionCase):
             return 'reached base'
 
         with patch.object(type(settings), '_get_originate_provider', return_value='elsewhere'), \
+                patch.object(type(self.env['connect.user']), '_get_usable_whatsapp_sender'), \
                 patch.object(CoreSettings, 'originate_call', side_effect=base):
             result = settings.originate_call(
                 '+15550100', res_model='res.partner', res_id=1,

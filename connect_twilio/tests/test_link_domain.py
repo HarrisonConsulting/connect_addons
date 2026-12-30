@@ -235,7 +235,7 @@ class TestLinkDomain(ServiceCommon):
         self.settings.twilio_wa_service_id = self.service
         self.service.link_enabled = True
         sender = self.env['connect.whatsapp_sender'].create({
-            'number': WA.split(':')[1], 'twilio_account_sid': ACCOUNT, 'status': 'ONLINE'})
+            'number': WA.split(':')[1], 'sid': 'XE' + '5' * 32, 'twilio_account_sid': ACCOUNT, 'status': 'ONLINE'})
         with self.assertRaises(ValidationError):
             sender.send_whatsapp(self.customer, 'https://shop.example.org', shorten=True)
         self.messages.sudo().create({'from_number': self.customer, 'to_number': sender.number, 'account_sid': ACCOUNT,

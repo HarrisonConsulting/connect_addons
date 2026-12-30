@@ -31,8 +31,15 @@ class TestWhatsAppIdentity(TwilioTestCommon):
         cls.settings.invalidate_model(['api_url'])
         cls.domain = cls.env['connect.twilio.domain'].with_context(no_twilio_create=True).create({
             'friendly_name': 'Business calls', 'subdomain': 'businesscalls'})
+        application = cls.env['connect.twilio.twiml'].with_context(install_mode=True).create({
+            'name': 'Business calls', 'sid': 'AP' + '1' * 32})
         cls.sender, cls.alternate = cls.env['connect.whatsapp_sender'].create([
-            {'number': '+12025550181', 'status': 'ONLINE'}, {'number': '+12025550182', 'status': 'ONLINE'}])
+            {'number': '+1202555018' + digit, 'status': 'ONLINE', 'sid': 'XE' + digit * 32,
+             'voice_application': application.id} for digit in '12'])
+        cls.env['connect.twilio.outgoing_callerid'].search([]).is_default = False
+        cls.env['connect.twilio.outgoing_callerid'].create({
+            'friendly_name': 'Voice', 'number': '+12025550180', 'callerid_type': 'number',
+            'twilio_account_sid': cls.account, 'is_default': True})
         cls.operator = cls._create_connect_user('waemployee', username='waemployee', client_enabled=True,
             domain=cls.domain.id, whatsapp_sender_id=cls.alternate.id, originate_provider='twilio')
         cls.user = cls.operator.user

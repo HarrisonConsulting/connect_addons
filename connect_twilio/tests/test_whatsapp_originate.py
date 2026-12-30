@@ -136,6 +136,8 @@ class TestOriginateOrigin(TwilioTestCommon):
             'origin_caller', originate_provider='twilio')
         cls.caller = cls.pbx_user.user
         cls.settings = cls.env['connect.settings'].sudo()
+        cls.env['connect.twilio.outgoing_callerid'].create({
+            'friendly_name': 'Voice', 'number': '+12025550180', 'callerid_type': 'number', 'is_default': True})
 
     def _to(self, **kwargs):
         account = 'AC' + '0' * 32

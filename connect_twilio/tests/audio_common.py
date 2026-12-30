@@ -18,6 +18,7 @@ class AudioCommon(TwilioTestCommon):
             'account_sid': cls.account, 'auth_token': uuid4().hex, 'twilio_verify_requests': True,
             'twilio_require_redaction': False, 'twilio_delete_recordings': False,
             'twilio_delete_audio_results': False, 'transcript_calls': False,
+            'card_guard_scan_all': False,
         })
         set_system_param(cls.env, 'connect.api_url', 'https://calls.example.org/')
         cls.settings.invalidate_model(['api_url'])

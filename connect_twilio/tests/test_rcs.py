@@ -53,7 +53,7 @@ class RcsHTTP(ServiceSendHTTP):
         return [body for method, path, body in self.changes if path == MESSAGE_PATH and method == 'POST']
 
 
-@tagged('at_install', '-post_install')
+@tagged('post_install', '-at_install')
 class TestRcs(ServiceCommon):
     http = RcsHTTP
 

@@ -13,7 +13,7 @@ from .test_message_media import PDF
 from .test_messaging_service import ServiceCommon
 
 
-@tagged('at_install', '-post_install')
+@tagged('post_install', '-at_install')
 class TestServiceDelivery(ServiceCommon):
     http = ServiceSendHTTP
 

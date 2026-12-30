@@ -45,6 +45,7 @@ class TestCardGuardVoicemail(TransactionCase):
         self.assertEqual(self.call.voicemail_transcript, 'my card is [card ending 1111]')
         self.assertTrue(self.call.voicemail_card_data)
         self.call._summarize_voicemail()
-        sent = self.client.chat.completions.create.call_args.kwargs['messages'][1]['content']
+        sent = str(self.client.chat.completions.create.call_args.kwargs['messages'])
+        self.assertIn('[card ending 1111]', sent)
         self.assertNotIn('4111', sent)
         self.assertNotIn('4111', str(self.call.summary))

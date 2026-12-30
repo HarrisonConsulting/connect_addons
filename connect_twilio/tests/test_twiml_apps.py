@@ -126,7 +126,7 @@ class TestTwilioApplications(TwilioTestCommon):
         domain = self.env['connect.twilio.domain'].with_context(no_twilio_create=True).create({
             'friendly_name': 'Grant test', 'subdomain': 'granttest'})
         agent = self._create_connect_user('tw_grant', username='grant', domain=domain.id,
-                                           client_enabled=True, application=local.id)
+                                           client_enabled=True, application=local.id, originate_provider='twilio')
         self.settings.write({'twilio_api_key': 'SK' + uuid4().hex, 'twilio_api_secret': 'test-token'})
         with patch('odoo.addons.connect_twilio.models.user.AccessToken') as token:
             agent.with_user(agent.user).get_client_token()

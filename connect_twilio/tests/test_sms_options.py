@@ -16,7 +16,7 @@ DESTINATION = '+12025550143'
 TEXT = 'Your “order” is ready.'
 
 
-@tagged('at_install', '-post_install')
+@tagged('post_install', '-at_install')
 class TestSmsOptions(ServiceCommon):
     http = ServiceSendHTTP
 

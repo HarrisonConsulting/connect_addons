@@ -112,7 +112,7 @@ class TestMessageEvents(TwilioTestCommon):
 
     def test_call_request_needs_window_and_limits(self):
         template = self.env.ref('connect_twilio.voice_call_request')
-        template.sid = 'HXrequest'
+        template.write({'sid': 'HXrequest', 'status': 'unsubmitted'})
         with patch.object(type(template), '_twilio_submit_for_approval') as approve:
             template.action_approve()
             approve.assert_not_called()

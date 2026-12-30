@@ -211,7 +211,7 @@ class TestWhatsAppIdentity(TwilioTestCommon):
         self.client.calls.create.assert_not_called()
 
     def test_voice_card_uses_original_business_and_rechecks_consent(self):
-        self.voice.sid = 'HXvoice'
+        self.voice.write({'sid': 'HXvoice', 'status': 'unsubmitted', 'twilio_account_sid': False, 'sender_id': False})
         card = self.receive('SMready').with_user(self.user)
         ctx = card.action_twilio_request_permission()['context']
         self.assertEqual(ctx['default_content_template_id'], self.voice.id)

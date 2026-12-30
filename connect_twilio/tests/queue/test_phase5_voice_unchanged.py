@@ -13,7 +13,7 @@ should:
 from unittest.mock import patch
 
 from odoo import fields
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import TransactionCase, new_test_user, tagged
 
 
 @tagged('post_install', '-at_install')
@@ -26,6 +26,10 @@ class TestPhase5VoiceUnchanged(TransactionCase):
             'name': 'P5 Voice Q',
             'task_channel': 'voice',
         })
+        cls.tool = cls.env['connect.tool'].create({'name': 'P5 line', 'adapter': 'twilio'})
+        login = new_test_user(cls.env, login='p5voiceagent', groups='base.group_user,connect.group_user')
+        person = cls.env['connect.user'].with_context(default_client_enabled=False).create({'user': login.id})
+        cls.agent = cls.env['connect.agent'].create({'connect_user_id': person.id})
 
     def test_voice_handler_resolves(self):
         handler = self.env['connect.dispatcher']._get_handler('voice')
@@ -47,15 +51,11 @@ class TestPhase5VoiceUnchanged(TransactionCase):
         task = self.env['connect.task'].sudo().create({
             'queue_id': self.queue.id,
             'caller_sid': 'VOICE1',
-            'provider': 'twilio',
+            'tool_id': self.tool.id,
         })
-        Agent = self.env['connect.agent']
-        agent = Agent.search([], limit=1)
-        if not agent:
-            self.skipTest('Need at least one agent')
         res = self.env['connect.task.reservation'].sudo().create({
             'task_id': task.id,
-            'agent_id': agent.id,
+            'agent_id': self.agent.id,
             'offered_at': fields.Datetime.now(),
             'timeout_at': fields.Datetime.now(),
         })
@@ -80,15 +80,11 @@ class TestPhase5VoiceUnchanged(TransactionCase):
         task = self.env['connect.task'].sudo().create({
             'queue_id': self.queue.id,
             'caller_sid': 'VOICE_NORECURSE',
-            'provider': 'twilio',
+            'tool_id': self.tool.id,
         })
-        Agent = self.env['connect.agent']
-        agent = Agent.search([], limit=1)
-        if not agent or not agent.connect_user_id:
-            self.skipTest('Need at least one agent with connect_user')
         res = self.env['connect.task.reservation'].sudo().create({
             'task_id': task.id,
-            'agent_id': agent.id,
+            'agent_id': self.agent.id,
             'offered_at': fields.Datetime.now(),
             'timeout_at': fields.Datetime.now(),
         })
@@ -110,16 +106,12 @@ class TestPhase5VoiceUnchanged(TransactionCase):
         task = self.env['connect.task'].sudo().create({
             'queue_id': self.queue.id,
             'caller_sid': 'VOICE2',
-            'provider': 'twilio',
+            'tool_id': self.tool.id,
             'is_bridge': True,
         })
-        Agent = self.env['connect.agent']
-        agent = Agent.search([], limit=1)
-        if not agent:
-            self.skipTest('Need at least one agent')
         res = self.env['connect.task.reservation'].sudo().create({
             'task_id': task.id,
-            'agent_id': agent.id,
+            'agent_id': self.agent.id,
             'offered_at': fields.Datetime.now(),
             'timeout_at': fields.Datetime.now(),
         })
@@ -138,15 +130,11 @@ class TestPhase5VoiceUnchanged(TransactionCase):
         task = self.env['connect.task'].sudo().create({
             'queue_id': self.queue.id,
             'caller_sid': 'VOICE3',
-            'provider': 'twilio',
+            'tool_id': self.tool.id,
         })
-        Agent = self.env['connect.agent']
-        agent = Agent.search([], limit=1)
-        if not agent:
-            self.skipTest('Need at least one agent')
         res = self.env['connect.task.reservation'].sudo().create({
             'task_id': task.id,
-            'agent_id': agent.id,
+            'agent_id': self.agent.id,
             'offered_at': fields.Datetime.now(),
             'timeout_at': fields.Datetime.now(),
         })

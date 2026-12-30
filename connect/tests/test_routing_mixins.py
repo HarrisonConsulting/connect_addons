@@ -52,7 +52,7 @@ class TestRoutingMixins(TransactionCase):
             for noun, mixin in MIXINS.items():
                 with self.subTest(provider=provider, noun=noun):
                     model = self._model(provider, noun)
-                    self.assertIn(mixin, model._inherit)
+                    self.assertTrue(issubclass(type(model), self.env.registry[mixin]))
                     self.assertLessEqual(set(self.env[mixin]._fields), set(model._fields))
 
     def test_mixin_fields_are_declared_only_on_the_mixin(self):

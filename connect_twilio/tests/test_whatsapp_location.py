@@ -20,7 +20,7 @@ def key():
     return 'SM' + uuid4().hex
 
 
-@tagged('at_install', '-post_install')
+@tagged('post_install', '-at_install')
 class TestWhatsAppLocation(TwilioTestCommon):
     @classmethod
     def setUpClass(cls):

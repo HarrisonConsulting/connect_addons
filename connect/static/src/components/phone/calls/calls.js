@@ -165,6 +165,14 @@ export class Calls extends Component {
         return lines.find((line) => line.key === call.line_key)?.label || call.line_label
     }
 
+    /** The end of our number on the call, as the From row shows it, or the line's name when it is not known. */
+    lineBadge(call) {
+        const numbers = (this.props.lines || []).find((line) => line.key === call.line_key)?.callerIds || []
+        const ours = call.called_users[0] === this.user ? call.called : call.caller
+        const number = numbers.includes(ours) ? ours : numbers.length === 1 ? numbers[0] : ''
+        return number ? number.slice(-4) : this.lineLabel(call)
+    }
+
     _onClickContactCall(phoneNumber, lineKey) {
         this.bus.trigger('busPhoneMakeCall', {phone: phoneNumber, lineKey})
     }

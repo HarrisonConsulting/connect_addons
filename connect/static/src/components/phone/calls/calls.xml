@@ -106,6 +106,7 @@
                                 <div class="partner-icon" t-on-click="() => this._open_detail(call)"
                                      title="Click to view detail">
                                     <img class="rounded-circle o_user_avatar" alt="User" t-att-src="avatar"/>
+                                    <span t-if="lineLabel(call)" class="o_call_line_label" t-att-title="lineLabel(call)" t-out="lineBadge(call)"/>
                                 </div>
                             </td>
                             <td class="o_history_info w-100 d-flex flex-row">
@@ -126,12 +127,9 @@
                                         </t>
                                         <t t-out="call.started_at"/>
                                     </div>
-                                    <div class="card-date">
+                                    <div t-if="caller_id !== caller" class="card-date">
                                         <span class="icon-call"/>
                                         <t t-out="caller"/>
-                                    </div>
-                                    <div t-if="lineLabel(call)" class="card-date o_call_line_label">
-                                        <t t-out="lineLabel(call)"/>
                                     </div>
                                 </div>
                                 <div class="o_favorite">

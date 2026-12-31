@@ -33,6 +33,13 @@ class TestDialerSuggestions(TransactionCase):
         self.person.partner_id.country_id = False
         self.assertEqual(self.dialer.normalize_dial_number('020 7946 0018'), '+442079460018')
 
+    def test_copies_of_one_contact_are_offered_once(self):
+        for _copy in range(3):
+            self._partner(phone='+12025550123')
+        self._partner(name='%s Other' % self.marker, phone='+12025550123')
+        found = self.dialer.dialer_suggestions(self.marker)
+        self.assertEqual([item['name'] for item in found], [self.marker, '%s Other' % self.marker])
+
     def test_international_and_non_pstn_destinations(self):
         for original, expected in (
             ('+33 1 42 68 53 00', '+33142685300'),

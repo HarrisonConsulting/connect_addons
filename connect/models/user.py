@@ -157,10 +157,11 @@ class User(models.Model):
         if 'phone_sanitized' in partner_model._fields:
             terms.append(('phone_sanitized', 'ilike', query))
         domain = ['|'] * (len(terms) - 1) + terms
-        partners = partner_model.search(domain, limit=10, order='name,id')
+        partners = partner_model.search(domain, limit=50, order='name,id')
         result = []
+        # Copies of one contact read the same, so a name and number is offered once.
+        seen = set()
         for partner in partners:
-            seen = set()
             for number in (partner.phone, partner.mobile):
                 if not number:
                     continue
@@ -171,8 +172,9 @@ class User(models.Model):
                 number = self.normalize_dial_number(number, partner.id)
                 if numeric_query and digits not in original_digits and digits not in re.sub(r'\D', '', number):
                     continue
-                if number not in seen:
-                    seen.add(number)
+                entry = ((partner.display_name or '').strip().casefold(), number)
+                if entry not in seen:
+                    seen.add(entry)
                     result.append({'key': '%s:%s' % (partner.id, number),
                                    'name': partner.display_name, 'number': number,
                                    'partner_id': partner.id})

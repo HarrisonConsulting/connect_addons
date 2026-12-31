@@ -103,6 +103,20 @@ test("history names each call's line, by the name on the From row", async () => 
     expect(".o_call_line_label").toHaveText("Sales floor")
 })
 
+test("the badge under the picture is the end of our number, and an unnamed number is written once", async () => {
+    await mount(
+        [makeLine("desk", "Desk"), {...makeLine("sales", "Sales floor"), caller_ids: ["+15550100", "+15550142"]}],
+        {history: [historyRow(1, "sales", "Tool name")]},
+    )
+    await openHistory()
+    expect(".partner-icon .o_call_line_label").toHaveText("0100")
+    expect(".partner-icon .o_call_line_label").toHaveAttribute("title", "Sales floor")
+    expect(".card-identifier").toHaveText(NUMBER)
+    expect(".o_history_info .icon-call").toHaveCount(0)
+    const card = document.querySelector(".info-card")
+    expect(card.scrollHeight <= card.clientHeight).toBe(true)
+})
+
 test("a call on a line that has gone keeps its name in history", async () => {
     await mount(TWO(), {history: [historyRow(1, "night", "Night line")]})
     await openHistory()

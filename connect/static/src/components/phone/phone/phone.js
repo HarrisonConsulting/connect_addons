@@ -76,6 +76,8 @@ function setupAudioUnlock() {
     document.addEventListener('keydown', unlock, {passive: true})
 }
 
+const sidePanelRegistry = registry.category("connect.phone_side_panels")
+
 export class Phone extends Component {
     static template = 'connect.phone'
     static props = {
@@ -1672,7 +1674,7 @@ export class Phone extends Component {
 
     /** The components registered to sit beside the call details. */
     get sidePanels() {
-        return registry.category("connect.phone_side_panels").getAll()
+        return sidePanelRegistry.getAll()
     }
 
     startCall() {

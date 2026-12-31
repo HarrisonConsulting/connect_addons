@@ -9,6 +9,7 @@ export class Callouts extends Component {
     static template = 'connect.callouts'
     static props = {
         bus: Object,
+        query: {type: String, optional: true},
     }
     static components = {Dropdown, DropdownItem}
 
@@ -33,6 +34,19 @@ export class Callouts extends Component {
         })
 
         useBus(this.bus, 'busCalloutsGet', () => this.getCallouts())
+    }
+
+    _matches(...values) {
+        const text = (this.props.query || '').trim().toLowerCase()
+        return values.some((value) => (value || '').toLowerCase().includes(text))
+    }
+
+    get callouts() {
+        return this.state.callouts.filter((callout) => this._matches(callout.name))
+    }
+
+    get calloutContacts() {
+        return this.state.calloutContacts.filter((contact) => this._matches(contact.phone_number, contact.partner?.[1]))
     }
 
     // Callouts

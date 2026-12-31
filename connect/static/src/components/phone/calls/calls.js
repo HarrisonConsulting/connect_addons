@@ -4,6 +4,7 @@ import {useBus, useService} from "@web/core/utils/hooks"
 import {deserializeDateTime, formatDateTime} from "@web/core/l10n/dates"
 import {Component, useState, onWillStart} from "@odoo/owl"
 import {user} from "@web/core/user"
+import {textDomain, useSettledSearch} from "@connect/components/phone/search_box/search_box"
 
 const uid = user.userId
 
@@ -92,6 +93,7 @@ export class Calls extends Component {
     static props = {
         bus: Object,
         lines: {type: Array, optional: true},
+        query: {type: String, optional: true},
     }
     static components = {CallDetail}
 
@@ -115,6 +117,7 @@ export class Calls extends Component {
         })
 
         useBus(this.bus, 'busCallsGetCalls', (ev) => this._getCalls(ev))
+        useSettledSearch(() => this.props.query, () => this._getCalls())
         useBus(this.bus, 'busCallsGetFavorites', (ev) => this._getFavorites(ev))
 
         onWillStart(async () => {
@@ -123,9 +126,12 @@ export class Calls extends Component {
     }
 
     async _getCalls() {
-        this.state.calls = []
-        const domain = ["|", ["caller_user", "=", this.user], ["called_users", "=", this.user]]
+        const query = this.props.query || ''
+        const domain = ["|", ["caller_user", "=", this.user], ["called_users", "=", this.user], ...textDomain(query, {
+            names: ["partner.name", "caller_user.name", "called_users.name"], numbers: ["caller", "called"]})]
         const records = await this.orm.call("connect.call", "get_widget_calls", [domain, this.state.callsLimit])
+        // The text moved on while this was read, so its own search has the answer.
+        if (query !== (this.props.query || '')) return
         for (const item of records) {
             const call_number = item.called_users[0] === this.user ? item.caller : item.called
             item.favorite = this.favorites.includes(call_number)

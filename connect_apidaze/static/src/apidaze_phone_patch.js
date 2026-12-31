@@ -6,16 +6,20 @@ import {patch} from "@web/core/utils/patch"
 import {Phone} from "@connect/components/phone/phone/phone"
 import {PhoneLine} from "@connect/components/phone/phone/phone_line"
 import {_t} from "@web/core/l10n/translation"
-import {ApidazeFirstRun} from "@connect_apidaze/apidaze_first_run"
+import {LineSelector} from "@connect/components/phone/line_selector/line_selector"
+import {ApidazeFirstRun, answersOnly} from "@connect_apidaze/apidaze_first_run"
+import {firstRun} from "@connect_apidaze/transports/apidaze_first_run_state"
 import {noDialWords} from "@connect_apidaze/transports/apidaze_transport"
 
 export const READY_NOTIFICATION = "connect_apidaze_ready"
 
-function answersOnly(line) {
-    return line?.provider === "apidaze" && !!line.tokenData?.answers_only
-}
-
 patch(Phone, {components: {...Phone.components, ApidazeFirstRun}})
+
+patch(LineSelector.prototype, {
+    get howItConnects() {
+        return answersOnly(this.props.line) ? noDialWords() : super.howItConnects
+    },
+})
 
 patch(Phone.prototype, {
     setup() {
@@ -58,12 +62,20 @@ patch(Phone.prototype, {
 
     /** Why the Call button is off on the line the panel shows, or an empty string when it is on. */
     get answersOnlyWords() {
-        return answersOnly(this.activeLine) ? noDialWords() : ""
+        return answersOnly(this.activeLine) ? noDialWords(!this.hasNumberChoices) : ""
+    },
+
+    get testsAudio() {
+        return super.testsAudio || this.lines.some(answersOnly)
+    },
+
+    _onClickTestAudio() {
+        firstRun.testing = true
     },
 
     async makeCall(props) {
         if (answersOnly(this._lineToDial(props.lineKey))) {
-            this._refuseDial(noDialWords())
+            this._refuseDial(noDialWords(!this.hasNumberChoices))
             return
         }
         return super.makeCall(...arguments)

@@ -579,14 +579,14 @@ test("the call button is disabled with its reason on a line that only answers", 
     await mounted({token: {...FIRST_RUN_TOKEN, first_run: false}})
     const button = getFixture().querySelector(".o_dial_panel_position button[aria-label='Call']")
     expect(button.disabled).toBe(true)
-    expect(button.title).toBe(WORDS.ANSWERS_ONLY_DIAL)
+    expect(button.title).toBe(WORDS.ANSWERS_ONLY_ALONE)
     expect(card()).toBe(null)
 })
 
 test("a refused dial on a line that only answers says why and places nothing", async () => {
     const context = await mounted({token: {...FIRST_RUN_TOKEN, first_run: false}})
     await context.phone.makeCall({phone: "+12025550102"})
-    expect(context.phone.state.lastOperationError).toBe(WORDS.ANSWERS_ONLY_DIAL)
+    expect(context.phone.state.lastOperationError).toBe(WORDS.ANSWERS_ONLY_ALONE)
 })
 
 test("a line that is not answers-only keeps its call button", async () => {
@@ -714,15 +714,27 @@ test("a phone with no apidaze line gets the line when the ready message arrives,
     expect(fetches).toBe(2)
 })
 
-test("a browser line shows the Answers only badge and Test my audio on a single line panel", async () => {
+test("a person whose only number is a browser line reads that it receives calls only", async () => {
     await mounted({token: {...FIRST_RUN_TOKEN, first_run: false}})
-    expect(getFixture().querySelector(".o_apidaze_answers_only").textContent).toBe(WORDS.ANSWERS_ONLY)
-    expect(!!getFixture().querySelector(".o_apidaze_test_audio")).toBe(true)
+    expect(getFixture().querySelector(".o_apidaze_receives_only").textContent).toBe(WORDS.ANSWERS_ONLY_ALONE)
+    expect(getFixture().querySelector(".o_audio_devices_head .o_apidaze_test_audio").textContent).toBe("Test my audio")
 })
 
-test("a line that is not answers-only shows neither the badge nor Test my audio", async () => {
+test("with two lines the From row says the browser line receives calls only", async () => {
+    await mountLines([
+        {key: LINE_KEY, provider: "apidaze", media: "browser", capabilities: {}, label: "Sales",
+         token_data: {...FIRST_RUN_TOKEN, first_run: false}},
+        {key: "loopback", provider: "loopback", media: "browser", capabilities: ALL_CAPABILITIES,
+         token_data: {token: "t", edge: "ashburn"}},
+    ])
+    await settle()
+    expect(getFixture().querySelector(".o_phone_line_how").textContent).toInclude(WORDS.ANSWERS_ONLY_DIAL)
+    expect(getFixture().querySelector(".o_apidaze_receives_only")).toBe(null)
+})
+
+test("a line that is not answers-only says nothing about receiving and has no Test my audio", async () => {
     await mounted()
-    expect(getFixture().querySelector(".o_apidaze_answers_only")).toBe(null)
+    expect(getFixture().querySelector(".o_apidaze_receives_only")).toBe(null)
     expect(getFixture().querySelector(".o_apidaze_test_audio")).toBe(null)
 })
 

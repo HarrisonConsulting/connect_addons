@@ -2,7 +2,10 @@
 <templates xml:space="preserve">
     <t t-inherit="connect.phone" t-inherit-mode="extension">
         <xpath expr="//div[hasclass('o_header_phone')]" position="after">
-            <ApidazeFirstRun line="activeLine"/>
+            <ApidazeFirstRun line="activeLine" lines="lines" alone="!hasNumberChoices"/>
+        </xpath>
+        <xpath expr="//div[hasclass('o_audio_devices_head')]" position="inside">
+            <button t-if="testsAudio" type="button" class="btn btn-sm btn-link p-0 o_apidaze_test_audio" t-on-click="_onClickTestAudio">Test my audio</button>
         </xpath>
         <xpath expr="//button[@t-on-click='_onClickMakeCall']" position="attributes">
             <attribute name="t-att-disabled">answersOnlyWords ? true : undefined</attribute>

@@ -3,6 +3,7 @@
 import {useService} from "@web/core/utils/hooks"
 import {Component, useState, onWillStart} from "@odoo/owl"
 import {user} from "@web/core/user"
+import {textDomain, useSettledSearch} from "@connect/components/phone/search_box/search_box"
 
 const uid = user.userId
 
@@ -10,6 +11,7 @@ export class Favorites extends Component {
     static template = 'connect.favorites'
     static props = {
         bus: Object,
+        query: {type: String, optional: true},
     }
 
     constructor() {
@@ -26,6 +28,8 @@ export class Favorites extends Component {
             favorites: [],
         })
 
+        useSettledSearch(() => this.props.query, () => this.getFavorites())
+
         onWillStart(async () => {
             this.getFavorites()
         })
@@ -41,8 +45,10 @@ export class Favorites extends Component {
             "line_key",
         ]
 
-        this.orm.searchRead("connect.favorite", [], fields, {limit: 30}).then((records) => {
-            this.state.favorites = records
+        const query = this.props.query || ''
+        const domain = textDomain(query, {names: ["name", "partner.name", "user.name"], numbers: ["phone_number"]})
+        this.orm.searchRead("connect.favorite", domain, fields, {limit: 30}).then((records) => {
+            if (query === (this.props.query || '')) this.state.favorites = records
         })
     }
 

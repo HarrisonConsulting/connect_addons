@@ -27,8 +27,10 @@ patch(Phone.prototype, {
     },
 
     _onClickCallouts(ev) {
+        this._carrySearchText()
         this.state.activeTab = this.tabs.callouts
         this.setLastActiveTab()
+        this.state.isAudioSettings = false
         this.state.isKeypad = false
         this.state.isContacts = false
         this.state.isContactList = false

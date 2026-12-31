@@ -18,6 +18,7 @@ export class Contacts extends Component {
         isContact: {type: Boolean, optional: true},
         isAddParticipant: {type: Boolean, optional: true},
         contactSearch: {type: String, optional: true},
+        label: {type: Boolean, optional: true},
     }
 
     constructor() {
@@ -71,24 +72,29 @@ export class Contacts extends Component {
         })
     }
 
-    _busContactSetState({isTransfer = false, isContact = false, isAddParticipant = false, isContactMode = false}) {
+    _busContactSetState({isTransfer = false, isContact = false, isAddParticipant = false, isContactMode = false, searchQuery = ''}) {
         this.state.isContactMode = isContactMode
         this.isTransfer = isTransfer
         this.isContact = isContact
         this.isAddParticipant = isAddParticipant
         this.state.partners = []
         this.state.users = []
-        this.searchQuery = ''
         if (this.contactInput.el) {
-            this.contactInput.el.value = ''
+            this.contactInput.el.value = searchQuery
             setFocus(this.contactInput.el)
         }
+        this._contactSearchQuery({searchQuery})
     }
 
     _busContactSearchQuery({searchQuery = ''}) {
         this.searchQuery = searchQuery
         this.searchUser()
         this.searchPartner()
+    }
+
+    /** The Contacts tab's text is the phone's; the person picked for a transfer is not. */
+    _shareText(text) {
+        if (this.isContact) this.bus.trigger('busPhoneSearchText', {text})
     }
 
     _onSearchContact(ev) {
@@ -121,6 +127,7 @@ export class Contacts extends Component {
 
     _onClickClearSearchContact(ev) {
         this._contactSearchQuery({searchQuery: ''})
+        this._shareText('')
         this.contactInput.el.value = ''
         setFocus(this.contactInput.el)
     }

@@ -67,7 +67,7 @@
         <div t-attf-class="{{ state.call ? 'o_hide' : '' }} o_history_list">
             <div t-if="!state.calls.length" class="connect-empty-state">
                 <i class="fa fa-phone fa-2x mb-2 text-muted" aria-hidden="true"/>
-                <p class="text-muted">No call history yet</p>
+                <p class="text-muted" t-out="props.query ? 'No calls match' : 'No call history yet'"/>
             </div>
             <t t-if="state.calls.length">
                 <table class="o_history_table">

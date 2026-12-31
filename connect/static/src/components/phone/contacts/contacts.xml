@@ -4,7 +4,8 @@
     <t t-name="connect.contacts" owl="1">
         <div class="o_contacts_panel">
             <div t-attf-class="{{ state.isContactMode ? '' : 'o_hide' }} o_phone_number_content">
-                <input class="o_phone_number_input" placeholder="Enter name or number" t-ref="contact-input" t-on-keyup="_onSearchContact" t-on-keydown="_onSearchKeydown" autocomplete="off"/>
+                <label t-if="props.label" class="o_phone_to_label">Search</label>
+                <input class="o_phone_number_input" aria-label="Search" placeholder="Search name or number" t-ref="contact-input" t-on-input="(ev) => this._shareText(ev.target.value)" t-on-keyup="_onSearchContact" t-on-keydown="_onSearchKeydown" autocomplete="off"/>
                 <div aria-label="Clear" class="fa fa-times-circle o_phone_number_back" role="img" title="Clear" t-on-click="_onClickClearSearchContact"/>
             </div>
             <div class="o_dial_contact_list">

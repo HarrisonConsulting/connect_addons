@@ -1,12 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
     <t t-name="connect_apidaze.FirstRun">
-        <t t-if="isBrowserLine">
-            <div class="o_apidaze_line_row d-flex align-items-center justify-content-between px-2 pt-1">
-                <span class="badge text-bg-secondary o_apidaze_answers_only" t-att-title="words.ANSWERS_ONLY_DIAL" t-out="words.ANSWERS_ONLY"/>
-                <button type="button" class="btn btn-sm btn-link o_apidaze_test_audio" t-on-click="openTest">Test my audio</button>
-            </div>
-        </t>
+        <div t-if="isBrowserLine and props.alone" class="o_apidaze_receives_only small text-muted px-2 pt-1" t-out="words.ANSWERS_ONLY_ALONE"/>
         <t>
             <div t-if="visible" class="o_apidaze_first_run alert alert-info m-2" role="status" aria-live="polite">
                 <t t-if="state.phase === 'intro'">

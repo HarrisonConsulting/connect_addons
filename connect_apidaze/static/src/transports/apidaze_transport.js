@@ -24,8 +24,9 @@ const STUN = [{urls: 'stun:stun.l.google.com:19302'}]
 const API_VERSION = '3.0.0'
 const HANG_UP_ROUTE = '/web/dataset/call_kw/connect.settings/apidaze_hang_up'
 
-export function noDialWords() {
-    return WORDS.ANSWERS_ONLY_DIAL
+/** Why a receive-only line does not dial, and what to do. `alone` is a person with no other number. */
+export function noDialWords(alone = false) {
+    return alone ? WORDS.ANSWERS_ONLY_ALONE : WORDS.ANSWERS_ONLY_DIAL
 }
 
 /** Whether a raw error from the phone service's socket or user agent is one a person can do nothing about. */

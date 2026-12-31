@@ -10,7 +10,8 @@
     <xpath expr="//Calls/.." position="after">
       <!--Callouts-->
       <div t-attf-class="{{ state.activeTab === tabs.callouts ? '' : 'o_hide' }} o_body_phone">
-        <Callouts bus="bus"/>
+        <SearchBox t-if="state.activeTab === tabs.callouts" text="state.searchText" label="isMultiLine" onText.bind="_onSearchText"/>
+        <Callouts bus="bus" query="state.searchText"/>
       </div>
     </xpath>
   </t>

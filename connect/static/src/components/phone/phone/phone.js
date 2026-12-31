@@ -7,6 +7,7 @@ import {LINE_UNAVAILABLE, PhoneLine} from "@connect/components/phone/phone/phone
 import {callUnconfirmedWords} from "@connect/components/phone/phone/transports/server_originate_transport"
 import {LineSelector, howLineConnects, loadSelectedLine, saveSelectedLine} from "@connect/components/phone/line_selector/line_selector"
 import {audioDeviceSource, listAudioDevices, loadAudioDeviceChoice, saveAudioDeviceChoice} from "@connect/components/phone/phone/audio_devices"
+import {SearchBox} from "@connect/components/phone/search_box/search_box"
 import {Contacts} from "@connect/components/phone/contacts/contacts"
 import {dialTone, maskNumber, setFocus} from "@connect/js/utils"
 import {Component, status, useState, useRef, useEffect, onWillStart, onMounted, onWillUnmount} from "@odoo/owl"
@@ -85,7 +86,7 @@ export class Phone extends Component {
         mintError: {type: [String, Boolean], optional: true},
     }
 
-    static components = {Calls, Contacts, Favorites, LineSelector}
+    static components = {Calls, Contacts, Favorites, LineSelector, SearchBox}
 
     constructor() {
         super(...arguments)
@@ -179,6 +180,7 @@ export class Phone extends Component {
             isWhatsapp: false,
             phoneNumber: '',
             dialSuggestions: [],
+            searchText: '',
             dialSearchPending: false,
             dialSuggestionIndex: -1,
             callPhoneNumber: '',
@@ -482,6 +484,7 @@ export class Phone extends Component {
         useBus(this.bus, 'busPhoneAddParticipant', ({detail}) => this._busPhoneAddParticipant(detail))
         useBus(this.bus, 'busPhoneToggleDisplay', ({detail}) => this._busPhoneToggleDisplay(detail))
         useBus(this.bus, 'busPhoneHangUp', ({detail}) => this._busPhoneHangUp(detail))
+        useBus(this.bus, 'busPhoneSearchText', ({detail}) => this._onSearchText(detail.text))
         useBus(this.bus, 'busPhoneReconnect', () => this._reconnect())
         useBus(this.bus, 'busPhoneCallState', ({detail}) => {
             for (const line of this.lines) {
@@ -2116,14 +2119,32 @@ export class Phone extends Component {
         this.state.isContacts = false
         this.state.isCalls = false
         this.state.isFavorites = false
+        if (this.state.phoneNumber && this._canEditDial()) this._onDialInput({target: this.phoneInput.el})
         setFocus(this.phoneInput.el)
+    }
+
+    /** What the person typed on the tab they leave, for the one they open. Keys pressed in a call are not a search. */
+    _carrySearchText() {
+        if (!this.state.inCall && !this.state.inIncoming) this.state.searchText = this.state.phoneNumber
+        return this.state.searchText
+    }
+
+    /** Text typed on any searching tab. The keypad holds it too, so it is there on the way back. */
+    _onSearchText(text) {
+        this.state.searchText = text
+        if (!this._canEditDial()) return
+        this._clearDialSuggestions()
+        this._dialCompletedNumber = null
+        this._dialHistoryIndex = -1
+        this.state.phoneNumber = text
+        this.phoneInput.el.value = text
     }
 
     _onClickContacts(ev) {
         this.state.activeTab = this.tabs.contacts
         this.setLastActiveTab()
         this.state.isAudioSettings = false
-        this.bus.trigger('busContactSetState', {isContact: true, isContactMode: true})
+        this.bus.trigger('busContactSetState', {isContact: true, isContactMode: true, searchQuery: this._carrySearchText()})
         this.state.isKeypad = false
         this.state.isContacts = true
         this.state.isContactList = false
@@ -2133,6 +2154,7 @@ export class Phone extends Component {
     }
 
     _onClickFavorites(ev) {
+        this._carrySearchText()
         this.state.activeTab = this.tabs.favorites
         this.setLastActiveTab()
         this.state.isAudioSettings = false
@@ -2145,6 +2167,7 @@ export class Phone extends Component {
     }
 
     _onClickHistory(ev) {
+        this._carrySearchText()
         this.state.activeTab = this.tabs.calls
         this.setLastActiveTab()
         this.state.isAudioSettings = false
@@ -2473,6 +2496,11 @@ export class Phone extends Component {
             this.state.isDialingPanel = false
             this._refreshAudioDevices()
         }
+    }
+
+    /** Whether a line here has its own audio test, whose button sits beside the Devices heading. */
+    get testsAudio() {
+        return false
     }
 
     get choosesAudioDevices() {

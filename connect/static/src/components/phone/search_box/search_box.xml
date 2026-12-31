@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="connect.search_box" owl="1">
+        <div class="o_phone_number_content o_phone_search">
+            <label t-if="props.label" class="o_phone_to_label">Search</label>
+            <input class="o_phone_number_input" type="text" t-ref="search-input" t-att-value="props.text" aria-label="Search" placeholder="Search name or number" autocomplete="off" t-on-input="(ev) => props.onText(ev.target.value)"/>
+            <div t-if="props.text" aria-label="Clear" class="fa fa-times-circle o_phone_number_back" role="button" title="Clear" t-on-click="clear"/>
+        </div>
+    </t>
+
+</templates>

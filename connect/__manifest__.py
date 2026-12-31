@@ -2,7 +2,7 @@
 
 {
     'name': 'Connect',
-    'version': '19.0.5.4.15',
+    'version': '19.0.5.4.16',
     'author': 'Oduist, Harrison Consulting, LLC',
     'website': 'https://www.harrison.consulting',
     'maintainer': 'Oduist',
@@ -108,6 +108,7 @@
             '/connect/static/src/components/phone/contacts/*',
             '/connect/static/src/components/phone/favorites/*',
             '/connect/static/src/components/phone/line_selector/*',
+            '/connect/static/src/components/phone/search_box/*',
             '/connect/static/src/components/phone/phone/audio_devices.js',
             '/connect/static/src/components/phone/phone/transports/telephony_transport.js',
             '/connect/static/src/components/phone/phone/transports/server_originate_transport.js',

@@ -7,17 +7,23 @@ import {WORDS} from "@connect_apidaze/transports/apidaze_words"
 import {checkReadiness} from "@connect_apidaze/transports/apidaze_transport"
 import {firstRun, markReady} from "@connect_apidaze/transports/apidaze_first_run_state"
 
+/** A line this browser answers on and cannot dial from. */
+export function answersOnly(line) {
+    return line?.provider === "apidaze" && !!line.tokenData?.answers_only
+}
+
 const REASON_WORDS = {mic_denied: WORDS.MIC_DENIED, mic_missing: WORDS.MIC_MISSING, socket: WORDS.SOCKET_BLOCKED}
 
 /**
  * Gets a person's browser ready to answer before the first ring, inside the line's card and never in a
  * modal: it asks for the microphone, listens for a moment, and tries the phone service's socket. What it
  * finds goes to the server, which only records it. A person can run it again from Test my audio.
- * On a browser line it also shows the Answers only badge and the Test my audio button.
+ * That button is on the Devices page and tests the browser line, whichever line is chosen. A person whose
+ * only number is a browser line has no From row, so this also says that the line receives calls only.
  */
 export class ApidazeFirstRun extends Component {
     static template = "connect_apidaze.FirstRun"
-    static props = {line: Object}
+    static props = {line: Object, lines: Array, alone: Boolean}
 
     setup() {
         // Precedent: /mnt/19/odoo/addons/web/static/src/core/orm_service.js
@@ -27,14 +33,18 @@ export class ApidazeFirstRun extends Component {
         this.state = useState({phase: "intro", level: 0})
     }
 
+    get line() {
+        const {line, lines} = this.props
+        return !answersOnly(line) && this.shared.testing ? lines.find(answersOnly) : line
+    }
+
     get isBrowserLine() {
-        const line = this.props.line
-        return line?.provider === "apidaze" && !!line.tokenData?.answers_only
+        return answersOnly(this.line)
     }
 
     get visible() {
         return this.isBrowserLine
-            && (!!this.props.line.tokenData.first_run || this.shared.testing || this.state.phase !== "intro")
+            && (!!this.line.tokenData.first_run || this.shared.testing || this.state.phase !== "intro")
     }
 
     get reason() {
@@ -42,22 +52,17 @@ export class ApidazeFirstRun extends Component {
     }
 
     get number() {
-        return this.props.line.tokenData.caller_ids?.[0] || ""
+        return this.line.tokenData.caller_ids?.[0] || ""
     }
 
     get readyWords() {
         return WORDS.READY_CALL_YOURSELF.replace("%(number)s", this.number)
     }
 
-    openTest() {
-        this.shared.testing = true
-        this.state.phase = "intro"
-    }
-
     async check() {
         this.state.phase = "checking"
         this.state.level = 0
-        const found = await checkReadiness(this.props.line.tokenData.wss, {
+        const found = await checkReadiness(this.line.tokenData.wss, {
             onLevel: (level) => {
                 this.state.level = level
             },
@@ -71,7 +76,7 @@ export class ApidazeFirstRun extends Component {
             return
         }
         if (found.mic && found.socket) {
-            const line = this.props.line
+            const line = this.line
             line.tokenData = {...line.tokenData, first_run: false}
             markReady(line.key)
             this.state.phase = "ready"

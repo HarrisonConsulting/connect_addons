@@ -12,6 +12,6 @@ export const WORDS = {
     SOCKET_BLOCKED: "Connect could not reach the phone service from this browser. A company firewall may block it. Tell your administrator.",
     READY_CALL_YOURSELF: "Ready. Call your line from your mobile to hear it ring here: %(number)s",
     FIRST_CALL_DONE: "That was your first call here. You are set up.",
-    ANSWERS_ONLY: "Answers only",
-    ANSWERS_ONLY_DIAL: "This line answers calls. Calls you make go out on your first line.",
+    ANSWERS_ONLY_DIAL: "Receives calls only. Choose another number to call out.",
+    ANSWERS_ONLY_ALONE: "Receives calls only. Ask your administrator for a number to call out from.",
 }

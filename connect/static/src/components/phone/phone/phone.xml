@@ -64,9 +64,12 @@
                           onChangeHow.bind="_onClickChangeHow"/>
             <!--Audio Settings Panel-->
             <div t-attf-class="{{state.isAudioSettings ? '' : 'o_hide'}} o_body_phone o_audio_settings">
-                <div t-if="choosesAudioDevices" class="p-2 o_audio_devices" t-ref="audio-devices">
-                    <span class="d-block small fw-bold mb-1">Devices</span>
-                    <t t-if="state.audioDevices.needsPermission">
+                <div t-if="choosesAudioDevices or testsAudio" class="p-2 o_audio_devices" t-ref="audio-devices">
+                    <div class="o_audio_devices_head d-flex align-items-center justify-content-between mb-1">
+                        <span class="small fw-bold">Devices</span>
+                    </div>
+                    <t t-if="!choosesAudioDevices"/>
+                    <t t-elif="state.audioDevices.needsPermission">
                         <button type="button" class="btn btn-sm btn-secondary o_audio_device_allow" t-on-click="_onClickAllowMicrophone">Allow microphone access to choose</button>
                         <div t-if="state.audioDevices.permissionRefused" class="small text-muted mt-1">Microphone access is blocked. Allow it in this site's browser settings.</div>
                     </t>
@@ -286,15 +289,19 @@
             </div>
             <!--Contacts-->
             <div t-attf-class="{{ state.isContacts || state.isContactList ? '' : 'o_hide' }} o_body_phone">
-                <Contacts bus="bus" isTransfer="state.isTransfer" isAddParticipant="state.isAddParticipant"/>
+                <Contacts bus="bus" label="isMultiLine" isTransfer="state.isTransfer" isAddParticipant="state.isAddParticipant"/>
             </div>
             <!--Favorites-->
             <div t-attf-class="{{ state.isFavorites ? '' : 'o_hide' }} o_body_phone">
-                <Favorites t-if="state.isFavorites" bus="bus"/>
+                <t t-if="state.isFavorites">
+                    <SearchBox text="state.searchText" label="isMultiLine" onText.bind="_onSearchText"/>
+                    <Favorites bus="bus" query="state.searchText"/>
+                </t>
             </div>
             <!--Calls-->
             <div t-attf-class="{{ state.isCalls ? '' : 'o_hide' }} o_body_phone">
-                <Calls bus="bus" lines="lines"/>
+                <SearchBox t-if="state.isCalls" text="state.searchText" label="isMultiLine" onText.bind="_onSearchText"/>
+                <Calls bus="bus" lines="lines" query="state.searchText"/>
             </div>
 
 

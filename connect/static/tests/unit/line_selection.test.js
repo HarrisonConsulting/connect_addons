@@ -125,7 +125,7 @@ test("two lines raise the drag limit, and the class that raises the height", asy
     const phone = await mountTwo()
     expect(phone.phoneHeight).toBe(572)
     expect(".o_root_connect_phone.o_phone_multi_line").toHaveCount(1)
-    expect(".o_phone_to_label").toHaveCount(1)
+    expect(".o_phone_to_label:contains(To)").toHaveCount(1)
 })
 
 test("a choice is remembered, and comes back on the next mount", async () => {
@@ -408,7 +408,7 @@ test("one provider offers per-number radios and sends the selected full identity
         caller_ids: ["+15745550139", "+15550002222"],
     }))
     expect(".o_phone_line_chip[role=radio]").toHaveCount(2)
-    expect(".o_phone_line_chip.active").toHaveText("6338")
+    expect(".o_phone_line_chip.active").toHaveText("0139")
     expect(".o_phone_line_chip.active").toHaveAttribute("title", "Twilio · +15745550139")
     expect(".o_phone_line_chip.active").toHaveAttribute("tabindex", "0")
     await click(".o_phone_line_chip:last")

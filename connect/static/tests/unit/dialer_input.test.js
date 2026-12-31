@@ -145,7 +145,7 @@ test('number choices work within one provider and across providers with full hov
     for (const lines of [[line('Twilio', ['+15745550138', '+15550002222'])],
         [line('Twilio', ['+15745550138']), line('VoiceTel', ['+15550002222'])]]) {
         const s = selector(lines)
-        expect(s.choices.map((choice) => choice.label)).toEqual(['6338', '2222'])
+        expect(s.choices.map((choice) => choice.label)).toEqual(['0138', '2222'])
         s.selectChoice(s.choices[1].key)
         expect(s.props.callerId).toBe('+15550002222')
         expect(s.choices[1].selected).toBe(true)

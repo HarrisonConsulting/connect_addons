@@ -6,7 +6,7 @@
  * the dialer renders nothing extra.
  */
 
-import {after, animationFrame, describe, expect, test} from "@odoo/hoot"
+import {after, animationFrame, describe, expect, test, waitFor} from "@odoo/hoot"
 import {onRpc} from "@web/../tests/web_test_helpers"
 import {registry} from "@web/core/registry"
 import {Component, xml} from "@odoo/owl"
@@ -62,6 +62,7 @@ test("a registered panel is given the call as a plain object", async () => {
     registry.category(PANELS).add("probe", {Component: ProbePanel})
     after(() => registry.category(PANELS).remove("probe"))
     await inCall()
+    await waitFor(".o_phone_side_panels .o_probe_panel")
     expect(".o_phone_side_panels .o_probe_panel").toHaveCount(1)
     expect(".o_probe_panel").toHaveText("outbound")
     const call = seen.at(-1)

@@ -340,6 +340,27 @@ class TestAgentDoor(_Media):
         self.assertEqual((args[2], args[3]), (CALLER, OWN))
         self.assertEqual((kwargs['answer'], kwargs['outbound']), ('12', True))
 
+    def test_a_prompt_that_asks_for_consent_hands_over_its_wording(self):
+        self.flow.write({'asks_ai_consent': True, 'prompt_message': 'This is our AI line. Press 2 to agree.'})
+        self.exten._agent_door({'From': CALLER, 'To': OWN, 'CallSid': 'CA4'})
+        self.assertEqual(self.asked[0][1]['consent'], 'This is our AI line. Press 2 to agree.')
+
+    def test_a_recorded_flow_records_the_agent_once_and_a_refusal_does_not_stop_the_call(self):
+        self.flow.record_calls = True
+        self.step = {'media': dict(STREAM)}
+        call = self.env['connect.call'].sudo().create({})
+        channel = self.env['connect.channel'].sudo().create({'sid': 'CA5', 'call': call.id})
+        self.client.calls.start_recording.side_effect = RuntimeError('refused')
+        with self.assertLogs('odoo.addons.connect_voicetel.models.channel', level='ERROR'):
+            self.assertIn('Connect', self.exten._agent_door({'From': CALLER, 'To': OWN, 'CallSid': 'CA5'}, answer='1'))
+        self.client.calls.start_recording.side_effect = None
+        self.client.calls.start_recording.return_value.sid = 'RE5'
+        self.client.calls.start_recording.reset_mock()
+        for _webhook in range(2):
+            self.exten._agent_door({'From': CALLER, 'To': OWN, 'CallSid': 'CA5'}, answer='1')
+        self.client.calls.start_recording.assert_called_once()
+        self.assertEqual(channel.recording_control_ref, 'RE5')
+
     def test_the_agent_is_connected_after_its_words(self):
         self.step = {'media': dict(STREAM, say='You are speaking with an AI assistant.')}
         root = fromstring(self.exten._agent_door({'From': CALLER, 'To': OWN, 'CallSid': 'CA3'}, answer=''))

@@ -151,6 +151,39 @@ class Channel(models.Model):
                 result['recording_ref'] = recording_sid
         return result
 
+    def _voicetel_start_recording(self):
+        """Ask VoiceTel to record this call, each side on its own channel."""
+        self.ensure_one()
+        settings = self.env['connect.settings'].sudo()
+        return settings.get_voicetel_client().calls.start_recording(
+            self.sid, StartRecordingRequest(
+                RecordingChannels='dual',
+                RecordingStatusCallback=settings.voicetel_webhook_url(
+                    'voicetel/webhook/recordingstatus'),
+                RecordingStatusCallbackMethod='POST',
+                RecordingStatusCallbackEvent=['completed'],
+            ))
+
+    @api.model
+    @api.private
+    def _voicetel_record_call(self, call_sid):
+        """Record a call that a voice agent is about to take, once.
+
+        A call flow records the leg it dials, and an agent has no such leg. A
+        recording that cannot start never holds up the call.
+        """
+        channel = self.search([('sid', '=', canonical_call_sid(call_sid or ''))], limit=1)
+        if not channel.call or channel.recording_control_ref:
+            return False
+        try:
+            recording = channel._voicetel_start_recording()
+        except Exception:
+            logger.exception('VoiceTel recording start failed for %s', channel.sid)
+            return False
+        channel.recording_control_ref = getattr(recording, 'sid', '') or 'started'
+        channel._append_recording_mark('start', True)
+        return True
+
     @api.model
     def _softphone_recording_start_voicetel(self, payload):
         channel = self._voicetel_softphone_channel(payload)
@@ -161,16 +194,8 @@ class Channel(models.Model):
             'recording_state': 'starting',
             'recording_control_error': False,
         })
-        settings = self.env['connect.settings'].sudo()
         try:
-            recording = settings.get_voicetel_client().calls.start_recording(
-                channel.sid, StartRecordingRequest(
-                    RecordingChannels='dual',
-                    RecordingStatusCallback=settings.voicetel_webhook_url(
-                        'voicetel/webhook/recordingstatus'),
-                    RecordingStatusCallbackMethod='POST',
-                    RecordingStatusCallbackEvent=['completed'],
-                ))
+            recording = channel._voicetel_start_recording()
         except Exception as e:
             logger.exception('VoiceTel recording start failed for %s', channel.sid)
             channel.sudo().write({

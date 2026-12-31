@@ -51,6 +51,10 @@ class ConnectCallflowMixin(models.AbstractModel):
         help='How many keys the caller presses to make a choice.')
     ring_users = fields.Many2many('connect.user', help='Users rung when the caller makes no choice.')
     record_calls = fields.Boolean(help='Record calls that pass through this call flow.')
+    asks_ai_consent = fields.Boolean(
+        string='Asks to Agree to AI',
+        help='The prompt says the caller will speak with an AI assistant, and choosing it means they agree. '
+             'The wording and the time are kept with the call, and the AI notice is not said again.')
     voicemail_prompt = fields.Text(
         help='Message played before recording callflow voicemail. '
              'Callflow voicemail takes precedence over user voicemail inside '

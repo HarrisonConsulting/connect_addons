@@ -79,8 +79,11 @@ class Exten(models.Model):
         step = self.env['voice.conversation'].sudo()._agent_door(
             'voicetel', self.sudo().dst, number, called, request.get('CallSid') or '',
             'agent_door:%d' % self.id, answer=answer, outbound=outbound,
-            person=human and {'event': 'flow:%d' % flow.id, 'key': human.choice_digits})
+            person=human and {'event': 'flow:%d' % flow.id, 'key': human.choice_digits},
+            **({'consent': flow.prompt_message} if flow.asks_ai_consent else {}))
         if step.get('media'):
+            if flow.record_calls:
+                self.env['connect.channel'].sudo()._voicetel_record_call(request.get('CallSid'))
             response = self.env['connect.voicetel.media']._media_response(step['media'])
             return response.to_xml() if response else self._render_unconfigured()
         return self.env['connect.carrier'].sudo()._carrier_render_voicetel(step['program'])[0]

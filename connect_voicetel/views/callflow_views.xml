@@ -50,6 +50,7 @@
                     <group name="prompt" string="Prompt">
                         <field name="language"/>
                         <field name="prompt_message"/>
+                        <field name="asks_ai_consent" invisible="not gather_input"/>
                     </group>
                     <notebook>
                         <page name="choices" string="Choices" invisible="not gather_input">

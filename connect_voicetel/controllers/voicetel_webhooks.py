@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from odoo.http import request, Controller, route
 from ..models.carrier import PROVIDER
+from ..models.exten import AGENT
 from ..tools import canonical_call_params
 
 INVALID = '<Response><Say>Invalid VoiceTel request!</Say></Response>'
@@ -60,6 +61,16 @@ class ConnectVoiceTelController(Controller):
             return INVALID
         res = _webhook_env('connect.voicetel.callflow').gather_action(flow_id, canonical_call_params(kw))
         return f'{res}'
+
+    @route('/voicetel/webhook/agent_door/<int:exten_id>', methods=['POST'], type='http', auth='public', csrf=False)
+    def agent_door_webhook(self, exten_id, **kw):
+        if not self.check_signature():
+            return INVALID
+        exten = _webhook_env('connect.voicetel.exten').browse(exten_id).exists()
+        if not exten or exten.sudo().model != AGENT:
+            return INVALID
+        params = canonical_call_params(kw)
+        return exten._agent_door(params, answer=params.get('Digits') or '')
 
     @route('/voicetel/webhook/vm_recordingstatus', methods=['POST'], type='http', auth='public', csrf=False)
     def vm_recording_status_webhook(self, **kw):

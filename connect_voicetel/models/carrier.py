@@ -222,7 +222,8 @@ class ConnectCarrier(models.AbstractModel):
         """The webhook a neutral event name reaches on VoiceTel.
 
         `hold:<id>` is queue <id>'s hold loop, `agent:<id>` is what the
-        answered leg of reservation <id> does, `voicemail` files a recorded
+        answered leg of reservation <id> does, `flow:<id>` is a choice in
+        menu <id>, `agent_door:<id>` the check before extension <id>'s agent, `voicemail` files a recorded
         message on the caller's call, and every other name is a route under
         the queue webhook surface.
         """
@@ -231,6 +232,10 @@ class ConnectCarrier(models.AbstractModel):
             return self._voicetel_url('voicetel/webhook/queue/%s/hold' % arg)
         if name == 'agent' and arg:
             return self._voicetel_url('voicetel/webhook/queue/agent/%s' % arg)
+        if name == 'flow' and arg:
+            return self._voicetel_url('voicetel/webhook/callflow/%s/gather' % arg)
+        if name == 'agent_door' and arg:
+            return self._voicetel_url('voicetel/webhook/agent_door/%s' % arg)
         if name == 'voicemail':
             return self._voicetel_url('voicetel/webhook/vm_recordingstatus')
         return self._voicetel_url('voicetel/webhook/queue/%s' % name)

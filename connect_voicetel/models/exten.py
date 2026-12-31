@@ -3,6 +3,8 @@ from odoo import fields, models, api
 from odoo.models import Constraint
 from .voiceml_response import VoiceResponse
 
+AGENT = 'mnx.agent'
+
 
 class Exten(models.Model):
     _name = 'connect.voicetel.exten'
@@ -14,15 +16,27 @@ class Exten(models.Model):
         string='Destination',
         ondelete='cascade',
         required=False,
-        selection=[
+        selection='_dst_models',
+        compute='_get_dst', inverse='_set_dst',
+        help='User, call flow, voice agent or other destination the extension reaches.')
+
+    _number_uniq = Constraint('UNIQUE(number)', 'This extension number is already defined!')
+
+    @api.model
+    def _dst_models(self):
+        models_ = [
             ('connect.user', 'User'),
             ('connect.voicetel.callflow', 'Call Flow'),
             ('connect.voicetel.voiceml', 'VoiceML'),
-        ],
-        compute='_get_dst', inverse='_set_dst',
-        help='User, call flow or other destination the extension reaches.')
+        ]
+        # A voice agent can be reached only while its module is installed.
+        if self._has_agents():
+            models_.append((AGENT, 'Voice agent'))
+        return models_
 
-    _number_uniq = Constraint('UNIQUE(number)', 'This extension number is already defined!')
+    @api.model
+    def _has_agents(self):
+        return AGENT in self.env and hasattr(self.env.registry.get('voice.conversation'), '_agent_door')
 
     @api.model
     def _user_exten_field(self):
@@ -39,4 +53,34 @@ class Exten(models.Model):
         self.ensure_one()
         if self.dst._name == 'connect.user':
             return self.dst.voicetel_render(request=request, params=params)
+        if self.dst._name == AGENT:
+            return self._agent_door(request)
         return super()._render_dst(request, params)
+
+    @api.private
+    def _agent_door(self, request, answer=None):
+        """The voice agent's check of who is on the call, or the agent once it is passed.
+
+        ``answer`` is None on arrival, the keys the person typed, or '' for none. The
+        first menu that offers this extension also supplies the choice that reaches a
+        person, for whoever the agent cannot take.
+        """
+        self.ensure_one()
+        request = request or {}
+        if not self._has_agents():
+            return self._render_unconfigured()
+        outbound = (request.get('Direction') or 'inbound').startswith('outbound')
+        number = request.get('From') or request.get('Caller') or ''
+        called = request.get('To') or request.get('Called') or ''
+        if outbound:
+            number, called = called, number
+        flow = self.env['connect.voicetel.callflow_choice'].sudo().search([('exten', '=', self.id)], limit=1).callflow
+        human = flow.choices.filtered(lambda choice: choice.exten.model == 'connect.user')[:1]
+        step = self.env['voice.conversation'].sudo()._agent_door(
+            'voicetel', self.sudo().dst, number, called, request.get('CallSid') or '',
+            'agent_door:%d' % self.id, answer=answer, outbound=outbound,
+            person=human and {'event': 'flow:%d' % flow.id, 'key': human.choice_digits})
+        if step.get('media'):
+            response = self.env['connect.voicetel.media']._media_response(step['media'])
+            return response.to_xml() if response else self._render_unconfigured()
+        return self.env['connect.carrier'].sudo()._carrier_render_voicetel(step['program'])[0]

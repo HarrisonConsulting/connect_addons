@@ -75,7 +75,7 @@ class Exten(models.Model):
         if outbound:
             number, called = called, number
         flow = self.env['connect.voicetel.callflow_choice'].sudo().search([('exten', '=', self.id)], limit=1).callflow
-        human = flow.choices.filtered(lambda choice: choice.exten.model == 'connect.user')[:1]
+        human = flow.choices.filtered(lambda choice: choice.exten.dst and choice.exten.model != AGENT)[:1]
         step = self.env['voice.conversation'].sudo()._agent_door(
             'voicetel', self.sudo().dst, number, called, request.get('CallSid') or '',
             'agent_door:%d' % self.id, answer=answer, outbound=outbound,

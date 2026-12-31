@@ -319,8 +319,8 @@ class TestAgentDoor(_Media):
         active.start()
         self.addCleanup(active.stop)
         self.exten = self.env['connect.voicetel.exten'].create({'number': '9880'})
-        human = self.env['connect.voicetel.exten'].create({
-            'number': '9881', 'model': 'connect.user', 'res_id': self.env['connect.user'].create({'name': 'Door human'}).id})
+        ring = self.env['connect.voicetel.callflow'].create({'name': 'Ring a person'})
+        human = self.env['connect.voicetel.exten'].create({'number': '9881', 'model': ring._name, 'res_id': ring.id})
         self.flow = self.env['connect.voicetel.callflow'].create({'name': 'Person or assistant', 'choices': [
             (0, 0, {'choice_digits': '1', 'exten': human.id}), (0, 0, {'choice_digits': '2', 'exten': self.exten.id})]})
         self.env['connect.settings'].set_param('api_url', 'https://pbx.example.com')

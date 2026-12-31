@@ -139,6 +139,9 @@ class VoiceTelMedia(models.AbstractModel):
     _name = 'connect.voicetel.media'
     _description = 'VoiceTel media targets and origination for a voice agent'
 
+    # An agent call opens with the words in media['say'], such as the AI disclosure.
+    _voice_says_first = True
+
     @api.model
     def _stream_url(self, url):
         """URL when a stream may open there, else None. The URL carries a token, so it is never logged."""
@@ -157,11 +160,13 @@ class VoiceTelMedia(models.AbstractModel):
         """The VoiceML that hands a call to MEDIA, or None when VoiceTel cannot carry it.
 
         A stream blocks until the socket closes, then the call ends. A SIP target is dialed
-        once, for no longer than the company's call limit.
+        once, for no longer than the company's call limit. Words in ``say`` come first.
         """
         if not isinstance(media, dict):
             return None
         response = VoiceResponse()
+        if media.get('say'):
+            response.say(media['say'])
         if media.get('kind') == 'stream' and self._stream_url(media.get('url')):
             response.append(Connect()).stream(media['url'])
         elif media.get('kind') == 'sip' and isinstance(media.get('uri'), str) and SIP_URI.fullmatch(media['uri']):
@@ -187,6 +192,9 @@ class VoiceTelMedia(models.AbstractModel):
         caller = caller if E164.fullmatch(caller) else ''
         media = call_ref and self.env['voice.conversation'].sudo()._admit_inbound(
             'voicetel', number.phone_number, caller, call_ref)
+        company = self.env.company.sudo()
+        if media and company.connect_ai_disclose_inbound:
+            media = dict(media, say=company._connect_ai_disclosure())
         response = self._media_response(media)
         if response is None:
             response = VoiceResponse()

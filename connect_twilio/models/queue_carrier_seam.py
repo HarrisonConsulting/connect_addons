@@ -156,7 +156,8 @@ class ConnectCarrier(models.AbstractModel):
             _el(target, 'Pause', length=verb.seconds)
         elif isinstance(verb, neutral.Gather):
             gather = _el(target, 'Gather', action=self._twilio_event_url(verb.event),
-                         method='POST', numDigits=verb.digits, timeout=verb.timeout)
+                         method='POST', numDigits=verb.digits, timeout=verb.timeout,
+                         finishOnKey='#' if verb.digits > 1 else None)
             for prompt in verb.prompts:
                 self._twilio_render_verb(gather, prompt)
         elif isinstance(verb, neutral.Record):

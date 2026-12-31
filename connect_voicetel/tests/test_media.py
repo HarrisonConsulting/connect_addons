@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 from xml.etree.ElementTree import fromstring
 
 from odoo.exceptions import UserError
+from odoo.addons.connect.tools import carrier as neutral
 from odoo.tests import TransactionCase, new_test_user, tagged
 
 from ..models.media import (
@@ -287,3 +288,64 @@ class TestOriginate(_Media):
             with self.assertRaisesRegex(UserError, USER_CAP):
                 self.originate(key='j' * 43)
         self.assertEqual(self.client.calls.create.call_count, 1)
+
+
+@tagged('post_install', '-at_install')
+class TestAgentDoor(_Media):
+    """A menu choice that reaches a voice agent goes through the agent's own check."""
+
+    def setUp(self):
+        super().setUp()
+        self.asked = []
+        self.step = {'program': (neutral.Gather(event='agent_door:5', prompts=(neutral.Say('Your PIN?'),)),
+                                 neutral.Redirect(event='flow:8'))}
+        case = self
+
+        class Conversations:
+            def __init__(self, env, ids=(), prefetch=()):
+                self.env = env
+
+            def sudo(self, flag=True):
+                return self
+
+            def _agent_door(self, *args, **kwargs):
+                case.asked.append((args, kwargs))
+                return case.step
+
+        class Agents(Conversations):
+            _name = 'mnx.agent'
+
+        active = patch.dict(self.env.registry.models, {'voice.conversation': Conversations, 'mnx.agent': Agents})
+        active.start()
+        self.addCleanup(active.stop)
+        self.exten = self.env['connect.voicetel.exten'].create({'number': '9880'})
+        ring = self.env['connect.voicetel.callflow'].create({'name': 'Ring a person'})
+        human = self.env['connect.voicetel.exten'].create({'number': '9881', 'model': ring._name, 'res_id': ring.id})
+        self.flow = self.env['connect.voicetel.callflow'].create({'name': 'Person or assistant', 'choices': [
+            (0, 0, {'choice_digits': '1', 'exten': human.id}), (0, 0, {'choice_digits': '2', 'exten': self.exten.id})]})
+        self.env['connect.settings'].set_param('api_url', 'https://pbx.example.com')
+
+    def test_a_call_in_names_the_caller_and_the_choice_that_reaches_a_person(self):
+        xml = self.exten._agent_door({'From': CALLER, 'To': OWN, 'CallSid': 'CA1', 'Direction': 'inbound'})
+        args, kwargs = self.asked[0]
+        self.assertEqual((args[0], *args[2:]), ('voicetel', CALLER, OWN, 'CA1', 'agent_door:%d' % self.exten.id))
+        self.assertEqual(kwargs, {'answer': None, 'outbound': False,
+                                  'person': {'event': 'flow:%d' % self.flow.id, 'key': '1'}})
+        self.assertIn('voicetel/webhook/agent_door/5', xml)
+        self.assertIn('voicetel/webhook/callflow/8/gather', xml)
+
+    def test_a_call_out_names_the_number_we_dialled(self):
+        self.exten._agent_door({'From': OWN, 'To': CALLER, 'CallSid': 'CA2', 'Direction': 'outbound-api'}, answer='12')
+        args, kwargs = self.asked[0]
+        self.assertEqual((args[2], args[3]), (CALLER, OWN))
+        self.assertEqual((kwargs['answer'], kwargs['outbound']), ('12', True))
+
+    def test_the_agent_is_connected_after_its_words(self):
+        self.step = {'media': dict(STREAM, say='You are speaking with an AI assistant.')}
+        root = fromstring(self.exten._agent_door({'From': CALLER, 'To': OWN, 'CallSid': 'CA3'}, answer=''))
+        self.assertEqual([child.tag for child in root], ['Say', 'Connect', 'Hangup'])
+
+    def test_a_voice_agent_is_a_destination_only_while_its_module_is_installed(self):
+        self.assertIn('mnx.agent', dict(self.exten._dst_models()))
+        self.without_agent()
+        self.assertNotIn('mnx.agent', dict(self.exten._dst_models()))

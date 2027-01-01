@@ -345,6 +345,15 @@ class TestAgentDoor(_Media):
         self.exten._agent_door({'From': CALLER, 'To': OWN, 'CallSid': 'CA4'})
         self.assertEqual(self.asked[0][1]['consent'], 'This is our AI line. Press 2 to agree.')
 
+    def test_a_phrase_said_at_the_menu_reaches_the_check(self):
+        self.exten._agent_door({'From': CALLER, 'To': OWN, 'CallSid': 'CA6', 'SpokenPhrase': 'a silver lantern'})
+        self.assertEqual(self.asked[0][1]['spoken'], 'a silver lantern')
+        self.assertIsNone(self.asked[0][1]['answer'])
+
+    def test_words_at_the_pin_question_reach_the_check(self):
+        self.exten._agent_door({'From': CALLER, 'To': OWN, 'CallSid': 'CA7', 'SpeechResult': 'a silver lantern'}, answer='')
+        self.assertEqual(self.asked[0][1]['spoken'], 'a silver lantern')
+
     def test_a_recorded_flow_records_the_agent_once_and_a_refusal_does_not_stop_the_call(self):
         self.flow.record_calls = True
         self.step = {'media': dict(STREAM)}

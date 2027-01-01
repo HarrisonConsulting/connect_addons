@@ -45,11 +45,12 @@ class Pause:
 
 @dataclass(frozen=True)
 class Gather:
-    """Collect digits; `prompts` play while the carrier listens."""
+    """Collect digits, or also words with `speech`; `prompts` play while the carrier listens."""
     event: str
     digits: int = 1
     timeout: int = 5
     prompts: tuple = ()
+    speech: bool = False
 
 
 @dataclass(frozen=True)

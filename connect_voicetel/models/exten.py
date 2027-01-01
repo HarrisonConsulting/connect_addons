@@ -75,12 +75,14 @@ class Exten(models.Model):
         if outbound:
             number, called = called, number
         flow = self.env['connect.voicetel.callflow_choice'].sudo().search([('exten', '=', self.id)], limit=1).callflow
+        spoken = request.get('SpokenPhrase' if answer is None else 'SpeechResult')
         human = flow.choices.filtered(lambda choice: choice.exten.dst and choice.exten.model != AGENT)[:1]
         step = self.env['voice.conversation'].sudo()._agent_door(
             'voicetel', self.sudo().dst, number, called, request.get('CallSid') or '',
             'agent_door:%d' % self.id, answer=answer, outbound=outbound,
             person=human and {'event': 'flow:%d' % flow.id, 'key': human.choice_digits},
-            **({'consent': flow.prompt_message} if flow.asks_ai_consent else {}))
+            **({'consent': flow.prompt_message} if flow.asks_ai_consent else {}),
+            **({'spoken': spoken} if spoken else {}))
         if step.get('media'):
             if flow.record_calls:
                 self.env['connect.channel'].sudo()._voicetel_record_call(request.get('CallSid'))

@@ -79,6 +79,10 @@ class ConnectCallflowMixin(models.AbstractModel):
             lambda x: x.choice_digits == request.get('Digits') or
                 (x.speech and request.get('SpeechResult') and x.speech in
                 request.get('SpeechResult', '')))
+        if not choice and callflow.asks_ai_consent and request.get('SpeechResult'):
+            # Words that are no choice may be the caller's own phrase, which the assistant's check knows.
+            choice = callflow.choices.filtered(lambda x: x.exten.model == 'mnx.agent')[:1]
+            request = dict(request, SpokenPhrase=request['SpeechResult'])
         if not choice:
             logger.warning('No matching IVR choice in call flow %s (%s)', callflow.id, self._name)
             return callflow.render(request=request, params={'invalid_input': True})
